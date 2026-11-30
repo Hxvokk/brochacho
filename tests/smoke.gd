@@ -355,8 +355,8 @@ func _initialize() -> void:
 	check(Data.CHARACTERS.size() == 5, "5 characters")
 	check(Data.WEAPONS.size() == 40, "40 weapons")
 	check(m.state == "menu", "scene starts at the menu")
-	check(m.music_loads == 0 and m.music_path.is_empty() and m.music_player.stream == null, "no music files shipped: startup plays nothing")
-	check(m.music_catalog["music"].is_empty() and m.music_catalog["music_menu"].is_empty() and m.music_catalog["music_boss"].is_empty(), "music folder is empty: music is pending")
+	check((m.music_player.stream == null) == music_folder_empty(m) and m.music_loads == (0 if music_folder_empty(m) else 1), "startup plays nothing exactly when the music folder has no tracks")
+	check(m.music_catalog.has("music") and m.music_catalog.has("music_menu") and m.music_catalog.has("music_boss"), "music catalog scans the three stems")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	test_polish(m)
@@ -375,7 +375,7 @@ func _initialize() -> void:
 	m.combat_rng.seed = 2389
 	await process_frame
 	check(m.sfx.size() == m.SFX_NAMES.size(), "all %d sound effects loaded" % m.SFX_NAMES.size())
-	check(m.music_player != null and m.music_player.stream == null, "music player exists and stays silent without tracks")
+	check(m.music_player != null and ((m.music_player.stream == null) == music_folder_empty(m)), "music player exists and is silent only without tracks")
 	check(Data.CHARACTERS[0]["name"] == "Taco al Pastor", "first character is Taco al Pastor")
 
 	# every character: start run, play through all 10 waves with an invulnerable player
@@ -883,7 +883,7 @@ func test_media(m) -> void:
 	m.scan_music()
 	check(remove_temp_dir(single), "temporary single-track folder cleaned up")
 	m.show_menu()
-	check(m.music_path.is_empty() and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "menu stays silent without tracks and both players use the Music bus")
+	check(m.music_path.is_empty() == music_folder_empty(m) and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "menu music exists only with tracks, cache stays bounded and both players use the Music bus")
 
 	# Ground: variants -> ground.png -> procedural, loaded lazily with its own RNG.
 	var arena := make_temp_dir("arena")
@@ -1596,6 +1596,9 @@ func test_large_arena(m) -> void:
 
 
 # Count creations, not survivors: kills and wave cleanup do not affect next_id.
+func music_folder_empty(m) -> bool:
+	return m.music_catalog["music"].is_empty() and m.music_catalog["music_menu"].is_empty() and m.music_catalog["music_boss"].is_empty()
+
 func test_arena_and_rounds(m) -> void:
 	test_large_arena(m)
 	var arena := Data.ARENA_RECT

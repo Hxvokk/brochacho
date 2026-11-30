@@ -1,6 +1,6 @@
 # Checklist del arte pendiente
 
-Estado: el arte está integrado salvo los zombis nuevos. La música está pendiente hasta que haya pistas que convenzan.
+Estado: todo el arte está integrado, incluidos los zombis nuevos. La música está pendiente hasta que haya pistas que convenzan.
 
 ## Hecho (integrado e importado en Godot)
 - [x] **Jefes y proyectiles** — [PROMPTS_JEFES.md](PROMPTS_JEFES.md). Mariachi Zombi y Luchador Zombi con sprite, caminata y poses de ataque; Carnicero con poses de ataque; iconos de nota musical y estrella de lucha.
@@ -11,7 +11,6 @@ Estado: el arte está integrado salvo los zombis nuevos. La música está pendie
 - [x] **Tamal de curación** — [prompt de tamal](#tamal). Icono `assets/items/tamal.png` (desde `assets/sprites/tamal_suerte.png`), dibujado a 36 px con sombra. No es el icono de tienda `assets/items/tamal_suerte.png`.
 
 ## Pendiente
-- [ ] **3 zombis nuevos** (acorazado, escupidor, enjambre) — sprites en [PROMPTS_SPRITES.md, sección 3b](PROMPTS_SPRITES.md) (`Zombie Acorazado.png`, `Zombie Escupidor.png`, `Zombie Enjambre.png`) y caminatas en [PROMPTS_ANIMACION.md, secciones 9 a 11](PROMPTS_ANIMACION.md) (`armored_walk.png`, `spitter_walk.png`, `swarm_walk.png`). Guárdalos en `assets/sprites/`. Las caminatas son opcionales: sin ellas se animan por código.
 - [ ] **Música nueva** (menú, partida y un tema por jefe; la tienda queda en silencio) — prompts en [Estilo_musical.md](Estilo_musical.md). Aún no hay pistas en `assets/audio/`.
 
 El resto del arte está integrado. Los prompts de abajo se conservan como referencia.

@@ -16,7 +16,7 @@ STATUS=$?
 echo "exit=$STATUS log=$LOG"
 grep "^FAIL\|SCRIPT ERROR\|Parse Error" -A2 "$LOG" | head -40
 grep "^CHECKS\|^RESULT" "$LOG"
-if [ "$STATUS" -eq 0 ] && ! grep -q "^RESULT: 0 failures" "$LOG"; then
+if [ "$STATUS" -eq 0 ] && { ! grep -q "^RESULT: 0 failures" "$LOG" || grep -q "SCRIPT ERROR\|Parse Error" "$LOG"; }; then
 	STATUS=1
 fi
 exit "$STATUS"

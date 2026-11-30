@@ -1004,8 +1004,10 @@ func boss_attack_start(e: Dictionary) -> void:
 			boss_aoe(ai["target"], rule["radius"], e["dmg"] * 1.45)
 		"summon":
 			ai["summon_at"] += e["t"]["summon_period"]
-			for i in 3:
-				spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0, true)
+			# Summons share the boss-round live-enemy cap with regular spawns.
+			if run["enemies"].size() + run["spawn_warnings"].size() < Data.BOSS_ROUND_ENEMY_CAP:
+				for i in 3:
+					spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0, true)
 		"radial":
 			boss_ring(e, 14, ai["angle"], 115.0, "note")
 		"triple":
