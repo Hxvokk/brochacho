@@ -40,15 +40,22 @@ static func pick_variant(count: int, previous: int, roll: float) -> int:
 	var index := int(roll * (count - 1))
 	return index + 1 if index >= previous else index
 
-static func wave_time(n: int) -> float:
-	return 20.0 + min(n, 5) * 2.0
+const WAVE_TIME := 60.0
+const SPAWN_PACE := 1.4   # spawn interval multiplier that keeps 60 s rounds from tripling the enemy count (not applied to the boss round)
 
-# First batch at 0.5 s: about 26 spawns in round 1 and 127 (including
-# the boss and its six escorts) in round 10. Hordes add a one-time burst.
+# Every round lasts one minute, except the boss round, which ends only when the boss dies.
+static func wave_time(_n: int) -> float:
+	return WAVE_TIME
+
+static func wave_untimed(n: int) -> bool:
+	return n >= WAVES
+
+# First batch at 0.5 s: about 43 spawns in round 1 over its 60 s; the boss
+# round keeps spawning until the boss dies. Hordes add a one-time burst.
 static func spawn_params(n: int) -> Dictionary:
 	var round_index := clampi(n, 1, WAVES)
 	return {
-		"interval": 0.84 - (round_index - 1) * 0.038,
+		"interval": (0.84 - (round_index - 1) * 0.038) * (1.0 if wave_untimed(round_index) else SPAWN_PACE),
 		"batch": 2 if round_index >= 5 else 1,
 		"horde": round_index + 3 if round_index in [3, 6, 9] else 0,
 		"hp": 1.0 + (round_index - 1) * 0.18,

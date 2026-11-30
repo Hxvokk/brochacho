@@ -198,8 +198,8 @@ func _initialize() -> void:
 	check(Data.CHARACTERS.size() == 5, "5 characters")
 	check(Data.WEAPONS.size() == 40, "40 weapons")
 	check(m.state == "menu", "scene starts at the menu")
-	check(m.music_loads == 1 and m.music_cache.size() == 1 and m.music_path in m.music_catalog["music_menu"] and m.music_player.stream == m.music_cache[m.music_path], "startup loads only the selected menu track (lazy)")
-	check(m.music_catalog["music"].size() == 5 and m.music_catalog["music_menu"].size() == 4 and m.music_catalog["music_boss"].size() == 4, "music folder lists plain + 4 combat, 4 menu and 4 boss tracks")
+	check(m.music_loads == 0 and m.music_path.is_empty() and m.music_player.stream == null, "no music files shipped: startup plays nothing")
+	check(m.music_catalog["music"].is_empty() and m.music_catalog["music_menu"].is_empty() and m.music_catalog["music_boss"].is_empty(), "music folder is empty: music is pending")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_polish(m)
 	await test_media(m)
@@ -216,7 +216,7 @@ func _initialize() -> void:
 	m.combat_rng.seed = 2389
 	await process_frame
 	check(m.sfx.size() == m.SFX_NAMES.size(), "all %d sound effects loaded" % m.SFX_NAMES.size())
-	check(m.music_player != null and m.music_player.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and m.music_player.stream.loop_end > 300000, "music loaded and looping")
+	check(m.music_player != null and m.music_player.stream == null, "music player exists and stays silent without tracks")
 	check(Data.CHARACTERS[0]["name"] == "Taco al Pastor", "first character is Taco al Pastor")
 
 	# every character: start run, play through all 10 waves with an invulnerable player
@@ -276,6 +276,10 @@ func _initialize() -> void:
 				m.run["p"]["hp"] = 9999.0  # regen clamps hp to max, so refill every step
 				m.step(0.05, Vector2(cos(t), sin(t)))
 				t += 0.05
+				if m.run["wave"] == Data.WAVES and t >= 40.0:
+					for boss in m.run["enemies"]:
+						if boss.has("ai"):
+							boss["hp"] = 0.0  # the untimed boss round ends only when the boss dies
 		check(m.won and m.run["wave"] == Data.WAVES, c["id"] + ": wins after wave 10")
 		check(m.run["kills"] > 0 and m.run["score"] > 0, c["id"] + ": kills=%d score=%d" % [m.run["kills"], m.run["score"]])
 
@@ -610,7 +614,7 @@ func test_media(m) -> void:
 	m.scan_music()
 	check(remove_temp_dir(single), "temporary single-track folder cleaned up")
 	m.show_menu()
-	check(m.music_path in m.music_catalog["music_menu"] and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "real menu music returns, cache stays bounded and both players use the Music bus")
+	check(m.music_path.is_empty() and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "menu stays silent without tracks and both players use the Music bus")
 
 	# Ground: variants -> ground.png -> procedural, loaded lazily with its own RNG.
 	var arena := make_temp_dir("arena")
@@ -1293,15 +1297,40 @@ func test_arena_and_rounds(m) -> void:
 			m.step(0.05, Vector2.ZERO)
 		var early: int = m.next_id - before
 		if wave in [3, 6, 9]:
-			check(early >= 8, "round %d has an early horde (%d spawned)" % [wave, early])
+			check(early >= 6, "round %d has an early horde (%d spawned)" % [wave, early])
 		else:
-			var expected := 8 if wave == 10 else (6 if wave >= 5 else (3 if wave == 4 else 2))
+			var expected := 8 if wave == 10 else (4 if wave >= 5 else 2)
 			check(early == expected, "round %d has no early horde (%d spawned)" % [wave, early])
-		while m.state == "wave":
+		if wave == 10:
+			check(is_inf(m.run["time_left"]), "boss round has no timer")
+			for i in int(Data.WAVE_TIME / 0.05) + 40:
+				m.step(0.05, Vector2.ZERO)
+			check(m.state == "wave" and not m.run["enemies"].is_empty(), "boss round keeps going past one minute until the boss dies")
+			for e in m.run["enemies"]:
+				if e.has("ai"):
+					e["hp"] = 0.0
 			m.step(0.05, Vector2.ZERO)
+			check(m.state != "wave", "boss round ends when the boss dies")
+		else:
+			check(Data.wave_time(wave) == 60.0 and m.run["time_left"] > 57.0 and m.run["time_left"] <= 60.0, "round %d lasts one minute" % wave)
+			while m.state == "wave":
+				m.step(0.05, Vector2.ZERO)
 		counts.append(m.next_id - first)
-	check(counts[0] in range(25, 36) and counts[9] >= counts[0] * 4 and counts[9] <= counts[0] * 6,
+	check(counts[0] in range(45, 58) and counts[9] >= counts[0] * 2,
 		"round 1 vs 10 spawn totals: %s" % [counts])
+
+	# Coin pickups are silent; frequent effects are rate-limited and quieter than the music.
+	m.new_run("pastor")
+	m.run["weapons"] = []
+	var coin_plays: int = m.sfx_counts.get("coin", 0)
+	m.collect_drop({"pos": m.run["p"]["pos"], "v": 1}, true)
+	check(m.sfx_counts.get("coin", 0) == coin_plays, "picking up a coin plays no sound")
+	var hits: int = m.sfx_counts.get("hit", 0)
+	for i in 10:
+		m.play_sfx("hit")
+	check(m.sfx_counts.get("hit", 0) - hits <= 1, "same-frame hit sounds are rate-limited to one voice")
+	check(m.SFX_BASE_DB + m.SFX_OFFSET_DB["hit"] < m.MUSIC_VOLUME_DB and m.SFX_BASE_DB < m.MUSIC_VOLUME_DB, "frequent effects sit below the music level")
+	check(AudioServer.get_bus_effect_count(AudioServer.get_bus_index("SFX")) == 1, "SFX bus has a limiter")
 
 	m.new_run("elote")
 	var key := InputEventKey.new()

@@ -27,7 +27,15 @@ var music_rng := RandomNumberGenerator.new()
 var music_tween: Tween
 const MUSIC_STEMS := ["music", "music_menu", "music_boss"]
 const MUSIC_MAX_VARIANTS := 8
-const MUSIC_VOLUME_DB := -14.0
+const MUSIC_VOLUME_DB := -10.0
+const SFX_BASE_DB := -11.0   # base level of every effect; music sits above it so combat noise never buries it
+# Per-effect offset (dB) added to SFX_BASE_DB: frequent sounds are quieter, rare cues louder.
+const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0, "click": -3.0, "buy": -3.0,
+	"error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0}
+# Minimum gap in ms between two plays of the same effect, so a horde cannot stack dozens of voices.
+const SFX_MIN_GAP_MS := {"hit": 45, "zombie_die": 60, "shoot": 50, "swing": 60, "explosion": 80, "hurt": 120}
+var sfx_last_ms := {}
+var sfx_counts := {}         # name -> number of plays that started (tests)
 const MUSIC_FADE_TIME := 0.6
 var settings_path := "user://settings.cfg"
 var settings := {}
@@ -176,10 +184,15 @@ func setup_audio() -> void:
 		var path := "res://assets/audio/%s.wav" % n
 		if ResourceLoader.exists(path):
 			sfx[n] = load(path)
+	var sfx_bus := AudioServer.get_bus_index("SFX")
+	if AudioServer.get_bus_effect_count(sfx_bus) == 0:
+		var limiter := AudioEffectLimiter.new()
+		limiter.ceiling_db = -2.0
+		AudioServer.add_bus_effect(sfx_bus, limiter)
 	for i in 12:
 		var pl := AudioStreamPlayer.new()
 		pl.bus = &"SFX"
-		pl.volume_db = -6.0
+		pl.volume_db = SFX_BASE_DB
 		add_child(pl)
 		sfx_pool.append(pl)
 	music_player = AudioStreamPlayer.new()
@@ -367,9 +380,15 @@ func set_fullscreen(value: bool) -> void:
 func play_sfx(name: String) -> void:
 	if not sfx.has(name):
 		return
+	var now := Time.get_ticks_msec()
+	if now - sfx_last_ms.get(name, -100000) < SFX_MIN_GAP_MS.get(name, 0):
+		return
 	for pl in sfx_pool:
 		if not pl.playing:
+			sfx_last_ms[name] = now
+			sfx_counts[name] = sfx_counts.get(name, 0) + 1
 			pl.stream = sfx[name]
+			pl.volume_db = SFX_BASE_DB + SFX_OFFSET_DB.get(name, 0.0)
 			pl.play()
 			return
 
@@ -418,7 +437,7 @@ func start_wave() -> void:
 	paused = false
 	options_from_pause = false
 	banner_layer.show()
-	run["time_left"] = Data.wave_time(run["wave"])
+	run["time_left"] = INF if Data.wave_untimed(run["wave"]) else Data.wave_time(run["wave"])
 	run["spawn_t"] = 0.5
 	var rules: Dictionary = Data.DANGER[run["danger"]]
 	var params := Data.spawn_params(run["wave"])
@@ -1065,7 +1084,7 @@ func step(dt: float, dir: Vector2) -> void:
 
 	if p["hp"] <= 0:
 		end_run(false)
-	elif run["time_left"] <= 0:
+	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"]) and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)):
 		end_wave()
 
 
@@ -1086,7 +1105,6 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 		award_drop(drop["v"])
 		if during_wave:
 			run["score"] += drop["v"]
-			play_sfx("coin")
 
 
 func xp_hud_data() -> Dictionary:
@@ -2745,7 +2763,7 @@ func draw_hud() -> void:
 
 	var middle := Data.W / 2.0
 	txt(Vector2(middle, 19), "RONDA %d" % run["wave"], 18, HUD_GOLD)
-	txt(Vector2(middle, 51), str(maxi(0, ceili(run["time_left"]))), 38)
+	txt(Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
 	txt(Vector2(middle, 78), "Peligro %d" % run["danger"], 14, HUD_MUTED)
 	for e in run["enemies"]:
 		if e.has("ai") and e["hp"] > 0.0:
