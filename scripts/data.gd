@@ -54,15 +54,22 @@ static func wave_untimed(n: int) -> bool:
 # round keeps spawning until the boss dies. Hordes add a one-time burst.
 static func spawn_params(n: int) -> Dictionary:
 	var round_index := clampi(n, 1, WAVES)
+	var mix := ["zombie"] if round_index == 1 else (
+		["zombie", "zombie", "runner"] if round_index == 2 else (
+		["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"]))
+	if round_index >= 3:
+		mix.append("swarm")
+	if round_index >= 4:
+		mix.append("spitter")
+	if round_index >= 5:
+		mix.append("armored")
 	return {
 		"interval": (0.84 - (round_index - 1) * 0.038) * (1.0 if wave_untimed(round_index) else SPAWN_PACE),
 		"batch": 2 if round_index >= 5 else 1,
 		"horde": round_index + 3 if round_index in [3, 6, 9] else 0,
 		"hp": 1.0 + (round_index - 1) * 0.18,
 		"damage": 1.0 + (round_index - 1) * 0.04,
-		"mix": ["zombie"] if round_index == 1 else (
-			["zombie", "zombie", "runner"] if round_index == 2 else (
-			["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"])),
+		"mix": mix,
 	}
 
 
@@ -146,6 +153,11 @@ const ENEMIES := {
 	"zombie": {"name": "Zombi", "hp": 12.0, "speed": 70.0, "dmg": 5, "size": 16.0, "coin": 1, "xp": 1},
 	"runner": {"name": "Corredor", "hp": 7.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
 	"bloater": {"name": "Hinchado", "hp": 45.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
+	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
+	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 55.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
+		"shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
+	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 135.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
+		"group_size": 3, "group_offset": 20.0},
 }
 
 # Durable stationary-fixture spawn remains available to the weapon tests.

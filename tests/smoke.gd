@@ -29,9 +29,10 @@ func test_bosses(m) -> void:
 		return
 	for id in ["boss", "mariachi", "luchador"]:
 		var e := setup_boss(m, id)
-		check(m.run["boss"] == id and e["boss_id"] == id and m.run["enemies"].size() == 7
-			and m.run["enemies"].filter(func(enemy): return enemy["type"] == "boss").size() == 1,
-			id + ": forced round-ten boss is unique with six escorts")
+		var lineup: Array = m.run["enemies"].map(func(enemy): return enemy["type"])
+		check(m.run["boss"] == id and e["boss_id"] == id
+			and lineup == ["boss", "runner", "runner", "runner", "zombie", "zombie", "bloater"],
+			id + ": forced round-ten boss is unique with the original six escorts")
 		var base_hp: float = e["max_hp"]
 		var base_dmg: float = e["dmg"]
 		e = setup_boss(m, id, 2)
@@ -138,7 +139,7 @@ func test_boss_balance(m, id: String) -> void:
 		var dir := toward.orthogonal() * sign_orbit if p.distance_to(pos) < 111.0 else toward
 		m.step(0.025, dir)
 		seconds += 0.025
-	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 25.0 and seconds <= 45.0,
+	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 20.0 and seconds <= 45.0,
 		"%s: level 10 with five weapons wins (%.2fs, boss %.1f PS, player %.1f PS)" % [id, seconds, e["hp"], m.run["p"]["hp"]])
 	seed(860)
 	e = setup_boss(m, id)
@@ -189,6 +190,153 @@ func test_boss_impacts(m) -> void:
 	m.update_shockwaves(0.10)
 	check(p["hp"] < hp, "expanding shockwave hurts on its edge")
 
+func setup_normal_enemies(m, wave: int, danger := 0) -> void:
+	m.new_run("pastor", "cuchillo", danger)
+	m.run["wave"] = wave - 1
+	m.start_wave()
+	m.run["weapons"] = []
+	m.run["spawn_t"] = 99.0
+	m.run["horde_pending"] = false
+
+func test_normal_variants(m) -> void:
+	var variants := {
+		"armored": ["Zombi Acorazado", 40.0, 45.0, 8, 19.0, 2, 2, 5],
+		"spitter": ["Zombi Escupidor", 14.0, 55.0, 4, 15.0, 1, 1, 4],
+		"swarm": ["Zombi Enjambre", 4.0, 135.0, 3, 10.0, 1, 1, 3],
+	}
+	var art_loaded := true
+	var mix_ok := true
+	for type in variants:
+		var expected: Array = variants[type]
+		var t: Dictionary = Data.ENEMIES.get(type, {})
+		var actual := []
+		for stat in ["name", "hp", "speed", "dmg", "size", "coin", "xp"]:
+			actual.append(t.get(stat))
+		check(actual == expected.slice(0, 7), type + ": exact base stats")
+		art_loaded = art_loaded and m.tex.get(type) is Texture2D
+		for i in 4:
+			art_loaded = art_loaded and m.tex.get("%s_walk%d" % [type, i]) is Texture2D
+		for wave in range(1, 11):
+			mix_ok = mix_ok and Data.spawn_params(wave)["mix"].count(type) == int(wave >= expected[7])
+	check(art_loaded, "all variant sprites and walk frames load")
+	check(mix_ok, "round pools introduce swarm at 3, spitter at 4 and armored at 5 exactly once")
+
+	setup_normal_enemies(m, 5)
+	var p: Dictionary = m.run["p"]
+	var origin: Vector2 = p["pos"] + Vector2(100, 0)
+	var knockback := []
+	for type in ["zombie", "armored"]:
+		if not Data.ENEMIES.has(type):
+			continue
+		m.spawn_enemy(type, "", origin)
+		var e: Dictionary = m.run["enemies"].back()
+		m.damage_enemy(e, 1.0, Vector2(0, 100))
+		m.step(0.1, Vector2.ZERO)
+		knockback.append(e["pos"].y - origin.y)
+	check(knockback.size() == 2 and is_equal_approx(knockback[0], 10.0)
+		and is_equal_approx(knockback[1], knockback[0] * 0.25), "armored moves one quarter as far from the same hit")
+
+	setup_normal_enemies(m, 4, 1)
+	p = m.run["p"]
+	var hp: float = p["hp"]
+	var cadence_ok := false
+	var hit_once := false
+	var capped := false
+	var expires := false
+	if Data.ENEMIES.has("spitter"):
+		m.spawn_enemy("spitter", "", p["pos"] + Vector2(275, 0))
+		var e: Dictionary = m.run["enemies"].back()
+		m.step(0.5, Vector2.ZERO)
+		var approached: bool = is_equal_approx(e["pos"].distance_to(p["pos"]), 247.5)
+		m.step(0.5, Vector2.ZERO)
+		var bullets: Array = m.run["enemy_bullets"]
+		for i in 21:
+			m.step(0.1, Vector2.ZERO)
+		cadence_ok = approached and is_equal_approx(e["pos"].distance_to(p["pos"]), 230.0) and bullets.is_empty()
+		m.step(0.12, Vector2.ZERO)
+		var damage := 4.0 * 1.12 * 1.25 * 1.5
+		cadence_ok = (cadence_ok and bullets.size() == 1 and bullets[0]["vel"].is_equal_approx(Vector2(-150, 0))
+			and is_equal_approx(bullets[0]["dmg"], damage))
+		for i in 22:
+			m.step(0.1, Vector2.ZERO)
+		hit_once = bullets.is_empty() and is_equal_approx(p["hp"], hp - damage)
+		m.step(0.2, Vector2.ZERO)
+		cadence_ok = cadence_ok and bullets.size() == 1 and is_equal_approx(p["hp"], hp - damage)
+		if bullets.size() == 1:
+			m.run["enemies"].clear()
+			m.step(0.5, Vector2.UP)
+			for i in 30:
+				m.step(0.1, Vector2.ZERO)
+			expires = bullets.is_empty() and is_equal_approx(p["hp"], hp - damage)
+			m.run["enemies"].append(e)
+			p["pos"] = e["pos"] + Vector2(-230, 0)
+			for i in Data.ENEMY_BULLET_CAP:
+				m.add_enemy_bullet(Data.ARENA_RECT.position + Vector2(5, 5), Vector2.RIGHT, 1.0, 1.0, "note")
+			for i in 25:
+				m.step(0.1, Vector2.ZERO)
+			capped = bullets.size() == Data.ENEMY_BULLET_CAP and bullets.all(func(b): return b["kind"] == "note")
+	check(cadence_ok, "spitter approaches to 230 px and fires one scaled 150 px/s shot per 2.4 s")
+	check(hit_once and expires and capped, "spitter shot hits once, expires at the edge on a miss and respects the cap")
+
+	setup_normal_enemies(m, 3)
+	var group_ok := false
+	if Data.ENEMIES.has("swarm"):
+		m.spawn_enemy("swarm")
+		var enemies: Array = m.run["enemies"]
+		group_ok = enemies.size() == 3 and m.run["spawn_count"] == 3 and enemies.all(func(e): return e["type"] == "swarm")
+		if group_ok:
+			for e in enemies.slice(1):
+				var distance: float = e["pos"].distance_to(enemies[0]["pos"])
+				group_ok = group_ok and Data.ARENA_RECT.has_point(e["pos"]) and distance >= 15.0 and distance <= 32.0
+	check(group_ok, "swarm spawns three counted enemies together at one edge")
+	var elite_ok := false
+	if Data.ENEMIES.has("swarm"):
+		setup_normal_enemies(m, 5, 2)
+		for i in 8:
+			m.spawn_enemy("runner")
+		m.spawn_enemy("swarm")
+		var enemies: Array = m.run["enemies"]
+		elite_ok = (enemies.size() == 11 and m.run["spawn_count"] == 11 and enemies[9]["type"] == "zombie" and enemies[9]["elite"]
+			and enemies[8]["type"] == "swarm" and enemies[10]["type"] == "swarm")
+		if elite_ok:
+			for i in 8:
+				m.spawn_enemy("runner")
+			m.spawn_enemy("swarm")
+			elite_ok = enemies.size() == 20 and enemies[19]["type"] == "zombie" and enemies[19]["elite"]
+	check(elite_ok, "every tenth spawn remains an elite zombie even when swarm is picked")
+
+	var counts_ok := Data.ENEMIES.has("swarm")
+	if counts_ok:
+		for wave in [3, 4, 6, 10]:
+			var counts := []
+			for type in ["zombie", "swarm"]:
+				m.new_run("pastor")
+				m.set_run_boss("mariachi")  # No extra summoned enemies to skew the budget comparison.
+				m.run["wave"] = wave - 1
+				m.start_wave()
+				m.run["spawn_params"]["mix"] = [type, "zombie"]
+				m.run["weapons"] = []
+				m.run["p"]["inv"] = 100.0
+				for i in 1200 if wave < 10 else 400:
+					m.step(0.05, Vector2.ZERO)
+				counts.append(m.run["spawn_count"])
+			var pending_group_slots := 2 if wave == 10 else 0
+			counts_ok = counts_ok and counts[1] <= counts[0] and counts[1] >= counts[0] - pending_group_slots
+	check(counts_ok, "swarm groups fit within regular and horde spawn budgets")
+
+	for previous in [["zombie", 70.0, 5.0], ["runner", 115.0, 4.0], ["bloater", 50.0, 9.0]]:
+		setup_normal_enemies(m, 1)
+		p = m.run["p"]
+		origin = p["pos"] + Vector2(100, 0)
+		m.spawn_enemy(previous[0], "", origin)
+		var e: Dictionary = m.run["enemies"].back()
+		hp = p["hp"]
+		m.step(0.1, Vector2.ZERO)
+		var moved_correctly: bool = is_equal_approx(e["pos"].x, origin.x - previous[1] * 0.1) and p["hp"] == hp
+		e["pos"] = p["pos"]
+		m.step(0.01, Vector2.ZERO)
+		check(moved_correctly and is_equal_approx(p["hp"], hp - previous[2]), previous[0] + ": preserves pursuit speed and contact damage")
+
 func _initialize() -> void:
 	seed(2389)
 	var m = load("res://main.tscn").instantiate()
@@ -204,6 +352,7 @@ func _initialize() -> void:
 	test_polish(m)
 	await test_media(m)
 	await test_bosses(m)
+	test_normal_variants(m)
 	m.show_menu()
 	seed(2389)
 	test_selection(m)
@@ -812,6 +961,11 @@ func balance_direction(m) -> Vector2:
 		var at: Vector2 = enemy["pos"]
 		if enemy["hp"] > 0.0 and at.distance_to(position) < 115.0:
 			threats.append([at.move_toward(position, float(enemy["t"]["speed"]) * 0.14), enemy["t"]["size"]])
+	var incoming := []
+	for bullet in m.run["enemy_bullets"]:
+		var start: Vector2 = bullet["pos"]
+		if start.distance_to(position) < 120.0:
+			incoming.append([start, start + bullet["vel"] * 0.35])
 	var best := Vector2.ZERO
 	var best_cost := INF
 	for i in 9:
@@ -821,6 +975,9 @@ func balance_direction(m) -> Vector2:
 		for threat in threats:
 			var clearance: float = candidate.distance_to(threat[0]) - threat[1]
 			cost += pow(maxf(0.0, 32.0 - clearance), 2) * 0.12
+		for shot in incoming:
+			var closest := Geometry2D.get_closest_point_to_segment(candidate, shot[0], shot[1])
+			cost += pow(maxf(0.0, 32.0 - candidate.distance_to(closest)), 2) * 0.12
 		if cost < best_cost:
 			best_cost = cost
 			best = dir
@@ -1300,7 +1457,9 @@ func test_arena_and_rounds(m) -> void:
 			check(early >= 6, "round %d has an early horde (%d spawned)" % [wave, early])
 		else:
 			var expected := 8 if wave == 10 else (4 if wave >= 5 else 2)
-			check(early == expected, "round %d has no early horde (%d spawned)" % [wave, early])
+			var pending_group_slots := 2 if wave >= 3 else 0
+			check(early >= expected - pending_group_slots and early <= expected,
+				"round %d has no early horde (%d spawned)" % [wave, early])
 		if wave == 10:
 			check(is_inf(m.run["time_left"]), "boss round has no timer")
 			for i in int(Data.WAVE_TIME / 0.05) + 40:

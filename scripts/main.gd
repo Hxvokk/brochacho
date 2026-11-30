@@ -446,6 +446,8 @@ func start_wave() -> void:
 	params["damage"] *= rules["damage"]
 	run["spawn_params"] = params
 	run["spawn_count"] = 0
+	run["spawn_slots"] = 0
+	run["swarm_pending"] = false
 	run["horde_pending"] = params["horde"] > 0
 	run["enemies"] = []
 	run["bullets"] = []
@@ -475,6 +477,24 @@ func start_wave() -> void:
 
 # ------------------------------------------------------------------ enemies
 func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF) -> void:
+	var leader := spawn_one_enemy(type, boss_id, spawn_at)
+	if leader["type"] != "swarm":
+		return
+	var pos: Vector2 = leader["pos"]
+	var arena := Data.ARENA_RECT
+	var edge := pos.clamp(arena.position + Vector2.ONE, arena.end - Vector2.ONE)
+	var offset: float = leader["t"]["group_offset"]
+	for i in range(1, leader["t"]["group_size"]):
+		var companion: Vector2
+		if not leader["inside"]:
+			var tangent := Vector2.DOWN if pos.x < arena.position.x or pos.x >= arena.end.x else Vector2.RIGHT
+			companion = edge + tangent * randf_range(-offset * 0.8, offset * 0.8)
+		else:
+			companion = pos + Vector2.from_angle(randf() * TAU) * offset
+		spawn_one_enemy("swarm", "", companion)
+
+
+func spawn_one_enemy(type: String, boss_id: String, spawn_at: Vector2) -> Dictionary:
 	var rules: Dictionary = Data.DANGER[run["danger"]]
 	var elite := false
 	if type != "boss":
@@ -519,6 +539,23 @@ func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF) -> void:
 			"summon_at": t.get("summon_period", INF)}
 	run["enemies"].append(enemy)
 	next_id += 1
+	return enemy
+
+
+func spawn_scheduled(slots: int, last_batch := false) -> void:
+	run["spawn_slots"] += slots
+	while run["spawn_slots"] > 0:
+		var type := "swarm" if run["swarm_pending"] else pick_type()
+		# Hold a swarm pick until its full group fits in the scheduled budget.
+		if type == "swarm" and run["spawn_slots"] < Data.ENEMIES["swarm"]["group_size"]:
+			if not last_batch:
+				run["swarm_pending"] = true
+				return
+			type = "zombie"  # Spend any leftover slots before the timed round ends.
+		run["swarm_pending"] = false
+		var before: int = run["spawn_count"]
+		spawn_enemy(type)
+		run["spawn_slots"] -= run["spawn_count"] - before
 
 
 func pick_type() -> String:
@@ -530,7 +567,7 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void
 	if e["hp"] <= 0:
 		return
 	e["hp"] -= dmg
-	e["kb"] += kb
+	e["kb"] += kb * e["t"].get("kb_scale", 1.0)
 	e["flash"] = 0.12
 	emit_hit_sparks(e["pos"], e["id"])
 	play_sfx("zombie_die" if e["hp"] <= 0 else "hit")
@@ -1012,12 +1049,10 @@ func step(dt: float, dir: Vector2) -> void:
 	if run["time_left"] > 0.0:
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
-			for i in params["batch"]:
-				spawn_enemy(pick_type())
+			spawn_scheduled(params["batch"], not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
 		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
 			run["horde_pending"] = false
-			for i in params["horde"]:
-				spawn_enemy(pick_type())
+			spawn_scheduled(params["horde"])
 			# Breathing room after the burst.
 			run["spawn_t"] += 1.9
 
@@ -1051,8 +1086,21 @@ func step(dt: float, dir: Vector2) -> void:
 			update_boss(e, dt, moving_time - 0.5 * slowed_time)
 			e["kb"] *= pow(0.001, dt)
 			continue
-		var to: Vector2 = (p["pos"] - e["pos"]).normalized()
-		e["pos"] += to * e["t"]["speed"] * (moving_time - 0.5 * slowed_time) + e["kb"] * moving_time
+		var to: Vector2 = p["pos"] - e["pos"]
+		var direction := to.normalized()
+		var travel: float = e["t"]["speed"] * (moving_time - 0.5 * slowed_time)
+		if e["type"] == "spitter" and e["inside"]:
+			var t: Dictionary = e["t"]
+			var to_range := maxf(0.0, to.length() - t["shot_range"])
+			if to_range <= travel:
+				var aiming_time := moving_time if to_range == 0.0 else moving_time * (1.0 - to_range / travel)
+				var elapsed: float = e.get("shot_elapsed", 0.0) + aiming_time
+				while elapsed >= t["shot_period"]:
+					elapsed -= t["shot_period"]
+					add_enemy_bullet(e["pos"] + direction * to_range, direction, t["shot_speed"], e["dmg"] * t["shot_damage"], "spit")
+				e["shot_elapsed"] = elapsed
+				travel = to_range
+		e["pos"] += direction * travel + e["kb"] * moving_time
 		if Data.ARENA_RECT.has_point(e["pos"]):
 			e["inside"] = true
 		if e["inside"]:
@@ -3000,6 +3048,8 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	var at: Vector2 = b["pos"] + offset
 	var color := Color("f58de8") if b["kind"] == "note" else Color("ff956f")
+	if b["kind"] == "spit":
+		color = Color("a6df57")
 	draw_circle(at, 11, Color("30172c"), true, -1.0, true)
 	draw_circle(at, 10, color, false, 1.5, true)
 	var icon: Texture2D = tex.get("proj_" + b["kind"])
@@ -3008,6 +3058,8 @@ func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	elif b["kind"] == "note":
 		draw_circle(at + Vector2(-2, 4), 3, color, true, -1.0, true)
 		draw_polyline(PackedVector2Array([at + Vector2(0, 4), at + Vector2(0, -6), at + Vector2(5, -3)]), color, 2, true)
+	elif b["kind"] == "spit":
+		draw_circle(at, 6, color, true, -1.0, true)
 	else:
 		var vertices := PackedVector2Array()
 		for i in 10:
@@ -3048,7 +3100,7 @@ func _draw() -> void:
 		if e.has("ai"):
 			draw_boss_sprite(e, pp, offset)
 			continue
-		var et: Texture2D = walk_frame(e["type"], (anim_t + e["ph"]) * (10.0 if e["type"] == "runner" else 6.0))
+		var et: Texture2D = walk_frame(e["type"], (anim_t + e["ph"]) * (10.0 if e["type"] in ["runner", "swarm"] else 6.0))
 		var eh: float = e["t"]["size"] * 3.4
 		var pos: Vector2 = e["pos"] + offset
 		var base_tint: Color = Data.ELITE["tint"] if e["elite"] else Color.WHITE
