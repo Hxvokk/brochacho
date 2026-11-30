@@ -349,6 +349,7 @@ func _initialize() -> void:
 	check(m.music_loads == 0 and m.music_path.is_empty() and m.music_player.stream == null, "no music files shipped: startup plays nothing")
 	check(m.music_catalog["music"].is_empty() and m.music_catalog["music_menu"].is_empty() and m.music_catalog["music_boss"].is_empty(), "music folder is empty: music is pending")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
+	test_display_geometry(m)
 	test_polish(m)
 	await test_media(m)
 	await test_bosses(m)
@@ -489,7 +490,7 @@ func _initialize() -> void:
 	if next != null:
 		next.pressed.emit()
 	check(next != null and m.state == "wave" and m.run["wave"] == 2, "shop button starts the next wave")
-	await process_frame
+	await test_screen_layouts(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -501,6 +502,84 @@ func _initialize() -> void:
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func check_screen_layout(m, caption: String) -> void:
+	await process_frame
+	await process_frame
+	var screen := m.ui.find_child("ScreenUI", true, false) as Control
+	var viewport := Rect2(0, 0, Data.W, Data.H).grow(1.0)
+	var outside := PackedStringArray()
+	if screen != null:
+		for child in screen.find_children("*", "Control", true, false):
+			var control := child as Control
+			if not control.is_visible_in_tree():
+				continue
+			var parent := control.get_parent()
+			while parent != screen and not (parent is ScrollContainer):
+				parent = parent.get_parent()
+			var rect := control.get_global_transform() * Rect2(Vector2.ZERO, control.size)
+			if parent == screen and not viewport.encloses(rect):
+				outside.append("%s %s" % [control.name, rect])
+	check(screen != null and screen.get_child_count() > 0 and outside.is_empty(), caption + " fits the base viewport: " + ", ".join(outside))
+
+
+func test_screen_layouts(m) -> void:
+	m.set_process(false)
+	m.set_run_paused(true)
+	await check_screen_layout(m, "pause")
+	m.show_options()
+	await check_screen_layout(m, "options")
+	m.close_options()
+	m.set_run_paused(false)
+	m.gain_xp(Data.xp_to_next(m.run["level"]))
+	m.end_wave()
+	await check_screen_layout(m, "level-up")
+	m.choose_upgrade(0)
+	await check_screen_layout(m, "shop")
+	m.ui.find_child("WeaponSlot0", true, false).pressed.emit()
+	await check_screen_layout(m, "shop weapon popup")
+	m.end_run(false)
+	await check_screen_layout(m, "game over")
+	m.end_run(true)
+	await check_screen_layout(m, "victory")
+	m.show_menu()
+	await check_screen_layout(m, "main menu")
+	m.show_how_to()
+	await check_screen_layout(m, "how-to-play")
+	m.show_credits()
+	await check_screen_layout(m, "credits")
+	m.begin_selection()
+	m.ui.find_child("pastor", true, false).pressed.emit()
+	await check_screen_layout(m, "character select")
+	m.show_weapon_select()
+	await check_screen_layout(m, "starting-weapon select")
+	m.show_danger_select()
+	await check_screen_layout(m, "danger select")
+
+
+func test_display_geometry(m) -> void:
+	var viewport := Vector2(Data.W, Data.H)
+	check(viewport == Vector2(1920, 1080)
+		and ProjectSettings.get_setting("display/window/size/viewport_width") == 1920
+		and ProjectSettings.get_setting("display/window/size/viewport_height") == 1080, "16:9 base viewport agrees with game data")
+	check(ProjectSettings.get_setting("display/window/size/window_width_override") == 1280
+		and ProjectSettings.get_setting("display/window/size/window_height_override") == 720
+		and ProjectSettings.get_setting("display/window/stretch/mode") == "canvas_items"
+		and ProjectSettings.get_setting("display/window/stretch/aspect") == "keep", "default window is 720p with aspect-preserving canvas stretch")
+	var screen := m.ui.find_child("ScreenUI", true, false) as Control
+	check(screen != null and (screen.size * screen.scale).is_equal_approx(viewport), "screen-space controls fill the base viewport at readable scale")
+	if not m.has_method("world_transform") or not m.has_method("hud_transform"):
+		check(false, "world fits centrally below the unscaled HUD")
+		return
+	var world: Transform2D = m.world_transform()
+	var hud: Transform2D = m.hud_transform()
+	var arena := world * Data.ARENA_RECT
+	check(Rect2(Vector2.ZERO, viewport).encloses(world * Data.ARENA_RECT.grow(10))
+		and is_equal_approx(arena.get_center().x, viewport.x / 2.0)
+		and world.x.x > 1.0 and is_equal_approx(world.x.x, world.y.y)
+		and hud.origin == Vector2.ZERO and hud.x.x > 1.0 and not is_equal_approx(hud.x.x, world.x.x)
+		and (hud * Vector2(0, 131)).y < arena.position.y, "world fits centrally below the unscaled HUD")
+
 
 func test_polish(m) -> void:
 	var options := m.ui.find_child("Options", true, false) as Button
@@ -523,19 +602,32 @@ func test_polish(m) -> void:
 	var original_path: String = m.settings_path
 	m.settings_path = temp_dir.path_join("settings.cfg")
 	m.load_settings()
-	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false}, "absent settings default to full bus volume and windowed")
+	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0}, "absent settings default to full bus volume and windowed 720p")
 	options.pressed.emit()
 	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
 	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
 	var fullscreen := m.ui.find_child("Fullscreen", true, false) as CheckButton
 	check(music != null and effects != null and fullscreen != null and music.min_value == 0 and music.max_value == 100 and effects.min_value == 0 and effects.max_value == 100, "options build two percent sliders and fullscreen toggle")
+	var resolution := m.ui.find_child("Resolution", true, false) as OptionButton
+	var entries := PackedStringArray()
+	if resolution != null:
+		for i in resolution.item_count:
+			entries.append(resolution.get_item_text(i))
+	check(resolution != null and resolution.selected == 0 and entries == PackedStringArray(["1280x720", "1600x900", "1920x1080", "2560x1440"]), "resolution selector lists the four window sizes and selects 720p by default")
+	if resolution != null:
+		resolution.select(2)
+		resolution.item_selected.emit(2)
+		m.settings = {}
+		m.load_settings()
+	check(resolution != null and m.settings.get("resolution") == 2, "selected resolution persists and reloads")
 	if music != null and effects != null and fullscreen != null:
 		music.value = 0
 		effects.value = 37
 		fullscreen.button_pressed = true
 		m.settings = {}
 		m.load_settings()
-		check(m.settings == {"Music": 0, "SFX": 37, "fullscreen": true}, "settings round-trip from controls through temporary config")
+		check(m.settings.get("Music") == 0 and m.settings.get("SFX") == 37 and m.settings.get("fullscreen") == true, "settings round-trip from controls through temporary config")
+		check(resolution != null and resolution.disabled and m.settings.get("resolution") == 2, "fullscreen disables the resolution selector without discarding its saved choice")
 		var music_bus := AudioServer.get_bus_index("Music")
 		var sfx_bus := AudioServer.get_bus_index("SFX")
 		check(music_bus >= 0 and sfx_bus >= 0 and AudioServer.is_bus_mute(music_bus) and not AudioServer.is_bus_mute(sfx_bus) and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.37)), "zero mutes music and SFX retains an independent volume")
@@ -545,7 +637,15 @@ func test_polish(m) -> void:
 		f11.pressed = true
 		m._input(f11)
 		check(not m.settings["fullscreen"] and not fullscreen.button_pressed, "F11 toggles fullscreen setting and updates the visible control")
+		check(resolution != null and not resolution.disabled and resolution.selected == 2, "returning to windowed re-enables the selected resolution")
 	m.ui.find_child("CloseOptions", true, false).pressed.emit()
+	var invalid_cfg := ConfigFile.new()
+	invalid_cfg.load(m.settings_path)
+	for invalid in [-1, 4, "2", 1.5]:
+		invalid_cfg.set_value("display", "resolution", invalid)
+		invalid_cfg.save(m.settings_path)
+		m.load_settings()
+		check(m.settings.get("resolution") == 0, "invalid saved resolution %s falls back to 720p" % [var_to_str(invalid)])
 	m.ui.find_child("Credits", true, false).pressed.emit()
 	var credit_lines := str(m.ui.find_child("CreditDetails", true, false).text)
 	check("Integrantes: [...]" in credit_lines and "Godot 4.7.2" in credit_lines and "ChatGPT/Gemini" in credit_lines and "Audio generado por código" in credit_lines and "Brotato" in credit_lines, "credits display team, engine, art, audio and inspiration")
@@ -578,6 +678,14 @@ func test_polish(m) -> void:
 	check(m.music_path == music_dir.path_join("music_menu.wav") and m.music_player.stream != null, "menus use an available dedicated track")
 	m.music_catalog["music_menu"] = []
 	m.new_run("pastor")
+	var near_edge := Vector2(Data.ARENA_RECT.end.x + 213, Data.ARENA_RECT.get_center().y)
+	var inside := {"pos": near_edge, "vel": Vector2.ZERO, "left": 100.0, "age": 0.0, "returning": false, "weapon": {}}
+	var outside := inside.duplicate()
+	outside["pos"] += Vector2(2, 0)
+	m.run["bullets"] = [inside, outside]
+	m.update_bullets(0.0)
+	check(m.run["bullets"] == [inside], "outbound projectiles expire beyond the arena margin, not at a screen edge")
+	m.run["bullets"].clear()
 	check(m.music_path == base_track, "normal waves use the base track")
 	check(m.banner_panel.modulate.a == 0.0, "round banner starts transparent")
 	check(m.banner_label.text == "RONDA 1" and m.banner_label.mouse_filter == Control.MOUSE_FILTER_IGNORE, "round banner starts without taking input")

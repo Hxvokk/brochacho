@@ -129,7 +129,8 @@ func unpaused_snap(m, name: String) -> void:
 
 
 # Saves a 4x enlargement of part of the viewport.
-func snap_crop(m, name: String, rect: Rect2) -> void:
+func snap_crop(m, name: String, world_rect: Rect2) -> void:
+	var rect: Rect2 = m.world_transform() * world_rect
 	var image: Image
 	for attempt in 3:
 		if m.paused:

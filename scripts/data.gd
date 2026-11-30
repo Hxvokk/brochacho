@@ -2,8 +2,8 @@ extends RefCounted
 # Brochacho - game data (characters, weapons, enemies, items).
 # Edit the numbers here to rebalance the game.
 
-const W := 960
-const H := 640
+const W := 1920
+const H := 1080
 const ARENA_RECT := Rect2(164, 92, 632, 504)
 const ARENA_PLAYER_MARGIN := 48.0
 const ARENA_ENTRY_GAP := 24.0

@@ -129,7 +129,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | (automático) | Las armas apuntan al enemigo más cercano y atacan solas: barrido cuerpo a cuerpo o disparo con retroceso y destello |
 | P o Esc | Abrir la pausa o continuar durante una ronda |
 | F11 | Alternar el modo de pantalla completa |
-| Opciones (menú principal o pausa) | Ajustar Música y Efectos por separado (0–100 %; 0 silencia) y activar o desactivar la pantalla completa. Se guarda automáticamente en `user://settings.cfg`. |
+| Opciones (menú principal o pausa) | Ajustar Música y Efectos por separado (0–100 %; 0 silencia) y activar o desactivar la pantalla completa; en modo ventana también puedes elegir la resolución. Se guarda automáticamente en `user://settings.cfg`. |
 | Clic del ratón | Navegar por el menú, elegir personaje, arma y Peligro, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
 
 ## 6. Preparación e Instalación

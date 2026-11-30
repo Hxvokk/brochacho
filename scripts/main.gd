@@ -3,6 +3,12 @@ extends Node2D
 
 const Data = preload("res://scripts/data.gd")
 
+const UI_SCALE := Data.H / 640.0
+const UI_SIZE := Vector2(Data.W, Data.H) / UI_SCALE
+const WINDOW_RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+const DEFAULT_RESOLUTION := 0
+const ARENA_BORDER := 10.0
+
 var state := "menu"          # menu | select_* | wave | shop | over
 var selected_character := ""
 var selected_weapon := ""
@@ -64,6 +70,8 @@ const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombi
 var run := {}                # current run data
 var next_id := 1
 var ui: CanvasLayer
+var screen_ui: Control
+var world_draw_base := Transform2D.IDENTITY
 var font: Font
 var arena_ground: Texture2D
 var arena_procedural: Texture2D
@@ -117,6 +125,7 @@ func _ready() -> void:
 	slash_points.resize(26)
 	ui = CanvasLayer.new()
 	add_child(ui)
+	screen_ui = make_screen_root(ui)
 	var cfg := ConfigFile.new()
 	if cfg.load("user://best.cfg") == OK:
 		best = cfg.get_value("score", "best", 0)
@@ -334,7 +343,11 @@ func play_music(path: String, stream: AudioStream) -> void:
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(settings_path)
+	var resolution: Variant = cfg.get_value("display", "resolution", DEFAULT_RESOLUTION)
+	if not (resolution is int and resolution >= 0 and resolution < WINDOW_RESOLUTIONS.size()):
+		resolution = DEFAULT_RESOLUTION
 	settings = {
+		"resolution": resolution,
 		"Music": clampi(int(cfg.get_value("audio", "music", 100)), 0, 100),
 		"SFX": clampi(int(cfg.get_value("audio", "sfx", 100)), 0, 100),
 		"fullscreen": cfg.get_value("display", "fullscreen", false) == true,
@@ -349,6 +362,7 @@ func save_settings() -> void:
 	cfg.set_value("audio", "music", settings["Music"])
 	cfg.set_value("audio", "sfx", settings["SFX"])
 	cfg.set_value("display", "fullscreen", settings["fullscreen"])
+	cfg.set_value("display", "resolution", settings["resolution"])
 	var result := cfg.save(settings_path)
 	if result != OK:
 		push_warning("No se pudieron guardar las opciones: " + error_string(result))
@@ -366,6 +380,25 @@ func apply_fullscreen() -> void:
 		var mode := Window.MODE_FULLSCREEN if settings["fullscreen"] else Window.MODE_WINDOWED
 		if get_window().mode != mode:
 			get_window().mode = mode
+		if mode == Window.MODE_WINDOWED:
+			apply_window_resolution()
+
+
+func apply_window_resolution() -> void:
+	if DisplayServer.get_name() == "headless" or settings["fullscreen"]:
+		return
+	var window := get_window()
+	var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+	window.size = WINDOW_RESOLUTIONS[settings["resolution"]]
+	window.position = usable.position + (usable.size - window.size) / 2
+
+
+func set_resolution(index: int) -> void:
+	if settings["fullscreen"] or index < 0 or index >= WINDOW_RESOLUTIONS.size():
+		return
+	settings["resolution"] = index
+	apply_window_resolution()
+	save_settings()
 
 
 func set_fullscreen(value: bool) -> void:
@@ -375,6 +408,9 @@ func set_fullscreen(value: bool) -> void:
 	var toggle := ui.find_child("Fullscreen", true, false) as CheckButton
 	if toggle != null:
 		toggle.set_pressed_no_signal(value)
+	var selector := ui.find_child("Resolution", true, false) as OptionButton
+	if selector != null:
+		selector.disabled = value
 
 
 func play_sfx(name: String) -> void:
@@ -727,6 +763,8 @@ func explode_at(b: Dictionary) -> void:
 
 
 func update_bullets(dt: float) -> void:
+	# Preserve the existing combat envelope relative to the arena, not the viewport.
+	var bounds := Data.ARENA_RECT.grow_individual(214, 142, 214, 94)
 	for i in range(run["bullets"].size() - 1, -1, -1):
 		var b: Dictionary = run["bullets"][i]
 		b["age"] += dt
@@ -744,7 +782,7 @@ func update_bullets(dt: float) -> void:
 			b["left"] -= b["vel"].length() * dt
 		var p: Vector2 = b["pos"]
 		var turn := false
-		if not b["returning"] and (b["left"] <= 0 or p.x < -50 or p.y < -50 or p.x > Data.W + 50 or p.y > Data.H + 50):
+		if not b["returning"] and (b["left"] <= 0 or p != p.clamp(bounds.position, bounds.end)):
 			turn = returns
 			dead = not returns
 		for e in run["enemies"]:
@@ -1454,8 +1492,19 @@ func reroll() -> bool:
 
 
 # ------------------------------------------------------------------ UI
+# Preserve the 640-unit layout height and widen the design space to 16:9.
+func make_screen_root(layer: CanvasLayer) -> Control:
+	var control := Control.new()
+	control.name = "ScreenUI"
+	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(control)
+	control.size = UI_SIZE
+	control.scale = Vector2.ONE * UI_SCALE
+	return control
+
+
 func clear_ui() -> void:
-	clear_children(ui)
+	clear_children(screen_ui)
 
 
 # Builds a full-screen dark overlay and returns the VBox where content goes.
@@ -1466,11 +1515,11 @@ func make_overlay(color := Color(0.08, 0.04, 0.0, 0.94)) -> VBoxContainer:
 	bg.theme = ui_theme
 	bg.color = color
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(bg)
+	screen_ui.add_child(bg)
 	var center := CenterContainer.new()
 	center.theme = ui_theme
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(center)
+	screen_ui.add_child(center)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1634,6 +1683,19 @@ func show_options() -> void:
 	toggle.set_pressed_no_signal(settings["fullscreen"])
 	toggle.toggled.connect(set_fullscreen)
 	body.add_child(toggle)
+	var display_row := HBoxContainer.new()
+	body.add_child(display_row)
+	var caption := add_label(display_row, "Resolución de ventana")
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var selector := OptionButton.new()
+	selector.name = "Resolution"
+	selector.custom_minimum_size = Vector2(145, 42)
+	for size in WINDOW_RESOLUTIONS:
+		selector.add_item("%dx%d" % [size.x, size.y])
+	selector.select(settings["resolution"])
+	selector.disabled = settings["fullscreen"]
+	selector.item_selected.connect(set_resolution)
+	display_row.add_child(selector)
 	add_label(body, "Los cambios se guardan automáticamente.", 15, HUD_MUTED)
 	pregame_button(body, "CloseOptions", "Atrás", close_options, true)
 
@@ -1690,17 +1752,19 @@ func show_how_to() -> void:
 	shade.theme = ui_theme
 	shade.color = Color(0.02, 0.035, 0.03, 0.88)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(shade)
+	screen_ui.add_child(shade)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(center)
-	var body := pregame_column(center, 500)
+	var body := pregame_column(center, 680)
+	body.add_theme_constant_override("separation", 6)
 	body.get_parent().name = "HelpPanel"
 	add_label(body, "Cómo jugar", 34, HUD_GOLD)
 	for line in [
 		"WASD o flechas: muévete y esquiva.",
 		"Tus armas apuntan y atacan automáticamente.",
 		"P o Esc: pausa o reanuda la ronda. F11: pantalla completa.",
+		"En Opciones puedes cambiar la resolución en modo ventana.",
 		"Recoge Tamales para recuperar PS.",
 		"Recoge monedas y haz clic en una oferta para comprar armas u objetos.",
 		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
@@ -2279,7 +2343,7 @@ func open_weapon_popup(i: int) -> void:
 	shade.name = "WeaponPopup"
 	shade.theme = ui_theme
 	shade.color = Color(0.025, 0.04, 0.035, 0.66)
-	ui.add_child(shade)
+	screen_ui.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := pause_box(shade, Color("172424"), 14)
 	var frame := panel.get_theme_stylebox("panel") as StyleBoxFlat
@@ -2338,7 +2402,8 @@ func open_weapon_popup(i: int) -> void:
 	cancel.grab_focus()
 	var extent := panel.get_combined_minimum_size()
 	panel.size = extent
-	var at := anchor.get_global_rect()
+	var to_overlay := shade.get_global_transform().affine_inverse() * anchor.get_global_transform()
+	var at := to_overlay * Rect2(Vector2.ZERO, anchor.size)
 	var highlight := Panel.new()
 	var ring := StyleBoxFlat.new()
 	ring.draw_center = false
@@ -2351,7 +2416,7 @@ func open_weapon_popup(i: int) -> void:
 	shade.move_child(highlight, 0)
 	highlight.position = at.position
 	highlight.size = at.size
-	var bounds := shade.get_viewport_rect().size
+	var bounds := shade.size
 	panel.position = Vector2(
 		clampf(at.get_center().x - extent.x * 0.5, 8, bounds.x - extent.x - 8),
 		clampf(at.position.y - extent.y - 8, 8, bounds.y - extent.y - 8))
@@ -2478,7 +2543,7 @@ func show_pause() -> void:
 	bg.name = "PauseOverlay"
 	bg.theme = ui_theme
 	bg.color = Color(0.015, 0.026, 0.026, 0.77)
-	ui.add_child(bg)
+	screen_ui.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	bg.add_child(center)
@@ -2565,13 +2630,14 @@ func create_banner() -> void:
 	banner_layer = CanvasLayer.new()
 	banner_layer.layer = 2
 	add_child(banner_layer)
+	var banner_root := make_screen_root(banner_layer)
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.theme = ui_theme
-	banner_layer.add_child(center)
+	banner_root.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	center.offset_top = 99
-	center.offset_bottom = 164
+	center.offset_top = 150
+	center.offset_bottom = 215
 	banner_panel = pause_box(center, Color("172424"), 9)
 	banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner_label = add_label(banner_panel, "", 46, HUD_GOLD)
@@ -2629,11 +2695,11 @@ func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float,
 	var w: float = t.get_width() * h / t.get_height()
 	var bob := absf(sin(phase * 9.0)) * h * 0.05 if moving else 0.0
 	var sway := sin(phase * 9.0) * 0.07 if moving else 0.0
-	draw_set_transform(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
+	draw_world_local(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
 	draw_circle(Vector2.ZERO, h * 0.3, Color(0, 0, 0, 0.35))
-	draw_set_transform(pos + Vector2(0, -bob), sway, Vector2(-1.0 if flip else 1.0, 1.0))
+	draw_world_local(pos + Vector2(0, -bob), sway, Vector2(-1.0 if flip else 1.0, 1.0))
 	draw_texture_rect(t, Rect2(-w / 2.0, -h / 2.0, w, h), false, tint)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_world_local()
 
 
 # Generate the dirt, vignette and rubble once; this RNG never affects combat.
@@ -2763,12 +2829,34 @@ static func ground_dim_for(texture: Texture2D) -> float:
 	return 0.0 if luma <= 0.0 else clampf(1.0 - GROUND_TARGET_LUMA / luma, 0.0, GROUND_MAX_DIM)
 
 
-func draw_arena() -> void:
+func world_transform() -> Transform2D:
+	# Reserve room for the HUD (including boss health) and round markers.
+	var playable := Rect2(24, 240, Data.W - 48, Data.H - 306)
+	var frame := Data.ARENA_RECT.grow(ARENA_BORDER)
+	var fit := playable.size / frame.size
+	var world_scale := minf(fit.x, fit.y)
+	var world_offset := playable.get_center() - frame.get_center() * world_scale
+	return Transform2D(0.0, Vector2.ONE * world_scale, 0.0, world_offset)
+
+
+func hud_transform() -> Transform2D:
+	return Transform2D(0.0, Vector2.ONE * UI_SCALE, 0.0, Vector2.ZERO)
+
+
+func draw_world_local(at := Vector2.ZERO, angle := 0.0, scale := Vector2.ONE) -> void:
+	# Sprite poses compose with the world projection rather than replacing it.
+	draw_set_transform_matrix(world_draw_base * Transform2D(angle, scale, 0.0, at))
+
+
+func draw_wave_backdrop() -> void:
 	for band in 40:
-		var y := band * 16
-		draw_rect(Rect2(0, y, Data.W, 16), Color("101917").lerp(Color("20322d"), band / 39.0))
+		var height := Data.H / 40.0
+		draw_rect(Rect2(0, band * height, Data.W, height), Color("101917").lerp(Color("20322d"), band / 39.0))
+
+
+func draw_arena() -> void:
 	var arena := Data.ARENA_RECT
-	draw_rect(arena.grow(10), Color("0c1311"))
+	draw_rect(arena.grow(ARENA_BORDER), Color("0c1311"))
 	draw_texture_rect(arena_ground, arena, false)
 	if arena_ground_dim > 0.0:
 		draw_rect(arena, Color(0.025, 0.035, 0.03, arena_ground_dim))
@@ -2809,7 +2897,7 @@ func draw_hud() -> void:
 	txt(Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
 	txt(Vector2(17, 111), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
-	var middle := Data.W / 2.0
+	var middle := UI_SIZE.x / 2.0
 	txt(Vector2(middle, 19), "RONDA %d" % run["wave"], 18, HUD_GOLD)
 	txt(Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
 	txt(Vector2(middle, 78), "Peligro %d" % run["danger"], 14, HUD_MUTED)
@@ -2819,15 +2907,16 @@ func draw_hud() -> void:
 			var caption: String = e["t"]["name"]
 			if boss_enraged(e):
 				caption += "  ·  FURIA"
-			draw_rect(Rect2(315, 94, 330, 37), Color("21161b"))
+			draw_rect(Rect2(middle - 165, 94, 330, 37), Color("21161b"))
 			txt(Vector2(middle, 104), caption, 16, Color("ffe0c3"))
-			hud_bar(Rect2(326, 117, 308, 8), e["hp"] / e["max_hp"], color)
+			hud_bar(Rect2(middle - 154, 117, 308, 8), e["hp"] / e["max_hp"], color)
 			break
 
-	draw_rect(Rect2(322, 610, 316, 23), Color("101917"))
-	draw_line(Vector2(340, 621), Vector2(619, 621), Color("52655b"), 2)
+	var first := Vector2(middle - 139.5, UI_SIZE.y - 19)
+	draw_rect(Rect2(middle - 158, first.y - 11, 316, 23), Color("101917"))
+	draw_line(first, first + Vector2(279, 0), Color("52655b"), 2)
 	for round_index in range(1, Data.WAVES + 1):
-		var at := Vector2(340 + (round_index - 1) * 31, 621)
+		var at := first + Vector2((round_index - 1) * 31, 0)
 		var active: bool = round_index == run["wave"]
 		var color := HUD_GOLD if active else (HUD_MUTED if round_index < run["wave"] else Color("52655b"))
 		draw_circle(at, 9 if active else 7, Color("101917"), true, -1.0, true)
@@ -2847,9 +2936,9 @@ func draw_weapon_icon(w: Dictionary, pos: Vector2, facing: float, size: float, f
 		txt(pos, w["emoji"], int(size * 0.48))
 		return
 	# The artwork points up-right. Mirroring Y changes that baseline to down-right.
-	draw_set_transform(pos, facing + (-PI / 4.0 if flip else PI / 4.0), Vector2(1, -1 if flip else 1))
+	draw_world_local(pos, facing + (-PI / 4.0 if flip else PI / 4.0), Vector2(1, -1 if flip else 1))
 	draw_texture_rect(icon, Rect2(-size / 2.0, -size / 2.0, size, size), false)
-	draw_set_transform(Vector2.ZERO)
+	draw_world_local()
 
 
 func draw_projectile(b: Dictionary, offset: Vector2) -> void:
@@ -2868,11 +2957,11 @@ func draw_projectile(b: Dictionary, offset: Vector2) -> void:
 	if w.get("returns", false):
 		draw_weapon_icon(w, pos, age * 21.0, 34.0)
 		return
-	draw_set_transform(pos, dir.angle(), Vector2(length / width, 1))
+	draw_world_local(pos, dir.angle(), Vector2(length / width, 1))
 	draw_circle(Vector2.ZERO, width + 1.8, Color(color, 0.22), true, -1.0, true)
 	draw_circle(Vector2.ZERO, width, color, true, -1.0, true)
 	draw_circle(Vector2.ZERO, width * 0.48, color.lerp(Color.WHITE, 0.72), true, -1.0, true)
-	draw_set_transform(Vector2.ZERO)
+	draw_world_local()
 
 
 func draw_slash(w: Dictionary, pos: Vector2, aim: float, progress: float) -> void:
@@ -2930,9 +3019,9 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 func draw_tamal(at: Vector2) -> void:
 	if tamal_icon != null:
 		var size := TAMAL_ICON_SIZE
-		draw_set_transform(at + Vector2(0, size * 0.36), 0.0, Vector2(1.0, 0.32))
+		draw_world_local(at + Vector2(0, size * 0.36), 0.0, Vector2(1.0, 0.32))
 		draw_circle(Vector2.ZERO, size * 0.42, Color(0, 0, 0, 0.4))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_world_local()
 		draw_texture_rect(tamal_icon, Rect2(at - Vector2(size, size) / 2.0, Vector2(size, size)), false)
 		return
 	draw_circle(at, 13, Color("192b24"), true, -1.0, true)
@@ -3017,9 +3106,9 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 	var pos: Vector2 = e["pos"] + offset
 	if phase == "attack" and ai["move"] == "jump":
 		var progress := clampf(ai["elapsed"] / Data.BOSS_MOVES["jump"]["duration"], 0.0, 1.0)
-		draw_set_transform(pos, 0.0, Vector2(1, 0.35))
+		draw_world_local(pos, 0.0, Vector2(1, 0.35))
 		draw_circle(Vector2.ZERO, 28.0, Color(0.08, 0.03, 0.04, 0.72), true, -1, true)
-		draw_set_transform(Vector2.ZERO)
+		draw_world_local()
 		pos.y -= sin(PI * progress) * 102.0
 	if et == null:
 		txt(pos, "🧟", int(h * 0.6), tint)
@@ -3031,10 +3120,10 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 			hat + Vector2(25, 0)])
 		draw_colored_polygon(crown, Color("3d2553"))
 		draw_polyline(crown, Color("c38d5c"), 2.0, true)
-		draw_set_transform(hat, -0.08, Vector2(1, 0.22))
+		draw_world_local(hat, -0.08, Vector2(1, 0.22))
 		draw_circle(Vector2.ZERO, 47, Color("24142f"), true, -1, true)
 		draw_circle(Vector2.ZERO, 46, Color("e4ae69"), false, 3, true)
-		draw_set_transform(Vector2.ZERO)
+		draw_world_local()
 		draw_line(hat + Vector2(-20, -6), hat + Vector2(20, -9), Color("d8a261"), 3, true)
 	elif substitute and id == "luchador":
 		var facing := -1.0 if player.x < e["pos"].x else 1.0
@@ -3070,6 +3159,9 @@ func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 func _draw() -> void:
 	if state != "wave" or run.is_empty():
 		return
+	draw_wave_backdrop()
+	world_draw_base = world_transform()
+	draw_world_local()
 	draw_arena()
 
 	# Only the combat plane shakes; the arena frame, HUD and menus stay fixed.
@@ -3164,4 +3256,6 @@ func _draw() -> void:
 	if not warning_label.is_empty():
 		draw_rect(Rect2(warning_pos - Vector2(71, 9), Vector2(142, 20)), Color("401a22"))
 		txt(warning_pos, warning_label, 14, Color("ffe1d4"))
+	draw_set_transform_matrix(hud_transform())
 	draw_hud()
+	draw_set_transform_matrix(Transform2D.IDENTITY)
