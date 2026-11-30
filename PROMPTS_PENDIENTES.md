@@ -12,7 +12,10 @@ Estado: todo el arte y la música pedidos están integrados. Solo quedan las tar
 - [x] **Tamal de curación** — [prompt de tamal](#tamal). Icono `assets/items/tamal.png` (desde `assets/sprites/tamal_suerte.png`), dibujado a 36 px con sombra. No es el icono de tienda `assets/items/tamal_suerte.png`.
 
 ## Pendiente
-No queda arte pendiente. Los prompts de abajo se conservan como referencia.
+- [ ] **3 zombis nuevos** (acorazado, escupidor, enjambre) — sprites en [PROMPTS_SPRITES.md, sección 3b](PROMPTS_SPRITES.md) (`Zombie Acorazado.png`, `Zombie Escupidor.png`, `Zombie Enjambre.png`) y caminatas en [PROMPTS_ANIMACION.md, secciones 9 a 11](PROMPTS_ANIMACION.md) (`armored_walk.png`, `spitter_walk.png`, `swarm_walk.png`). Guárdalos en `assets/sprites/`. Las caminatas son opcionales: sin ellas se animan por código.
+- [ ] **Música nueva** (menú, partida, jefes y tienda calmada) — prompts por definir; aún no hay pistas.
+
+El resto del arte está integrado. Los prompts de abajo se conservan como referencia.
 
 ## Otras tareas pausadas
 - [ ] **Documentación** — `DOCUMENTACION.md` se actualiza al terminar el juego: integrantes, materia, grupo, fecha, resultados y capturas de las pruebas P1 a P17, y citas de Gemini, ChatGPT y Brotato.

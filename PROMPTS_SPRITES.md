@@ -26,6 +26,9 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | `Zombie Veloz.png` | Zombi rápido |
 | `Zombie Gordo.png` | Zombi gordo |
 | `Jefe Zombie.png` | Zombi Carnicero |
+| `Zombie Acorazado.png` | Zombi acorazado (nuevo, sección 3b) |
+| `Zombie Escupidor.png` | Zombi escupidor (nuevo, sección 3b) |
+| `Zombie Enjambre.png` | Zombi de enjambre (nuevo, sección 3b) |
 | `taco_walk.png`, … | Hojas de caminata (sección 4, opcional) |
 
 ---
@@ -103,6 +106,35 @@ Enemy 3: "Fat Zombie" (bloater). Same style as the other characters. A huge swol
 Enemy 4: "Zombie Boss". Same style as the other characters, but much larger and the most menacing. A giant undead butcher-chef towering and muscular, dark green rotting skin with surgical stitches, a rusted iron mask half-fused to the face, one glowing red eye, a torn bloodless apron, heavy chains over the shoulders, and a huge rusty meat cleaver. Overwhelming presence and a scary silhouette. Transparent background (PNG with alpha channel).
 ```
 
+### 3b. Zombis nuevos (variaciones de los normales)
+
+Tres zombis normales (no jefes) que complementan a Zombi, Corredor e Hinchado. Cada uno cumple un rol distinto y debe distinguirse **por silueta** a 64×64 y frente a los otros tres:
+
+| Zombi | Rol en el juego | Silueta clave |
+|---|---|---|
+| Acorazado | Lento, mucha vida, resiste empuje: obliga a concentrar daño. | Ancho y cuadrado, casco de olla y escudo. |
+| Escupidor | A distancia: lanza proyectiles lentos que se esquivan. | Encorvado, garganta hinchada, brazo hacia atrás. |
+| Enjambre | Pequeño y frágil, llega en grupos: presiona el movimiento. | Mitad de tamaño, cabeza grande, postura de carrera. |
+
+Usa la misma conversación de ChatGPT que el resto del arte (ya conoce el estilo). Mismo estilo oscuro, vista 3/4 desde arriba, mirando a la derecha, 1024×1024.
+
+#### Zombi acorazado → `Zombie Acorazado.png`
+```
+Enemy 5: "Armored Zombie". Same dark graphic-novel style as the other characters. A broad, stocky undead street-kitchen survivor wearing a battered cast-iron cooking pot as a helmet with a narrow eye slit, a dented metal tray lid strapped to one forearm as a shield, scrap-metal plates tied over the chest with rusted wire, gray-green rotting skin showing at the arms, heavy boots, slow stubborn forward stance leaning behind the shield. Wide square silhouette, clearly different from the swollen Fat Zombie: this one is armored and rigid, not bloated. Stylized video game enemy, fantasy horror look, nothing graphic. Transparent background (PNG with alpha channel).
+```
+
+#### Zombi escupidor → `Zombie Escupidor.png`
+```
+Enemy 6: "Spitter Zombie". Same style as the other characters. A hunched, thin undead creature with a swollen glowing green throat sack, dark olive skin with veins, tattered apron, one arm pulled back as if about to hurl a glob of toxic green slime from its open mouth, a small glowing green glob in front of it. Leaning back then forward, mid-throw pose, facing right. The green glow makes it readable at small size. Stylized video game enemy, fantasy horror look, nothing graphic. Transparent background (PNG with alpha channel).
+```
+
+#### Zombi de enjambre → `Zombie Enjambre.png`
+```
+Enemy 7: "Swarm Zombie". Same style as the other characters. A small, scrawny undead child-sized monster, about half the size of a normal zombie, oversized head, thin limbs, pale gray-purple skin, ragged oversized shirt, wide glowing yellow eyes, caught mid-run leaning forward with arms stretched ahead. Fast, fragile, built to come in groups; keep it menacing and not cute. Stylized video game enemy, fantasy horror look, nothing graphic. Transparent background (PNG with alpha channel).
+```
+
+Si alguno es rechazado, aplica la regla 6 (quitar palabras fuertes, describir la postura). Para el escupidor, si rechaza "toxic slime", prueba "glowing green energy orb".
+
 ---
 
 ## 4. Animación
@@ -112,7 +144,7 @@ Las caminatas de los zombis originales ya están integradas (hojas o cuadros de 
 ---
 
 ## 5. Checklist antes de pasarme los archivos
-- [ ] Los 5 héroes y los 4 zombis se ven del mismo estilo oscuro y maduro.
+- [ ] Los 5 héroes y los 4 zombis se ven del mismo estilo oscuro y maduro (más los 3 zombis nuevos de la sección 3b).
 - [ ] Ninguno se ve tierno ni caricaturesco.
 - [ ] La silueta se distingue bien aunque se reduzca a 64×64.
 - [ ] Todos son PNG con fondo transparente.

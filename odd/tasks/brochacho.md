@@ -20,6 +20,13 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - S16: "quiero agregar 2 bosses mas y actualizas los .md con los prompts que necesiten diseño, animaciones, etc" + "en la ronda 10, estaria muy desequilibrado que te aparezcan cada 3 rondas, pero el jefe tiene que ser desafiante cuando aparezca en la ronda 10 y agregarle ataques como estilo brotato." + "Mariachi Zombi + Luchador Zombi" (interpretation: 3 bosses total, ONE chosen at random per run appears in round 10; each with telegraphed Brotato-style attack patterns)
 - S17: "ya agregue el icono del tamal, 4 variaciones del suelo, y las musicas, la del menu, la de partida y la de boss tienen 4 variaciones" (files in assets/sprites: ground_var1-3.png, ground_var4.jfif, tamal_suerte.png (= heal pickup icon); assets/audio: music_var1-4, music_menu_var1-4, music_boss_var1-4 .wav; documentation updates paused by the user until the game is finished)
 - S7: weapon icons: user waits for Gemini quota; use emojis now, optional image later (field `icon` path, falls back to emoji)
+- S18: "El mapa de debe ser mas grande, quiero que sea del mismo tamaño de brotato ... 2000 x 1500 unidades" + "prefiero que sea vea todo el mapa, si no me gusta se podria considerar despues implementar lo de la camara que siga al jugador"
+- S19: "Hay que cambiar la duracion de las rondas a 1 minuto." + "la ronda del jefe no acaba hasta que lo mates"
+- S20: "Quitar el sonido cuando recoges monedas"
+- S21: "Equilibrar mejor el sonido de la musica y efectos mientras estas en el juego"
+- S22: "En el menu de opciones poner una boton o algo en el que te deje cambiar la resolucion" + "prefiero la opcion b (mas brotato)" (base 16:9, 1920x1080 proposed)
+- S23: "Estoy pensando en agregar 3 zombies mas (normales, pero variaciones que complementen a los que ya estan)" (acorazado, escupidor, enjambre; sprites + walks already in assets/sprites)
+- S24: "elimina toda la musica actual" (done, tracked deletion); new music pending until the user finds tracks; shop and rounds stay silent
 
 ## Tasks
 - T1 (S1,S3) data.js: 5 characters, 6 melee, 6 ranged weapons, enemies, items — inline
@@ -39,6 +46,10 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - T14 docs, exe export, final verification
 - T15 (S16) 3 bosses with attack patterns (Carnicero, Mariachi Zombi, Luchador Zombi), random at round 10; PROMPTS_JEFES.md + PROMPTS_PENDIENTES.md index — worker
 - T16 (S17) integrate ground variants, tamal pickup icon and music variants — worker
+- T17 (S19,S20,S21,S24) 60 s rounds (boss round untimed), remove coin sfx, rebalance audio levels, music-free cleanup + tests
+- T18 (S23) integrate 3 new zombies (art via prepare_sprites, ENEMIES, spawn mix, spitter ranged attack) + tests
+- T19 (S22) 16:9 base resolution 1920x1080 and a resolution option in the options menu + tests
+- T20 (S18) 2000x1500 arena fully visible (no camera), rescale spawns/ranges/ground + tests
 
 ## Log
 - L1: quiero crear un juego parecido a brotato pero con el nombre brochacho en el que un personaje sera un taco al pastor. es para un proyecto universitario. no me quiero complicar mucho con el juego, tampoco tiene que tener tantos personajes, ni tantas armas.
@@ -54,3 +65,5 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - L9: en la ronda 10, estaria muy desequilibrado que te aparezcan cada 3 rondas, pero el jefe tiene que ser desafiante cuando aparezca en la ronda 10 y agregarle ataques como estilo brotato. / Mariachi Zombi + Luchador Zombi
 - L10: por ahora pausa lo de actualizar documentacion, eso lo haremos hasta que el juego este terminado, actualiza la checklist de prompts pendientes
 - L11: ya agregue el icono del tamal, 4 variaciones del suelo, y las musicas, la del menu, la de partida y la de boss tienen 4 variaciones
+- L12: ya estan los sprites y sus animaciones la musica quedara pendiente hasta que encuentre una que me convenza. empeiza con lo demas
+- L13: la ronda del jefe no acaba hasta que lo mates. (+ analisis de musica en Estilo_musical.md; "elimina toda la musica actual para no confudirme")

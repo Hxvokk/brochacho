@@ -68,6 +68,27 @@ This is a stylized video game enemy sprite, fantasy horror look, nothing graphic
 This is a stylized video game enemy sprite, fantasy horror look, nothing graphic. Use EXACTLY the attached character (Zombie Boss) with no design changes. Create a walk-cycle sprite sheet: 4 frames in a single horizontal row on one image of 2048x682, each frame 512 wide, evenly spaced, character facing right, same size, same position, same colors, same gear and same proportions in every frame. Only the legs, arms and slight body bob change. Frame 1: contact pose, left foot forward. Frame 2: passing pose. Frame 3: contact pose, right foot forward. Frame 4: passing pose. Slow powerful stomping walk, the cleaver held low at the side. Transparent background (PNG with alpha channel), no shadow, no text, no frame borders, no frame lines.
 ```
 
+## 9. Zombi acorazado (nuevo)
+**Adjunta:** la imagen de Zombi acorazado (`Zombie Acorazado.png`)  ·  **Guardar como:** `armored_walk.png`
+
+```
+This is a stylized video game enemy sprite, fantasy horror look, nothing graphic. Use EXACTLY the attached character (Armored Zombie) with no design changes. Create a walk-cycle sprite sheet: 4 frames in a single horizontal row on one image of 2048x682, each frame 512 wide, evenly spaced, character facing right, same size, same position, same colors, same gear and same proportions in every frame. Only the legs, arms and slight body bob change. Frame 1: contact pose, left foot forward. Frame 2: passing pose. Frame 3: contact pose, right foot forward. Frame 4: passing pose. Slow, heavy, stiff march, the tray shield held forward and the pot helmet barely moving. Transparent background (PNG with alpha channel), no shadow, no text, no frame borders, no frame lines.
+```
+
+## 10. Zombi escupidor (nuevo)
+**Adjunta:** la imagen de Zombi escupidor (`Zombie Escupidor.png`)  ·  **Guardar como:** `spitter_walk.png`
+
+```
+This is a stylized video game enemy sprite, fantasy horror look, nothing graphic. Use EXACTLY the attached character (Spitter Zombie) with no design changes. Create a walk-cycle sprite sheet: 4 frames in a single horizontal row on one image of 2048x682, each frame 512 wide, evenly spaced, character facing right, same size, same position, same colors, same gear and same proportions in every frame. Only the legs, arms and slight body bob change. Frame 1: contact pose, left foot forward. Frame 2: passing pose. Frame 3: contact pose, right foot forward. Frame 4: passing pose. Slow hunched shuffle, the green throat sack pulsing slightly, no projectile in the frames. Transparent background (PNG with alpha channel), no shadow, no text, no frame borders, no frame lines.
+```
+
+## 11. Zombi de enjambre (nuevo)
+**Adjunta:** la imagen de Zombi de enjambre (`Zombie Enjambre.png`)  ·  **Guardar como:** `swarm_walk.png`
+
+```
+This is a stylized video game enemy sprite, fantasy horror look, nothing graphic. Use EXACTLY the attached character (Swarm Zombie) with no design changes. Create a walk-cycle sprite sheet: 4 frames in a single horizontal row on one image of 2048x682, each frame 512 wide, evenly spaced, character facing right, same size, same position, same colors, same gear and same proportions in every frame. Only the legs, arms and slight body bob change. Frame 1: contact pose, left foot forward. Frame 2: passing pose. Frame 3: contact pose, right foot forward. Frame 4: passing pose. Quick scrambling run, leaning far forward, arms stretched ahead. Transparent background (PNG with alpha channel), no shadow, no text, no frame borders, no frame lines.
+```
+
 ---
 
 ## Si ChatGPT no mantiene al personaje igual
