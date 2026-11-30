@@ -7,6 +7,8 @@ const UI_SCALE := Data.H / 640.0
 const UI_SIZE := Vector2(Data.W, Data.H) / UI_SCALE
 const WINDOW_RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 const DEFAULT_RESOLUTION := 0
+const VIEW_MODES := ["follow", "full"]
+const VIEW_LABELS := ["Seguir al jugador", "Mapa completo"]
 const ARENA_BORDER := 10.0
 
 var state := "menu"          # menu | select_* | wave | shop | over
@@ -346,8 +348,12 @@ func load_settings() -> void:
 	var resolution: Variant = cfg.get_value("display", "resolution", DEFAULT_RESOLUTION)
 	if not (resolution is int and resolution >= 0 and resolution < WINDOW_RESOLUTIONS.size()):
 		resolution = DEFAULT_RESOLUTION
+	var view: Variant = cfg.get_value("display", "view", VIEW_MODES[0])
+	if not (view is String and view in VIEW_MODES):
+		view = VIEW_MODES[0]
 	settings = {
 		"resolution": resolution,
+		"view": view,
 		"Music": clampi(int(cfg.get_value("audio", "music", 100)), 0, 100),
 		"SFX": clampi(int(cfg.get_value("audio", "sfx", 100)), 0, 100),
 		"fullscreen": cfg.get_value("display", "fullscreen", false) == true,
@@ -363,6 +369,7 @@ func save_settings() -> void:
 	cfg.set_value("audio", "sfx", settings["SFX"])
 	cfg.set_value("display", "fullscreen", settings["fullscreen"])
 	cfg.set_value("display", "resolution", settings["resolution"])
+	cfg.set_value("display", "view", settings["view"])
 	var result := cfg.save(settings_path)
 	if result != OK:
 		push_warning("No se pudieron guardar las opciones: " + error_string(result))
@@ -402,6 +409,14 @@ func set_resolution(index: int) -> void:
 	settings["resolution"] = index
 	apply_window_resolution()
 	save_settings()
+
+
+func set_view_mode(index: int) -> void:
+	if index < 0 or index >= VIEW_MODES.size():
+		return
+	settings["view"] = VIEW_MODES[index]
+	save_settings()
+	queue_redraw()
 
 
 func set_fullscreen(value: bool) -> void:
@@ -1128,9 +1143,15 @@ func step(dt: float, dir: Vector2) -> void:
 			var budget: float = params["batch"] * boost + run["spawn_carry"]
 			var slots := floori(budget)
 			run["spawn_carry"] = budget - slots
-			if Data.wave_untimed(run["wave"]) and run["enemies"].size() + run["spawn_warnings"].size() >= Data.BOSS_ROUND_ENEMY_CAP:
-				run["spawn_slots"] = 0  # drop the backlog too, otherwise it drains past the cap
-				run["swarm_pending"] = false
+			if Data.wave_untimed(run["wave"]):
+				var room: int = Data.BOSS_ROUND_ENEMY_CAP - run["enemies"].size() - run["spawn_warnings"].size()
+				if room <= 0:
+					run["spawn_slots"] = 0
+					run["swarm_pending"] = false
+				else:
+					# At the cap boundary, spend only the slots that fit, using singles if needed.
+					var budgeted: int = slots + run["spawn_slots"]
+					spawn_scheduled(mini(slots, room - run["spawn_slots"]), budgeted >= room)
 			else:
 				spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
 		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
@@ -1186,7 +1207,8 @@ func step(dt: float, dir: Vector2) -> void:
 		e["pos"] += direction * travel + e["kb"] * moving_time
 		e["pos"] = e["pos"].clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end - Vector2.ONE)
 		e["kb"] *= pow(0.001, dt)
-		if p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < e["t"]["size"] + 14.0:
+		var contact: float = (e["t"]["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE
+		if p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < contact:
 			hurt_player(e["dmg"])
 
 	fire_weapons(dt)
@@ -1742,6 +1764,17 @@ func show_options() -> void:
 	selector.disabled = settings["fullscreen"]
 	selector.item_selected.connect(set_resolution)
 	display_row.add_child(selector)
+	var view_row := HBoxContainer.new()
+	body.add_child(view_row)
+	add_label(view_row, "Vista de la arena").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var view := OptionButton.new()
+	view.name = "ViewMode"
+	view.custom_minimum_size.y = 42
+	for label in VIEW_LABELS:
+		view.add_item(label)
+	view.select(VIEW_MODES.find(settings["view"]))
+	view.item_selected.connect(set_view_mode)
+	view_row.add_child(view)
 	add_label(body, "Los cambios se guardan automáticamente.", 15, HUD_MUTED)
 	pregame_button(body, "CloseOptions", "Atrás", close_options, true)
 
@@ -1810,7 +1843,7 @@ func show_how_to() -> void:
 		"WASD o flechas: muévete y esquiva.",
 		"Tus armas apuntan y atacan automáticamente.",
 		"P o Esc: pausa o reanuda la ronda. F11: pantalla completa.",
-		"En Opciones puedes cambiar la resolución en modo ventana.",
+		"En Opciones puedes cambiar la vista y la resolución de ventana.",
 		"Recoge Tamales para recuperar PS.",
 		"Recoge monedas y haz clic en una oferta para comprar armas u objetos.",
 		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
@@ -2568,10 +2601,10 @@ func set_run_paused(value: bool) -> void:
 
 
 func close_pause() -> void:
-	var overlay := ui.get_node_or_null("PauseOverlay")
+	var overlay := screen_ui.get_node_or_null("PauseOverlay")
 	if overlay != null:
 		overlay.queue_free()
-		ui.remove_child(overlay)
+		screen_ui.remove_child(overlay)
 
 
 func restart_from_pause() -> void:
@@ -2879,9 +2912,17 @@ static func ground_dim_for(texture: Texture2D) -> float:
 
 
 func world_transform() -> Transform2D:
-	# Use the side gutters for the HUD so the whole arena fits at ~0.66 scale.
-	var playable := Rect2(270, 36, Data.W - 540, Data.H - 72)
 	var frame := Data.ARENA_RECT.grow(ARENA_BORDER)
+	if settings.get("view") != "full":
+		var screen_center := Vector2(Data.W, Data.H) * 0.5
+		var frame_center := frame.get_center()
+		var target: Vector2 = run["p"]["pos"] if not run.is_empty() else frame_center
+		# An axis smaller than the visible span has zero room to scroll.
+		var limit := (frame.size * 0.5 - screen_center / Data.CAMERA_ZOOM).max(Vector2.ZERO)
+		var center := target.clamp(frame_center - limit, frame_center + limit)
+		return Transform2D(0.0, Vector2.ONE * Data.CAMERA_ZOOM, 0.0, screen_center - center * Data.CAMERA_ZOOM)
+	# In full mode, keep the original fit and side gutters.
+	var playable := Rect2(270, 36, Data.W - 540, Data.H - 72)
 	var fit := playable.size / frame.size
 	var world_scale := minf(fit.x, fit.y)
 	var world_offset := playable.get_center() - frame.get_center() * world_scale
@@ -2940,9 +2981,21 @@ func hud_bar(rect: Rect2, fill: float, color: Color) -> void:
 	draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(fill, 0.0, 1.0), rect.size.y)), color)
 
 
+# Slide a screen-space HUD group inward if it would hide the player at a clamped edge.
+func draw_hud_group(bounds: Rect2, inward: float) -> void:
+	var projection := hud_transform()
+	var player_at: Vector2 = projection.affine_inverse() * (world_draw_base * run["p"]["pos"])
+	if settings.get("view") != "full" and bounds.grow(34.0).has_point(player_at):
+		projection = projection.translated_local(Vector2(inward, 0))
+	draw_set_transform_matrix(projection)
+
+
 func draw_hud() -> void:
+	draw_hud_group(Rect2(9, 10, 140, 118), 185.0)
+	var panel_alpha := 1.0 if settings.get("view") == "full" else 0.80
 	var hp: float = clampf(run["p"]["hp"], 0.0, max_hp())
-	draw_rect(Rect2(9, 10, 140, 118), Color("101b18"))
+	var vitals := Rect2(9, 10, 140, 118)
+	draw_rect(vitals, Color(Color("101b18"), panel_alpha))
 	draw_line(Vector2(9, 10), Vector2(149, 10), HUD_GOLD, 2)
 	hud_bar(Rect2(16, 19, 126, 22), hp / max_hp(), Color("903c47"))
 	txt(Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
@@ -2957,7 +3010,9 @@ func draw_hud() -> void:
 	txt(Vector2(17, 111), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
 	var middle := UI_SIZE.x - 79.0
-	draw_rect(Rect2(middle - 70, 10, 140, 79), Color("101b18"))
+	draw_hud_group(Rect2(middle - 70, 10, 140, 147), -185.0)
+	var timer := Rect2(middle - 70, 10, 140, 79)
+	draw_rect(timer, Color(Color("101b18"), panel_alpha))
 	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
 	txt(Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
 	txt(Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
@@ -2966,7 +3021,8 @@ func draw_hud() -> void:
 		if e.has("ai") and e["hp"] > 0.0:
 			var color := Color("f78578") if boss_enraged(e) else Color("c35264")
 			var caption: String = e["t"]["name"]
-			draw_rect(Rect2(middle - 70, 98, 140, 59), Color("21161b"))
+			var boss_panel := Rect2(middle - 70, 98, 140, 59)
+			draw_rect(boss_panel, Color(Color("21161b"), panel_alpha))
 			txt(Vector2(middle, 109), caption, 14, Color("ffe0c3"))
 			if boss_enraged(e):
 				txt(Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
@@ -2974,7 +3030,9 @@ func draw_hud() -> void:
 			break
 
 	var first := Vector2(middle, 200)
-	draw_rect(Rect2(first - Vector2(12, 13), Vector2(24, 305)), Color("101917"))
+	var rail := Rect2(first - Vector2(12, 13), Vector2(24, 305))
+	draw_hud_group(rail, -65.0)
+	draw_rect(rail, Color(Color("101917"), panel_alpha))
 	draw_line(first, first + Vector2(0, 279), Color("52655b"), 2)
 	for round_index in range(1, Data.WAVES + 1):
 		var at := first + Vector2(0, (round_index - 1) * 31)
@@ -3262,14 +3320,14 @@ func _draw() -> void:
 			draw_boss_sprite(e, pp, offset)
 			continue
 		var et: Texture2D = walk_frame(e["type"], (anim_t + e["ph"]) * (10.0 if e["type"] in ["runner", "swarm"] else 6.0))
-		var eh: float = e["t"]["size"] * 3.4
+		var eh: float = e["t"]["size"] * 3.4 * Data.ENTITY_VISUAL_SCALE
 		var pos: Vector2 = e["pos"] + offset
 		var base_tint: Color = Data.ELITE["tint"] if e["elite"] else Color.WHITE
 		var tint := Color(1, 0.35, 0.35) if e["flash"] > 0.0 else base_tint
 		if et != null:
 			draw_sprite(et, pos, eh, pp.x < e["pos"].x, anim_t + e["ph"], tint, true)
 		else:
-			txt(pos, "🧟", int(e["t"]["size"] * 2), tint)
+			txt(pos, "🧟", roundi(e["t"]["size"] * 2 * Data.ENTITY_VISUAL_SCALE), tint)
 	for b in run["bullets"]:
 		draw_projectile(b, offset)
 	for b in run["enemy_bullets"]:
@@ -3293,9 +3351,9 @@ func _draw() -> void:
 		pt = walk_frame(cid, anim_t * 8.0)
 	if pt != null:
 		var ptint := Color(1, 0.4, 0.4, 1.0) if p["inv"] > 0.0 else Color.WHITE
-		draw_sprite(pt, pp + offset, 84.0, p["face"] < 0.0, anim_t, ptint, p["moving"] and cid != "pastor")
+		draw_sprite(pt, pp + offset, 84.0 * Data.ENTITY_VISUAL_SCALE, p["face"] < 0.0, anim_t, ptint, p["moving"] and cid != "pastor")
 	else:
-		txt(pp + offset, run["ch"]["emoji"], 40)
+		txt(pp + offset, run["ch"]["emoji"], roundi(40 * Data.ENTITY_VISUAL_SCALE))
 	draw_equipped_weapons(pp + offset)
 	for spark in run["particles"]:
 		var tip: Vector2 = spark["pos"] + offset

@@ -11,7 +11,9 @@ const ARENA_SPAWN_INSET := 60.0
 const ARENA_SPAWN_MIN := 450.0
 const ARENA_SPAWN_MAX := 1000.0
 const ARENA_SPAWN_WARNING := 0.6
-const ARENA_SPAWN_BOOST := 1.5
+const ARENA_SPAWN_BOOST := 2.75
+const CAMERA_ZOOM := 1.0
+const ENTITY_VISUAL_SCALE := 1.2
 const BOSS_ROUND_ENEMY_CAP := 70   # the untimed boss round spawns no regular enemies above this live count
 const WAVES := 10
 const BASE_HP := 50
@@ -162,7 +164,7 @@ const ENEMIES := {
 	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
 	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 55.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
 		"shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
-	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 135.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
+	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
 		"group_size": 3, "group_offset": 20.0},
 }
 

@@ -1,7 +1,7 @@
 extends SceneTree
 const Data = preload("res://scripts/data.gd")
 var failures := 0
-# Windowed: godot --path . --script res://tests/shot.gd (arena PNGs; -- --arena skips the UI screens and close-ups, -- --density prints enemy density samples)
+# Windowed: godot --path . --script res://tests/shot.gd (arena PNGs; -- --arena skips the UI screens and close-ups, -- --density prints follow-view counts, and -- --full-map captures the legacy view)
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -17,6 +17,9 @@ func _initialize() -> void:
 	m.save_best = false
 	root.add_child(m)
 	await process_frame
+	var args := OS.get_cmdline_user_args()
+	m.settings["view"] = "full" if "--full-map" in args else "follow"
+	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
 	var full := not "--arena" in OS.get_cmdline_user_args()
@@ -26,6 +29,7 @@ func _initialize() -> void:
 		measure_density(m)
 	await snap_leveling(m, full)
 	await snap_grounds(m, full)
+	await snap_edge(m)
 	await snap_boss_intro(m, full)
 	await snap_boss_attacks(m)
 	if "--gameplay" in OS.get_cmdline_user_args():
@@ -66,8 +70,19 @@ func snap_menus(m) -> void:
 
 
 func measure_density(m) -> void:
+	var view: String = m.settings["view"]
+	m.settings["view"] = "follow"
+	var samples := sample_density(m)
+	m.settings["view"] = view
+	for wave in samples:
+		print("DENSITY wave=%d at 10/20/30s: visible=%s warnings=%s" %
+			[wave, samples[wave]["active"], samples[wave]["warnings"]])
+
+
+static func sample_density(m) -> Dictionary:
 	m.set_process(false)
-	var frame: Rect2 = m.world_transform() * Data.ARENA_RECT
+	var samples := {}
+	var screen := Rect2(Vector2.ZERO, Vector2(Data.W, Data.H))
 	for wave in [1, 5, 9]:
 		seed(950 + wave)
 		m.new_run("pastor", "pinas")
@@ -81,10 +96,11 @@ func measure_density(m) -> void:
 		for tick in range(1, 601):
 			m.step(0.05, Vector2.from_angle(tick * 0.04))
 			if tick % 200 == 0:
-				active.append(m.run["enemies"].size())
-				warnings.append(m.run["spawn_warnings"].size())
-		print("DENSITY wave=%d at 10/20/30s: visible=%s warnings=%s projected_arena=%s px" %
-			[wave, active, warnings, frame.size.round()])
+				var visible: Rect2 = m.world_transform().affine_inverse() * screen
+				active.append(m.run["enemies"].filter(func(e): return visible.has_point(e["pos"])).size())
+				warnings.append(m.run["spawn_warnings"].filter(func(entry): return visible.has_point(entry["enemy"]["pos"])).size())
+		samples[wave] = {"active": active, "warnings": warnings}
+	return samples
 
 
 func snap_leveling(m, full: bool) -> void:
@@ -188,6 +204,17 @@ func snap_crop(m, name: String, world_rect: Rect2) -> void:
 		push_error("Could not save " + path)
 
 
+func snap_edge(m) -> void:
+	m.new_run("pastor")
+	m.set_process(false)
+	m.run["p"]["pos"] = Data.ARENA_RECT.position + Vector2(100, 155)
+	m.advance_banner(3.0)
+	m.spawn_enemy("zombie", "", Vector2(100, 285))
+	m.spawn_enemy("runner", "", Vector2(125, 95), true)
+	await unpaused_snap(m, "game_edge")
+	m.set_process(true)
+
+
 func snap_boss_intro(m, full: bool) -> void:
 	seed(930)
 	m.new_run("pastor")
@@ -195,6 +222,7 @@ func snap_boss_intro(m, full: bool) -> void:
 	m.set_process(false)
 	m.run["wave"] = 9
 	m.start_wave()
+	m.run["p"]["pos"].y -= 140.0
 	for i in 22:
 		m.step(0.05, Vector2.ZERO)
 	m.advance_banner(1.2)

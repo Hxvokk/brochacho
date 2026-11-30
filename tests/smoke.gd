@@ -208,7 +208,7 @@ func test_normal_variants(m) -> void:
 	var variants := {
 		"armored": ["Zombi Acorazado", 40.0, 45.0, 8, 19.0, 2, 2, 5],
 		"spitter": ["Zombi Escupidor", 14.0, 55.0, 4, 15.0, 1, 1, 4],
-		"swarm": ["Zombi Enjambre", 4.0, 135.0, 3, 10.0, 1, 1, 3],
+		"swarm": ["Zombi Enjambre", 4.0, 90.0, 3, 10.0, 1, 1, 3],
 	}
 	var art_loaded := true
 	var mix_ok := true
@@ -314,6 +314,10 @@ func test_normal_variants(m) -> void:
 			elite_ok = enemies.size() == 20 and enemies[19]["type"] == "zombie" and enemies[19]["elite"]
 	check(elite_ok, "every tenth spawn remains an elite zombie even when swarm is picked")
 
+	check(Data.ENEMIES["zombie"]["speed"] < Data.ENEMIES["swarm"]["speed"]
+		and Data.ENEMIES["swarm"]["speed"] == 90.0
+		and Data.ENEMIES.values().all(func(enemy): return enemy == Data.ENEMIES["runner"] or enemy["speed"] < Data.ENEMIES["runner"]["speed"]),
+		"swarm moves at 90, between zombie and runner, with runner fastest")
 	var counts_ok := Data.ENEMIES.has("swarm")
 	if counts_ok:
 		for wave in [3, 4, 6, 10]:
@@ -360,6 +364,8 @@ func _initialize() -> void:
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	test_polish(m)
+	test_follow_density(m)
+	test_entity_contact(m)
 	await test_media(m)
 	await test_bosses(m)
 	test_normal_variants(m)
@@ -580,6 +586,8 @@ func test_display_geometry(m) -> void:
 	if not m.has_method("world_transform") or not m.has_method("hud_transform"):
 		check(false, "full arena fits centered between the screen-space HUD panels")
 		return
+	var previous_view: Variant = m.settings.get("view")
+	m.settings["view"] = "full"
 	var world: Transform2D = m.world_transform()
 	var hud: Transform2D = m.hud_transform()
 	var arena := world * Data.ARENA_RECT
@@ -590,6 +598,23 @@ func test_display_geometry(m) -> void:
 		and hud.origin == Vector2.ZERO and hud.x.x > 1.0 and not is_equal_approx(hud.x.x, world.x.x)
 		and (hud * Vector2(149, 0)).x < frame.position.x and frame.end.x < viewport.x - 149.0 * hud.x.x,
 		"full arena fits centered between the screen-space HUD panels")
+	m.settings["view"] = "follow"
+	m.new_run("pastor")
+	var camera_ok := true
+	var center := Data.ARENA_RECT.get_center()
+	var half := viewport / 2.0
+	for offset in [Vector2(33, 45), Vector2(48, 48) - center, center - Vector2(48, 48)]:
+		var player: Vector2 = center + offset
+		m.run["p"]["pos"] = player
+		var camera: Transform2D = m.world_transform()
+		var visible := camera.affine_inverse() * Rect2(Vector2.ZERO, viewport)
+		var bounds := Data.ARENA_RECT.grow(10)
+		camera_ok = camera_ok and visible.size.is_equal_approx(viewport) and bounds.encloses(visible) \
+			and visible.get_center().is_equal_approx(player.clamp(bounds.position + half, bounds.end - half)) \
+			and m.hud_transform() == hud
+	check(camera_ok, "follow camera tracks the player at unit zoom and clamps at the outer frame without moving the HUD")
+	m.settings["view"] = previous_view
+	m.show_menu()
 
 
 func test_polish(m) -> void:
@@ -613,7 +638,7 @@ func test_polish(m) -> void:
 	var original_path: String = m.settings_path
 	m.settings_path = temp_dir.path_join("settings.cfg")
 	m.load_settings()
-	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0}, "absent settings default to full bus volume and windowed 720p")
+	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0, "view": "follow"}, "absent settings default to full bus volume and windowed 720p")
 	options.pressed.emit()
 	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
 	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
@@ -649,6 +674,16 @@ func test_polish(m) -> void:
 		m._input(f11)
 		check(not m.settings["fullscreen"] and not fullscreen.button_pressed, "F11 toggles fullscreen setting and updates the visible control")
 		check(resolution != null and not resolution.disabled and resolution.selected == 2, "returning to windowed re-enables the selected resolution")
+	var view := m.ui.find_child("ViewMode", true, false) as OptionButton
+	check(view != null and view.item_count == 2 and view.selected == 0 \
+		and view.get_item_text(0) == "Seguir al jugador" and view.get_item_text(1) == "Mapa completo",
+		"options offer both exact camera labels and select follow by default")
+	if view != null:
+		view.select(1)
+		view.item_selected.emit(1)
+	m.settings = {}
+	m.load_settings()
+	check(m.settings.get("view") == "full" and m.settings.get("resolution") == 2, "full view persists alongside the resolution")
 	m.ui.find_child("CloseOptions", true, false).pressed.emit()
 	var invalid_cfg := ConfigFile.new()
 	invalid_cfg.load(m.settings_path)
@@ -657,6 +692,17 @@ func test_polish(m) -> void:
 		invalid_cfg.save(m.settings_path)
 		m.load_settings()
 		check(m.settings.get("resolution") == 0, "invalid saved resolution %s falls back to 720p" % [var_to_str(invalid)])
+	var fallback := true
+	for invalid in ["wide", 1, null]:
+		if invalid == null:
+			if invalid_cfg.has_section_key("display", "view"):
+				invalid_cfg.erase_section_key("display", "view")
+		else:
+			invalid_cfg.set_value("display", "view", invalid)
+		invalid_cfg.save(m.settings_path)
+		m.load_settings()
+		fallback = fallback and m.settings.get("view") == "follow"
+	check(fallback, "invalid or missing saved view falls back to follow")
 	m.ui.find_child("Credits", true, false).pressed.emit()
 	var credit_lines := str(m.ui.find_child("CreditDetails", true, false).text)
 	check("Integrantes: [...]" in credit_lines and "Godot 4.7.2" in credit_lines and "ChatGPT/Gemini" in credit_lines and "Audio generado por código" in credit_lines and "Brotato" in credit_lines, "credits display team, engine, art, audio and inspiration")
@@ -710,9 +756,16 @@ func test_polish(m) -> void:
 	check(m.paused and m.ui.find_child("PausePanel", true, false) != null, "focus loss during a wave opens pause")
 	m.ui.find_child("PauseOptions", true, false).pressed.emit()
 	check(m.paused and m.ui.find_child("MusicVolume", true, false) != null, "pause opens options without resuming")
+	var pause_view := m.ui.find_child("ViewMode", true, false) as OptionButton
+	if pause_view != null:
+		pause_view.select(1)
+		pause_view.item_selected.emit(1)
+	check(m.paused and m.settings.get("view") == "full" and m.world_transform().x.x < 0.70,
+		"changing view from pause applies immediately without resuming")
 	m.ui.find_child("CloseOptions", true, false).pressed.emit()
 	check(m.paused and m.ui.find_child("PausePanel", true, false) != null, "closing options returns to pause")
 	m.set_run_paused(false)
+	check(not m.paused and m.ui.find_child("PauseOverlay", true, false) == null, "resuming removes the pause overlay immediately")
 	var original_chance: float = m.tamal_drop_chance
 	m.tamal_drop_chance = 1.0
 	for i in 5:
@@ -1526,6 +1579,28 @@ func test_effects(m) -> void:
 	else:
 		check(false, "healing salsa weapon exists")
 
+func test_follow_density(m) -> void:
+	var replay := preload("res://tests/shot.gd")
+	m.settings["view"] = "follow"
+	var samples: Dictionary = replay.sample_density(m)
+	check(samples[1]["active"][0] >= 10 and samples[5]["active"][2] >= 25 and samples[9]["active"][2] >= 40,
+		"follow density reaches 10/25/40 active enemies (got %d/%d/%d)" % [samples[1]["active"][0], samples[5]["active"][2], samples[9]["active"][2]])
+	m.set_process(true)
+
+
+func test_entity_contact(m) -> void:
+	var contact_ok := true
+	for distance in [32.0, 38.0]:
+		m.new_run("pastor")
+		m.run["weapons"].clear()
+		var p: Dictionary = m.run["p"]
+		m.spawn_enemy("zombie", "", p["pos"] + Vector2(distance, 0.0))
+		var hp: float = p["hp"]
+		m.step(0.001, Vector2.ZERO)
+		contact_ok = contact_ok and (p["hp"] < hp if distance < 35.0 else p["hp"] == hp)
+	check(contact_ok, "larger player and normal zombie make contact at 32 units but not 38")
+
+
 func test_large_arena(m) -> void:
 	var arena := Data.ARENA_RECT
 	m.new_run("pastor")
@@ -1560,9 +1635,10 @@ func test_large_arena(m) -> void:
 		m.run["weapons"] = []
 		for i in 4:
 			m.step(m.run["spawn_t"], Vector2.ZERO)
-		boosted = boosted and m.run["spawn_count"] == 6 and is_equal_approx(
+		var expected := floori(4 * Data.spawn_params(1)["batch"] * Data.ARENA_SPAWN_BOOST)
+		boosted = boosted and m.run["spawn_count"] == expected and is_equal_approx(
 			m.run["spawn_params"]["interval"], Data.spawn_params(1)["interval"] / Data.DANGER[danger]["count"])
-	check(boosted, "four timed batches reserve six enemies at unchanged Peligro intervals")
+	check(boosted, "four timed batches reserve the boosted count at unchanged Peligro intervals")
 
 	m.run["wave"] = 9
 	m.start_wave()
@@ -1660,7 +1736,7 @@ func test_arena_and_rounds(m) -> void:
 			check(not m.run["horde_pending"] and early + m.run["spawn_slots"] == expected,
 				"round %d spends its early horde budget (%d spawned, %d waiting on swarm)" % [wave, early, m.run["spawn_slots"]])
 		else:
-			var expected := 8 if wave == 10 else (6 if wave >= 5 else 3)
+			var expected := 8 if wave == 10 else floori(2 * Data.spawn_params(wave)["batch"] * Data.ARENA_SPAWN_BOOST)
 			var pending_group_slots := 2 if wave >= 3 else 0
 			check(early >= expected - pending_group_slots and early <= expected,
 				"round %d has no early horde (%d spawned)" % [wave, early])
@@ -1680,7 +1756,9 @@ func test_arena_and_rounds(m) -> void:
 			while m.state == "wave":
 				m.step(0.05, Vector2.ZERO)
 		counts.append(m.next_id - first)
-	check(counts[0] == 76 and counts[9] >= Data.BOSS_ROUND_ENEMY_CAP,
+	var first_wave := Data.spawn_params(1)
+	var batches := 1 + floori((Data.WAVE_TIME - 0.5) / first_wave["interval"])
+	check(counts[0] == floori(batches * first_wave["batch"] * Data.ARENA_SPAWN_BOOST) and counts[9] >= Data.BOSS_ROUND_ENEMY_CAP,
 		"round 1 vs 10 spawn totals: %s" % [counts])
 
 	# The untimed boss round stops adding regular enemies once the live count reaches the cap.
