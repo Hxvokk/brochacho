@@ -27,6 +27,9 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - S22: "En el menu de opciones poner una boton o algo en el que te deje cambiar la resolucion" + "prefiero la opcion b (mas brotato)" (base 16:9, 1920x1080 proposed)
 - S23: "Estoy pensando en agregar 3 zombies mas (normales, pero variaciones que complementen a los que ya estan)" (acorazado, escupidor, enjambre; sprites + walks already in assets/sprites)
 - S24: "elimina toda la musica actual" (done, tracked deletion); new music pending until the user finds tracks; shop and rounds stay silent
+- S25: "el personaje y los zombies se ven muy chicos. salen muy pocos zombies, los zombies de enjambre tienen casi la misma velocidad que uno veloz." (follow-up to S18: user's own fallback "si no me gusta se podria considerar despues implementar lo de la camara que siga al jugador")
+- S26: "como en brotato hay que implementar que las monedas que no recojan al final de ronda como que se te guarden y dependiendo la cantidad que se guardaron, la misma cantidad que agarres en la siguiente ronda te den x2 del valor."
+- S27: "agregue una carpeta llamada gdd_brotato, analiza el .md y las fotos y diagramas para ver que podemos implementar y/o adaptar" (folder is GDD_Brotato_completo/; analysis only, report before implementing)
 
 ## Tasks
 - T1 (S1,S3) data.js: 5 characters, 6 melee, 6 ranged weapons, enemies, items — inline
@@ -50,6 +53,9 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - T18 (S23) integrate 3 new zombies (art via prepare_sprites, ENEMIES, spawn mix, spitter ranged attack) + tests
 - T19 (S22) 16:9 base resolution 1920x1080 and a resolution option in the options menu + tests
 - T20 (S18) 2000x1500 arena fully visible (no camera), rescale spawns/ranges/ground + tests
+- T21 (S25) follow-the-player camera (setting: follow / full map), bigger on-screen entities, more zombies, swarm slower than runner + tests
+- T22 (S26) uncollected coins carry over and double the same amount picked up next round + tests
+- T23 (S27) analyze GDD_Brotato_completo and report what to implement/adapt (read-only)
 
 ## Log
 - L1: quiero crear un juego parecido a brotato pero con el nombre brochacho en el que un personaje sera un taco al pastor. es para un proyecto universitario. no me quiero complicar mucho con el juego, tampoco tiene que tener tantos personajes, ni tantas armas.
@@ -67,3 +73,4 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - L11: ya agregue el icono del tamal, 4 variaciones del suelo, y las musicas, la del menu, la de partida y la de boss tienen 4 variaciones
 - L12: ya estan los sprites y sus animaciones la musica quedara pendiente hasta que encuentre una que me convenza. empeiza con lo demas
 - L13: la ronda del jefe no acaba hasta que lo mates. (+ analisis de musica en Estilo_musical.md; "elimina toda la musica actual para no confudirme")
+- L14: el personaje y los zombies se ven muy chicos. salen muy pocos zombies, los zombies de enjambre tienen casi la misma velocidad que uno veloz. como en brotato hay que implementar que las monedas que no recojan al final de ronda como que se te guarden y dependiendo la cantidad que se guardaron, la misma cantidad que agarres en la siguiente ronda te den x2 del valor. Ademas agregue una carpeta llamada gdd_brotato, analiza el .md y las fotos y diagramas para ver que podemos implementar y/o adaptar
