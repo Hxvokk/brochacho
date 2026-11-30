@@ -42,6 +42,8 @@ const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing":
 	"error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0}
 # Minimum gap in ms between two plays of the same effect, so a horde cannot stack dozens of voices.
 const SFX_MIN_GAP_MS := {"hit": 45, "zombie_die": 60, "shoot": 50, "swing": 60, "explosion": 80, "hurt": 120}
+const SFX_PITCH_VARIATION := ["hit", "zombie_die", "shoot", "swing"]
+var sfx_rng := RandomNumberGenerator.new()
 var sfx_last_ms := {}
 var sfx_counts := {}         # name -> number of plays that started (tests)
 const MUSIC_FADE_TIME := 0.6
@@ -442,6 +444,7 @@ func play_sfx(name: String) -> void:
 			sfx_last_ms[name] = now
 			sfx_counts[name] = sfx_counts.get(name, 0) + 1
 			pl.stream = sfx[name]
+			pl.pitch_scale = sfx_rng.randf_range(0.94, 1.06) if name in SFX_PITCH_VARIATION else 1.0
 			pl.volume_db = SFX_BASE_DB + SFX_OFFSET_DB.get(name, 0.0)
 			pl.play()
 			return
@@ -465,6 +468,7 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 		"boss": Data.BOSSES.keys().pick_random(),
 		"ch": ch, "starter": starter, "danger": clampi(danger, 0, Data.DANGER.size() - 1), "wave": 0, "time_left": 0.0, "spawn_t": 0.0, "bonus": b,
 		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "coin_reserve": 0, "score": 0, "kills": 0,
+		"harvest_growth": 0, "harvest_paid": 0, "coins_earned": 0,
 		"p": {"pos": Data.ARENA_RECT.get_center(), "hp": float(Data.BASE_HP) + b["hp"], "inv": 0.0, "face": 1.0, "moving": false},
 		"weapons": [weapon_slot(starter, 1, price_of(Data.WEAPONS[starter]["price"], 1))],
 		"enemies": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
@@ -487,6 +491,7 @@ func max_hp() -> float:
 
 func start_wave() -> void:
 	run["wave"] += 1
+	run["hitstop"] = 0.0
 	state = "wave"
 	paused = false
 	options_from_pause = false
@@ -661,6 +666,14 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void
 	if e["hp"] <= 0:
 		return
 	e["hp"] -= dmg
+	var boss: bool = e["type"] == "boss"
+	var impact := 0.0
+	if boss and e["hp"] <= 0.0:
+		impact = Data.HITSTOP_BOSS_DEATH
+	elif crit and (boss or e["elite"]):
+		impact = Data.HITSTOP_CRIT
+	if impact > 0.0 and state == "wave" and not paused:
+		run["hitstop"] = minf(0.06, run["hitstop"] + impact)
 	e["kb"] += kb * e["t"].get("kb_scale", 1.0)
 	e["flash"] = 0.12
 	emit_hit_sparks(e["pos"], e["id"])
@@ -957,6 +970,9 @@ func hurt_player(damage: float) -> void:
 	var p: Dictionary = run["p"]
 	if p["inv"] > 0.0:
 		return
+	if combat_rng.randf() < clampf(run["bonus"]["dodge"], 0.0, 0.60):
+		add_floater(p["pos"] + Vector2(0, -20), "ESQUIVA", "dodge")
+		return
 	var armor: float = run["bonus"]["armor"]
 	var multiplier := 15.0 / (15.0 + absf(armor))
 	if armor < 0.0:
@@ -1132,6 +1148,15 @@ func update_shockwaves(dt: float) -> void:
 func step(dt: float, dir: Vector2) -> void:
 	if state != "wave" or paused:
 		return
+	if run["hitstop"] > 0.0:
+		var frozen := minf(dt, run["hitstop"])
+		run["hitstop"] -= frozen
+		dt -= frozen
+		if run["hitstop"] > 0.0:
+			return
+		check_wave_end()
+		if state != "wave" or dt <= 0.0:
+			return
 	var p: Dictionary = run["p"]
 	advance_combat_visuals(dt)
 	var sp: float = Data.BASE_SPEED * maxf(0.3, 1.0 + run["bonus"]["speed"])
@@ -1235,7 +1260,12 @@ func step(dt: float, dir: Vector2) -> void:
 			run["floaters"].remove_at(q)
 
 	activate_spawn_warnings()
-	if p["hp"] <= 0:
+	if run["hitstop"] <= 0.0:
+		check_wave_end()
+
+
+func check_wave_end() -> void:
+	if run["p"]["hp"] <= 0:
 		end_run(false)
 	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"])
 			and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)
@@ -1246,8 +1276,13 @@ func step(dt: float, dir: Vector2) -> void:
 func award_drop(value: int) -> void:
 	var earned: float = value * maxf(0.0, 1.0 + run["bonus"]["coin_gain"]) + run["coin_carry"]
 	var whole := floori(earned + 0.000001)
-	run["coins"] += whole
+	credit_coins(whole)
 	run["coin_carry"] = maxf(0.0, earned - whole)
+
+
+func credit_coins(amount: int) -> void:
+	run["coins"] += amount
+	run["coins_earned"] += amount
 
 
 func collect_drop(drop: Dictionary, during_wave: bool) -> void:
@@ -1272,8 +1307,8 @@ func xp_hud_data() -> Dictionary:
 		"fill": float(run["xp"]) / target}
 
 
-func gain_xp(base: float, notify := true) -> void:
-	run["xp"] += base * maxf(0.0, 1.0 + run["bonus"]["xp_gain"])
+func gain_xp(base: float, notify := true, apply_bonus := true) -> void:
+	run["xp"] += base * (maxf(0.0, 1.0 + run["bonus"]["xp_gain"]) if apply_bonus else 1.0)
 	var gained := 0
 	var target := Data.xp_to_next(run["level"])
 	while run["xp"] >= target:
@@ -1288,6 +1323,14 @@ func gain_xp(base: float, notify := true) -> void:
 		var caption := "¡MÁS NIVEL!" if gained == 1 else "¡MÁS NIVEL! ×%d" % gained
 		add_floater(run["p"]["pos"] + Vector2(0, -67), caption, "levelup", 1.0)
 		play_sfx("click")
+
+
+func harvest_income() -> int:
+	return int(run["bonus"]["harvest"]) + int(run["harvest_growth"])
+
+
+func harvest_caption() -> String:
+	return "+%d recolección" % run["harvest_paid"]
 
 
 func end_wave() -> void:
@@ -1306,13 +1349,19 @@ func end_wave() -> void:
 	run["shockwaves"] = []
 	run["floaters"].clear()
 	run["score"] += 100 * run["wave"]
+	var harvest := harvest_income()
+	run["harvest_paid"] = maxi(harvest, 0)
+	if harvest > 0:
+		credit_coins(harvest)
+		gain_xp(harvest, false, false)
+		run["harvest_growth"] += ceili(harvest / 20.0)
 	run["upgrade_total"] = run["pending_upgrades"].size()
 	if run["upgrade_total"] > 0:
 		open_upgrade_choice()
 	else:
 		finish_wave_rewards()
 	boss_banner_pending = false
-	show_banner("¡RONDA COMPLETADA!")
+	show_banner("¡RONDA COMPLETADA!" + ("\n" + harvest_caption() if harvest > 0 else ""))
 
 
 func finish_wave_rewards() -> void:
@@ -1538,7 +1587,7 @@ func apply_item(item: Dictionary) -> void:
 	apply_stat_mods(item["mods"])
 	match special:
 		"rebate":
-			run["coins"] += 8
+			credit_coins(8)
 		"extra_coin":
 			run["item_perks"][special] = true
 
@@ -1849,7 +1898,7 @@ func show_how_to() -> void:
 	body.get_parent().name = "HelpPanel"
 	add_label(body, "Cómo jugar", 34, HUD_GOLD)
 	for line in [
-		"WASD o flechas: muévete y esquiva.",
+		"WASD o flechas: muévete. La estadística Esquiva evita hasta el 60 % de los golpes.",
 		"Tus armas apuntan y atacan automáticamente.",
 		"P o Esc: pausa o reanuda la ronda. F11: pantalla completa.",
 		"En Opciones puedes cambiar la vista y la resolución de ventana.",
@@ -1858,7 +1907,7 @@ func show_how_to() -> void:
 		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
 		"Las gemas llenan la barra de XP. Cada nivel da +1 PS máximo.",
-		"Al acabar la ronda, elige una mejora por cada nivel ganado antes de entrar a la tienda.",
+		"Fin de ronda: Recolección paga monedas y XP. Elige mejoras antes de ir a la tienda.",
 		"Puedes repetir las cuatro mejoras con monedas. Sobrevive diez rondas.",
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
 	]:
@@ -2199,9 +2248,14 @@ func show_shop() -> void:
 	var title := add_label(header, "Tienda (Ronda %d)" % run["wave"], 28, HUD_GOLD)
 	title.custom_minimum_size.x = 275
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var balance := add_label(header, "%d monedas  ·  PS %d/%d" % [
+	var wallet := VBoxContainer.new()
+	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(wallet)
+	add_label(wallet, "%d monedas  ·  PS %d/%d" % [
 		run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())], 20)
-	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if run["harvest_paid"] > 0:
+		add_label(wallet, harvest_caption(), 16, HUD_GOLD)
 	if run["coin_reserve"] > 0:
 		var reserve := add_label(header, "Reserva: %d" % run["coin_reserve"], 20, HUD_GOLD)
 		reserve.name = "CoinReserve"
@@ -2541,7 +2595,7 @@ func build_stats(panel: Control, width: float) -> void:
 	stats.add_child(tabs)
 	var groups := [
 		["level", "hp", "regen", "dmg", "melee_dmg", "ranged_dmg", "atk_speed", "crit"],
-		["lifesteal", "armor", "speed", "pickup", "coin_gain", "xp_gain", "luck"],
+		["lifesteal", "armor", "dodge", "speed", "pickup", "coin_gain", "harvest", "xp_gain", "luck"],
 	]
 	for i in groups.size():
 		var entries := VBoxContainer.new()
@@ -2551,7 +2605,7 @@ func build_stats(panel: Control, width: float) -> void:
 		for key in groups[i]:
 			var line := HBoxContainer.new()
 			entries.add_child(line)
-			var value: float = run["bonus"].get(key, 0.0)
+			var value: float = harvest_income() if key == "harvest" else run["bonus"].get(key, 0.0)
 			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], 13, HUD_MUTED)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var number := Data.stat_value(key, value) if key != "level" else str(run["level"])
@@ -2567,6 +2621,7 @@ func show_over() -> void:
 	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % Data.WAVES) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
 	add_label(vb, "Personaje: %s %s" % [run["ch"]["emoji"], run["ch"]["name"]])
 	add_label(vb, "Enemigos derrotados: %d" % run["kills"])
+	add_label(vb, "Monedas ganadas: %d   ·   Nivel: %d" % [run["coins_earned"], run["level"]])
 	add_label(vb, "Puntuación: %d   ·   Mejor: %d" % [run["score"], best], 22, Color(1, 0.84, 0.3))
 	var b := Button.new()
 	b.text = "Volver al menú"
@@ -3389,6 +3444,8 @@ func _draw() -> void:
 				size = 26
 			"hurt":
 				color = Color("ff6b6b")
+			"dodge":
+				color = Color("8bc4ff")
 		var half_width := font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2.0 + 6.0
 		var label_inset := Vector2(half_width, 15.0)
 		at = at.clamp(Data.ARENA_RECT.position + label_inset, Data.ARENA_RECT.end - label_inset)

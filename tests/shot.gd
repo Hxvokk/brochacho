@@ -4,6 +4,7 @@ var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
+# BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -24,23 +25,26 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	var full := not "--arena" in args and not "--coin-reserve" in args
-	if full:
-		await snap_menus(m)
-	if "--density" in OS.get_cmdline_user_args():
-		measure_density(m)
-	if "--coin-reserve" in args:
-		await snap_coin_reserve(m)
+	if OS.get_environment("BROCHACHO_SHOT_T24") == "1":
+		await snap_harvest_shop(m)
 	else:
-		await snap_leveling(m, full)
-		await snap_grounds(m, full)
-		await snap_edge(m)
-		await snap_boss_intro(m, full)
-		await snap_boss_attacks(m)
-		if "--gameplay" in args:
-			await snap_gameplay(m)
+		var full := not "--arena" in args and not "--coin-reserve" in args
 		if full:
-			await snap_shop(m)
+			await snap_menus(m)
+		if "--density" in args:
+			measure_density(m)
+		if "--coin-reserve" in args:
+			await snap_coin_reserve(m)
+		else:
+			await snap_leveling(m, full)
+			await snap_grounds(m, full)
+			await snap_edge(m)
+			await snap_boss_intro(m, full)
+			await snap_boss_attacks(m)
+			if "--gameplay" in args:
+				await snap_gameplay(m)
+			if full:
+				await snap_shop(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -336,6 +340,32 @@ func snap_gameplay(m) -> void:
 		m.run["p"]["hp"] = 40.0
 		m.step(0.05, Vector2.ZERO)
 	await snap("boss")
+
+
+func snap_harvest_shop(m) -> void:
+	m.set_process(false)
+	m.new_run("quesadilla")
+	var ids := ["costal_maiz", "alacena", "capa_luchador", "zapatos_baile"]
+	var items: Array = Data.ITEMS.filter(func(item): return item["id"] in ids)
+	m.end_wave()
+	m.run["coins"] = 300
+	for item in items:
+		m.run["offers"][0] = m.make_offer("item", item, m.price_of(Data.ITEM_PRICES[item["rarity"] - 1]))
+		if not m.buy(0):
+			failures += 1
+			push_error("Could not buy capture item %s" % item["name"])
+	m.start_wave()
+	m.run["coin_reserve"] = 12
+	m.end_wave()
+	while m.state == "levelup":
+		m.choose_upgrade(0)
+	m.advance_banner(1.2)
+	m.run["offers"] = items.map(func(item):
+		return m.make_offer("item", item, m.price_of(Data.ITEM_PRICES[item["rarity"] - 1])))
+	m.show_shop()
+	await snap("shop_t24")
+	m.ui.find_child("StatsTabs", true, false).current_tab = 1
+	await snap("shop_t24_stats")
 
 
 func snap_shop(m) -> void:

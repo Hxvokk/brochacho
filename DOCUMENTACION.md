@@ -31,7 +31,7 @@
 **Enemigos:** Zombi (básico), Corredor (rápido, más frecuente desde la ronda 3), Hinchado (resistente y lento, desde la ronda 4), Zombi Enjambre (grupos de tres, desde la ronda 3), Zombi Escupidor (ataque a distancia, desde la ronda 4) y Zombi Acorazado (resiste el empuje, desde la ronda 5). Hay tres jefes: Zombi Carnicero (cuerpo a cuerpo), Mariachi Zombi (a distancia) y Luchador Zombi (saltos y carreras). Solo uno se elige al azar al empezar cada partida y llega con seis escoltas en la ronda 10.
 
 **Armas (40)**  
-Cada personaje tiene 8 armas propias: 4 cuerpo a cuerpo y 4 a distancia. El jugador elige con cuál empezar; el arma de la tabla queda preseleccionada. La ficha compara el daño, la recarga, el alcance y los efectos especiales. Entre rondas la tienda ofrece solo armas de ese personaje, además de 28 objetos inspirados en la comida callejera, el tianguis y la lucha libre. La mayoría intercambia una ventaja por una desventaja. Cada arma tiene un nivel de I a IV, identificado por el marco y la insignia en su icono.
+Cada personaje tiene 8 armas propias: 4 cuerpo a cuerpo y 4 a distancia. El jugador elige con cuál empezar; el arma de la tabla queda preseleccionada. La ficha compara el daño, la recarga, el alcance y los efectos especiales. Entre rondas la tienda ofrece solo armas de ese personaje, además de 32 objetos inspirados en la comida callejera, el tianguis y la lucha libre. La mayoría intercambia una ventaja por una desventaja. Cada arma tiene un nivel de I a IV, identificado por el marco y la insignia en su icono.
 
 El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). Entre los efectos especiales están el golpe de 360° del Trompo Giratorio, el aturdimiento del Escudo con Picos, la explosión amplia del Cañón de Arroz, la ida y vuelta del Boomerang de Churro, la quemadura de la Plancha Caliente, la ralentización de la Pistola de Queso Fundido y la curación de los Frascos de Salsa al acertar.
 
@@ -53,6 +53,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Efectos de combate:** los proyectiles dejan un rastro de color según el arma; los perforantes se ven más largos, los explosivos más grandes y el búmeran gira. Las explosiones generan un anillo expansivo y una leve sacudida del campo de batalla sin mover el HUD. Los golpes hacen parpadear al enemigo y sueltan chispas de polvo, sin sangre (máximo 200 partículas activas).
 - **Combate:** los críticos duplican el daño directo del golpe y se muestran en amarillo, grandes y con «!». La curación instantánea se muestra en verde con «+N». Se mantienen hasta 64 números o avisos flotantes. El robo de vida da una probabilidad por golpe válido de recuperar 1 PS. Tras recibir daño de contacto hay 0,5 s de invulnerabilidad. Con armadura no negativa el daño se multiplica por `15 / (15 + armadura)`; la negativa aumenta el daño (−15 armadura implica ×1,5).
 - **Monedas:** los enemigos sueltan monedas; el alcance de recolección amplía tanto la atracción como la recogida. Las que queden al final no se cobran: pasan a una reserva que añade hasta el valor de cada moneda recogida en rondas posteriores y se reduce por ese mismo bono. La reserva se muestra en el HUD y la tienda; la cosecha multiplica el cobro total y conserva las fracciones.
+- **Recolección:** al completar una ronda, un valor positivo otorga esa cantidad de monedas y de XP, sin usar reserva ni multiplicadores de recogida. Después del pago, sube un 5 % redondeado hacia arriba (20 → 21 → 23); se reinicia con la partida. El aviso y la tienda muestran «+N recolección».
 - **Tamal:** los enemigos normales pueden soltarlo al morir (6,5 % de base, ajustable en código y con un pequeño bono por suerte). Cura el 15 % de los PS máximos sin superarlos. Hay hasta tres en el suelo; los no recogidos desaparecen al acabar la ronda.
 - **Experiencia y niveles:** cada baja deja una gema verde además de la moneda: zombi 1 XP, corredor 1, hinchado 3, élite el doble y jefe 25. Las gemas comparten el alcance de recolección de las monedas y también se recogen al terminar una ronda. El bono de experiencia multiplica ambas recogidas de gemas por `máx(0, 1 + bono)`; la XP sobrante se conserva. El umbral es `12 + 10 × nivel` (22, 32, 42… XP). Cada nivel da +1 PS máximo y una elección; durante la ronda aparece «¡MÁS NIVEL!» y suena el clic existente.
 - **Mejoras de nivel:** desde «¡Más nivel!» selecciona una de cuatro tarjetas distintas por cada nivel pendiente, en el orden en que se ganaron. **Repetir** cambia la tirada por `1 + nivel de la elección` monedas; si no alcanza, se conservan las tarjetas y la elección. Las rarezas Mejorar I–IV (gris, azul, morado y naranja) multiplican por 1–4 el bono; las rarezas altas salen más a menudo con nivel y suerte.
@@ -61,7 +62,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Combinar:** en la tienda, pulsa un arma equipada y elige **Combinar**. Se consumen dos copias de la misma arma y nivel para producir una del siguiente nivel en el primer hueco del par; se libera el otro. El nivel IV no se combina. Con seis armas, la compra de una copia compatible combina automáticamente; sin pareja, no se cobra.
 - **Reciclar:** en el mismo menú, **Reciclar +N monedas** libera el hueco y devuelve el 50 % del precio pagado, redondeado hacia abajo, con mínimo de 1 moneda. Para un arma inicial o combinada se usa el precio nominal de su nivel al obtenerla. No se puede reciclar la última arma.
 - **Rareza de objetos:** común (gris claro), raro (azul), épico (morado) y legendario (naranja), con precios base de 15/30/50/80 monedas. Armas y objetos suben un 8 % del precio base por ronda. Las rondas posteriores y la suerte mejoran la frecuencia de rarezas superiores; para el cálculo la suerte se limita entre −25 % y +100 %.
-- **Estadísticas:** en tienda y pausa se consultan **Principal** (nivel, PS máximos, recuperación, daños, velocidad de ataque, crítico) y **Secundaria** (robo de vida, armadura, velocidad, alcance de recolección, cosecha, experiencia y suerte). Verde indica positivo, rojo negativo y blanco neutro.
+- **Estadísticas:** en tienda y pausa se consultan **Principal** (nivel, PS máximos, recuperación, daños, velocidad de ataque, crítico) y **Secundaria** (robo de vida, armadura, esquiva, velocidad, alcance de recolección, cosecha, recolección, experiencia y suerte). Verde indica positivo, rojo negativo y blanco neutro. **Esquiva** evita el daño sin activar invulnerabilidad, con un máximo del 60 % por golpe.
 
 **Catálogo de mejoras de nivel** (valores de Mejorar I)
 
@@ -77,6 +78,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | Batidor Relámpago | +5 % velocidad de ataque |
 | Salsa Colmillo | +3 % robo de vida |
 | Mandil con Bolsillo | +5 % cosecha |
+| Paso Ligero | +3 % esquiva |
 
 **Catálogo de objetos**
 
@@ -98,6 +100,8 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | Tejolote | Raro | +22 % daño cuerpo a cuerpo; -5 % crítico |
 | Bolsa del Mandado | Raro | +25 % alcance de recolección; +10 % cosecha; -7 % velocidad |
 | Sal de Chile | Raro | +20 % daño a distancia; -0,5 PS/s de recuperación |
+| Costal de Maíz | Raro | +8 recolección; -4 % velocidad |
+| Capa de Luchador | Raro | +8 % esquiva; -2 armadura |
 | Tamal de la Suerte | Épico | +20 % suerte; +8 monedas al comprar; máx. 3 |
 | Piñata | Épico | +12 % alcance de recolección; 20 % de soltar 1 moneda extra por baja; máx. 1 |
 | Molcajete | Épico | +35 % daño cuerpo a cuerpo; -12 % vel. de ataque; máx. 3 |
@@ -106,12 +110,15 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | Mole Negro | Épico | +26 % daño; -12 % daño a distancia |
 | Canasta del Tianguis | Épico | +32 % cosecha; +22 % alcance de recolección; -10 % vel. de ataque; máx. 3 |
 | Café de Olla | Épico | +26 % vel. de ataque; -1 PS/s de recuperación |
+| Alacena | Épico | +14 recolección; -8 % vel. de ataque; máx. 2 |
+| Zapatos de Baile | Épico | +14 % esquiva; -10 % daño; máx. 2 |
 | Cinturón de Campeón | Legendario | +24 % crítico; +18 PS máximos; -15 % velocidad; máx. 2 |
 | Metate Ancestral | Legendario | +20 armadura; +25 % daño; -25 % alcance de recolección; máx. 2 |
 | Alebrije de Mercado | Legendario | +42 % suerte; +32 % experiencia; -1,5 PS/s de recuperación; máx. 2 |
 | Caja de Propinas | Legendario | +55 % cosecha; -6 armadura; máx. 2 |
 
-- **Puntuación:** +10 por enemigo, +500 por el jefe, +1 por moneda, +100 × número de ronda al completarla. Se guarda la mejor puntuación.
+- **Puntuación:** +10 por enemigo, +500 por el jefe, +1 por moneda, +100 × número de ronda al completarla. Se guarda la mejor puntuación. El resumen final muestra ronda, bajas, monedas ganadas, nivel y récord.
+- **Impactos:** los críticos contra élites o jefes y la muerte de un jefe congelan la simulación durante 40 ms (hasta 60 ms acumulados); el reloj se detiene durante esa pausa breve. Los sonidos de impacto, baja, disparo y barrido varían el tono hasta ±6 %.
 
 ## 4. Requisitos y Herramientas
 - **Equipo:** PC con Windows 10/11, tarjeta gráfica con soporte Vulkan u OpenGL 3.3; 4 GB de RAM.
@@ -293,7 +300,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 ## 10. Alcances y Limitaciones
 - Una sola arena. El audio incluido es sintético (estilo retro), sin música ni efectos profesionales; se pueden añadir bucles dedicados (véase [PROMPTS_PENDIENTES.md](PROMPTS_PENDIENTES.md)).
 - Todos los personajes y enemigos tienen sprites generados con IA (ChatGPT y Gemini). Los cinco héroes se usan sin arma dibujada (`<id>_sinarma.png`), porque las armas equipadas se dibujan aparte y animadas. Los ciclos de caminata de cuatro cuadros de los héroes salen de `tools/make_walk.py` (balanceo de piernas y rebote del torso), y los de los zombis y jefes se recortan de las hojas generadas con IA con `tools/prepare_sprites.py`, que separa cuadros por huecos de alfa o por componentes conectados.
-- Los tres jefes (Carnicero, Mariachi Zombi y Luchador Zombi) tienen sprite, caminata, poses de ataque y proyectiles propios (nota musical y estrella de lucha). Los 28 objetos y 40 armas tienen iconos generados con IA. Las monedas y algunos efectos se dibujan por código o con emojis.
+- Los tres jefes (Carnicero, Mariachi Zombi y Luchador Zombi) tienen sprite, caminata, poses de ataque y proyectiles propios (nota musical y estrella de lucha). Los 28 objetos originales y las 40 armas tienen iconos generados con IA; los cuatro objetos nuevos usan emojis. Las monedas y algunos efectos se dibujan por código o con emojis.
 - Solo teclado para moverse; no hay control de gamepad. El volumen y la pantalla completa se ajustan en Opciones.
 - No hay bonos de conjunto por usar armas repetidas. No se compran armas de otros personajes; se pueden equipar hasta 6.
 - Solo se probó en Windows.

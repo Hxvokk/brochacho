@@ -224,7 +224,10 @@ const UPGRADES := [
 	{"id": "batidor", "name": "Batidor Relámpago", "emoji": "⚡", "mods": {"atk_speed": 0.05}},
 	{"id": "salsa", "name": "Salsa Colmillo", "emoji": "🦷", "mods": {"lifesteal": 0.03}},
 	{"id": "monedero", "name": "Mandil con Bolsillo", "emoji": "🪙", "mods": {"coin_gain": 0.05}},
+	{"id": "paso_ligero", "name": "Paso Ligero", "emoji": "💨", "mods": {"dodge": 0.03}},
 ]
+const HITSTOP_CRIT := 0.04
+const HITSTOP_BOSS_DEATH := 0.04
 const UPGRADE_TIERS := ["I", "II", "III", "IV"]
 
 static func xp_to_next(level: int) -> int:
@@ -260,6 +263,7 @@ const STATS := {
 	"armor": ["Armadura", false], "speed": ["Velocidad", true],
 	"pickup": ["Alcance de recolección", true], "coin_gain": ["Cosecha (monedas)", true],
 	"xp_gain": ["Experiencia", true], "luck": ["Suerte", true],
+	"harvest": ["Recolección", false], "dodge": ["Esquiva", true],
 }
 const SPECIAL_TEXT := {
 	"heal": "Cura toda la vida",
@@ -296,6 +300,10 @@ const ITEMS := [
 	{"id": "metate", "name": "Metate Ancestral", "rarity": 4, "emoji": "🪨", "mods": {"armor": 20, "dmg": 0.25, "pickup": -0.25}, "max": 2},
 	{"id": "alebrije", "name": "Alebrije de Mercado", "rarity": 4, "emoji": "🦎", "mods": {"luck": 0.42, "xp_gain": 0.32, "regen": -1.5}, "max": 2},
 	{"id": "caja_propinas", "name": "Caja de Propinas", "rarity": 4, "emoji": "💰", "mods": {"coin_gain": 0.55, "armor": -6}, "max": 2},
+	{"id": "costal_maiz", "name": "Costal de Maíz", "rarity": 2, "emoji": "🌽", "mods": {"harvest": 8, "speed": -0.04}},
+	{"id": "alacena", "name": "Alacena", "rarity": 3, "emoji": "🗄️", "mods": {"harvest": 14, "atk_speed": -0.08}, "max": 2},
+	{"id": "capa_luchador", "name": "Capa de Luchador", "rarity": 2, "emoji": "🦸", "mods": {"dodge": 0.08, "armor": -2}},
+	{"id": "zapatos_baile", "name": "Zapatos de Baile", "rarity": 3, "emoji": "👞", "mods": {"dodge": 0.14, "dmg": -0.1}, "max": 2},
 ]
 
 

@@ -508,6 +508,7 @@ func _initialize() -> void:
 	await test_screen_layouts(m)
 	test_coin_reserve(m)
 	test_timed_enemy_cap(m)
+	await test_t24(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -519,6 +520,184 @@ func _initialize() -> void:
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func screen_has_label(m, caption: String) -> bool:
+	return m.screen_ui.find_children("*", "Label", true, false).any(func(label): return label.text == caption)
+
+
+func test_t24(m) -> void:
+	m.new_run("pastor")
+	check(m.run["bonus"].get("harvest", -1) == 0 and m.run["bonus"].get("dodge", -1) == 0, "Recolección and Esquiva default to zero")
+	m.run["bonus"]["harvest"] = 20
+	m.run["bonus"]["coin_gain"] = 1.0
+	m.run["coin_reserve"] = 9
+	m.gain_xp(2)
+	m.run["bonus"]["xp_gain"] = 0.5
+	m.end_wave()
+	m.end_wave()
+	check(m.run["coins"] == Data.START_COINS + 20 and m.xp_hud_data()["xp"] == 0.0 and m.state == "levelup"
+		and m.run["level"] == 2 and m.run["coin_reserve"] == 9 and m.banner_label.text.ends_with("\n+20 recolección"),
+		"harvest pays equal coins and XP exactly once, independent of pickup multipliers and reserve, and opens the earned level choice")
+	while m.state == "levelup":
+		m.choose_upgrade(0)
+	check(screen_has_label(m, "+20 recolección"), "shop shows the harvest payout on its own line")
+	var tabs := m.ui.find_child("StatsTabs", true, false) as TabContainer
+	check(tabs != null and screen_has_label(m, "Recolección") and screen_has_label(m, "Esquiva"), "shop stats list Recolección and Esquiva")
+	var growth_ok := true
+	for expected in [21, 23, 25, 27]:
+		m.start_wave()
+		var coins: int = m.run["coins"]
+		m.end_wave()
+		growth_ok = growth_ok and m.run["coins"] - coins == expected
+		while m.state == "levelup":
+			m.choose_upgrade(0)
+	check(growth_ok, "harvest grows by ceil(1.05 × payout): 20, 21, 23, 25, 27")
+	m.start_wave()
+	m.set_run_paused(true)
+	check(screen_has_label(m, "Recolección") and screen_has_label(m, "Esquiva"), "pause stats list Recolección and Esquiva")
+	m.restart_from_pause()
+	m.end_wave()
+	var reset: bool = m.run["coins"] == Data.START_COINS and m.xp_hud_data()["xp"] == 0.0
+	m.start_wave()
+	m.run["bonus"]["harvest"] = 1
+	m.end_wave()
+	check(reset and m.run["coins"] == Data.START_COINS + 1 and screen_has_label(m, "+1 recolección"), "restart clears both base harvest and its growth")
+
+	var items := [
+		["Costal de Maíz", 2, {"harvest": 8, "speed": -0.04}, 0],
+		["Alacena", 3, {"harvest": 14, "atk_speed": -0.08}, 2],
+		["Capa de Luchador", 2, {"dodge": 0.08, "armor": -2}, 0],
+		["Zapatos de Baile", 3, {"dodge": 0.14, "dmg": -0.10}, 2],
+	]
+	for spec in items:
+		var item: Dictionary = {}
+		for ref in Data.ITEMS:
+			if ref["name"] == spec[0]:
+				item = ref
+		var ok: bool = not item.is_empty() and item["rarity"] == spec[1] and item["mods"] == spec[2] and item.get("max", 0) == spec[3]
+		if ok:
+			m.run["coins"] = 1000
+			var before: Dictionary = m.run["bonus"].duplicate()
+			var copies := maxi(1, spec[3])
+			for i in copies:
+				m.run["offers"][0] = offer_item(item)
+				ok = m.buy(0) and ok
+			if spec[3] > 0:
+				m.run["offers"][0] = offer_item(item)
+				ok = not m.buy(0) and ok and not m.run["offers"][0]["sold"]
+			ok = ok and m.run["coins"] == 1000 - 10 * copies
+			for key in spec[2]:
+				ok = ok and is_equal_approx(m.run["bonus"][key] - before[key], spec[2][key] * copies)
+		check(ok, "%s has the requested rarity, purchase mods and stack limit" % spec[0])
+	var upgraded := false
+	for trial in 16:
+		m.new_run("pastor")
+		m.upgrade_rng.seed = trial
+		m.gain_xp(22)
+		m.end_wave()
+		for i in m.run["upgrade_offers"].size():
+			var offer: Dictionary = m.run["upgrade_offers"][i]
+			if offer["tier"] == 1 and is_equal_approx(offer["mods"].get("dodge", 0.0), 0.03):
+				upgraded = m.choose_upgrade(i) and is_equal_approx(m.run["bonus"]["dodge"], 0.03)
+				break
+		if upgraded:
+			break
+	check(upgraded, "a +3% dodge upgrade can be rolled and chosen")
+
+	m.new_run("pastor")
+	m.run["bonus"]["dodge"] = 0.0
+	var p: Dictionary = m.run["p"]
+	var all_damage := true
+	for i in 32:
+		p["hp"] = 30.0
+		p["inv"] = 0.0
+		m.hurt_player(1.0)
+		all_damage = all_damage and p["hp"] < 30.0 and p["inv"] > 0.0
+	check(all_damage, "0% dodge never evades a hit")
+	m.run["bonus"]["dodge"] = 1.0
+	m.combat_rng.seed = 1324
+	seed(773)
+	var next_random := randf()
+	seed(773)
+	var evaded := 0
+	var feedback := true
+	for i in 1000:
+		p["hp"] = 30.0
+		p["inv"] = 0.0
+		var plays: int = m.sfx_counts.get("hurt", 0)
+		m.hurt_player(1.0)
+		if p["hp"] == 30.0:
+			evaded += 1
+			var floater: Dictionary = m.run["floaters"].back()
+			feedback = feedback and p["inv"] == 0.0 and floater["txt"] == "ESQUIVA" and floater["kind"] == "dodge" and m.sfx_counts.get("hurt", 0) == plays
+	check(evaded >= 560 and evaded <= 640 and randf() == next_random, "seeded 100%% dodge is capped to 60%% and uses no global RNG: %d/1000" % evaded)
+	check(evaded > 0 and feedback, "dodges do not start i-frames or play hurt audio and show ESQUIVA")
+
+	var player: AudioStreamPlayer = m.sfx_pool[0]
+	var combat_before: int = m.combat_rng.state
+	seed(774)
+	next_random = randf()
+	seed(774)
+	var pitched := true
+	for effect in ["hit", "zombie_die", "shoot", "swing"]:
+		var pitches := {}
+		for i in 8:
+			player.stop()
+			m.sfx_last_ms.erase(effect)
+			m.play_sfx(effect)
+			var pitch := player.pitch_scale
+			pitches[pitch] = true
+			pitched = pitched and pitch >= 0.93999 and pitch <= 1.06001
+		pitched = pitched and pitches.size() > 1
+	check(pitched and randf() == next_random and m.combat_rng.state == combat_before, "impact pitches vary within ±6% without advancing gameplay or combat RNG")
+	player.stop()
+	var count: int = m.sfx_counts.get("swing", 0)
+	m.play_sfx("swing")
+	check(m.sfx_counts.get("swing", 0) == count, "pitched SFX are still rate-limited with an idle voice")
+	m.sfx_last_ms.erase("hurt")
+	m.play_sfx("hurt")
+	check(player.stream == m.sfx["hurt"] and player.pitch_scale == 1.0, "unpitched SFX reset the reused voice to 1.0")
+
+	for sample in [["zombie", false, false, false, 0.0], ["zombie", false, true, false, 0.0],
+			["zombie", true, false, false, 0.0], ["zombie", true, true, false, 0.04],
+			["boss", false, false, false, 0.0], ["boss", false, true, false, 0.04],
+			["boss", false, false, true, 0.04], ["boss", false, true, true, 0.04]]:
+		m.new_run("pastor")
+		m.run["weapons"].clear()
+		m.spawn_enemy(sample[0], "", p["pos"] + Vector2(0, -350))
+		var target: Dictionary = m.run["enemies"][0]
+		target["elite"] = sample[1]
+		m.damage_enemy(target, target["hp"] if sample[3] else 1.0, Vector2.ZERO, sample[2])
+		var timer: float = m.run["time_left"]
+		m.step(0.02, Vector2.ZERO)
+		var first_elapsed: float = timer - m.run["time_left"]
+		m.step(0.03, Vector2.ZERO)
+		check(is_equal_approx(first_elapsed, 0.02 if sample[4] == 0.0 else 0.0)
+			and is_equal_approx(timer - m.run["time_left"], 0.05 - sample[4]), "hitstop duration for %s" % [sample])
+	m.new_run("pastor")
+	m.run["weapons"].clear()
+	m.spawn_enemy("boss")
+	var boss: Dictionary = m.run["enemies"][0]
+	m.set_run_paused(true)
+	m.damage_enemy(boss, 1.0, Vector2.ZERO, true)
+	m.step(0.05, Vector2.ZERO)
+	m.set_run_paused(false)
+	m.step(0.05, Vector2.ZERO)
+	check(is_equal_approx(m.run["time_left"], 59.95), "paused hits do not start hitstop; the clock resumes normally")
+	for i in 3:
+		m.damage_enemy(boss, 1.0, Vector2.ZERO, true)
+	m.step(0.08, Vector2.ZERO)
+	check(is_equal_approx(m.run["time_left"], 59.93), "hitstop stacks to at most 60ms")
+
+	m.new_run("pastor")
+	m.run["bonus"]["harvest"] = 3
+	m.collect_drop({"v": 4}, true)
+	m.end_wave()
+	m.buy(0)
+	for victory in [false, true]:
+		m.end_run(victory)
+		check(screen_has_label(m, "Monedas ganadas: 7   ·   Nivel: 1"), "run summary shows coins earned regardless of spending and final level (victory=%s)" % victory)
+
 
 func test_coin_reserve(m) -> void:
 	m.new_run("pastor")
@@ -1262,7 +1441,7 @@ func test_market(m) -> void:
 		ids[id] = true
 		if mods.values().any(func(value): return value < 0):
 			trades += 1
-	check(Data.ITEMS.size() == 28 and valid, "28 unique items with valid rarities")
+	check(Data.ITEMS.size() == 32 and valid, "32 unique items with valid rarities")
 	check(trades >= 17, "at least 60% of items have trade-offs")
 	var has_market: bool = m.has_method("rarity_odds") and m.has_method("roll_item") and m.has_method("toggle_lock")
 	check(has_market, "market exposes rarity odds, seeded item rolls and card locks")
@@ -1363,6 +1542,7 @@ func test_market(m) -> void:
 	var hp: float = enemy["hp"]
 	m.hit_with_weapon(enemy, 5.0, Vector2.ZERO, Data.WEAPONS["cuchillo"])
 	check(enemy["hp"] == hp - 10.0 and m.run["p"]["hp"] == 11.0, "100% crit doubles damage and lifesteal heals one PS")
+	m.step(Data.HITSTOP_CRIT, Vector2.ZERO) # Let the boss-critical hitstop expire before testing armor.
 	m.run["enemies"].clear()
 	m.run["weapons"].clear()
 	m.run["bonus"]["armor"] = 15.0
