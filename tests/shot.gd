@@ -1,7 +1,7 @@
 extends SceneTree
 const Data = preload("res://scripts/data.gd")
 var failures := 0
-# Windowed: godot --path . --script res://tests/shot.gd  -> saves PNGs in shots/
+# Windowed: godot --path . --script res://tests/shot.gd (arena PNGs; -- --full adds UI and close-ups)
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -17,6 +17,32 @@ func _initialize() -> void:
 	m.save_best = false
 	root.add_child(m)
 	await process_frame
+	root.size = Vector2i(Data.W, Data.H)
+	await process_frame
+	var full := "--full" in OS.get_cmdline_user_args()
+	if full:
+		await snap_menus(m)
+	measure_density(m)
+	await snap_leveling(m, full)
+	await snap_grounds(m, full)
+	await snap_boss_intro(m, full)
+	await snap_boss_attacks(m)
+	if "--gameplay" in OS.get_cmdline_user_args():
+		await snap_gameplay(m)
+	if full:
+		await snap_shop(m)
+	m.music_player.stop()
+	m.music_fade_player.stop()
+	for player in m.sfx_pool:
+		player.stop()
+	await process_frame
+	m.queue_free()
+	await process_frame
+	await process_frame
+	quit.call_deferred(failures)
+
+
+func snap_menus(m) -> void:
 	m.best = 0
 	m.show_menu()
 	await snap("menu")
@@ -36,32 +62,38 @@ func _initialize() -> void:
 	m.ui.find_child("Next", true, false).pressed.emit()
 	m.ui.find_child("Danger2", true, false).pressed.emit()
 	await snap("select_danger")
-	await snap_leveling(m)
-	await snap_grounds(m)
-	await snap_boss_intro(m)
-	await snap_boss_attacks(m)
-	# Refresh the other combat samples only on request.
-	if "--gameplay" in OS.get_cmdline_user_args():
-		await snap_gameplay(m)
-	await snap_shop(m)
-	m.music_player.stop()
-	m.music_fade_player.stop()
-	for player in m.sfx_pool:
-		player.stop()
-	await process_frame
-	m.queue_free()
-	await process_frame
-	await process_frame
-	quit.call_deferred(failures)
 
 
-func snap_leveling(m) -> void:
+func measure_density(m) -> void:
+	m.set_process(false)
+	var frame: Rect2 = m.world_transform() * Data.ARENA_RECT
+	for wave in [1, 5, 9]:
+		seed(950 + wave)
+		m.new_run("pastor", "pinas")
+		m.run["wave"] = wave - 1
+		m.start_wave()
+		m.combat_rng.seed = 681
+		# Fixed invulnerability keeps the replay running; these are density samples, not wins.
+		m.run["p"]["inv"] = 31.0
+		var active: Array[int] = []
+		var warnings: Array[int] = []
+		for tick in range(1, 601):
+			m.step(0.05, Vector2.from_angle(tick * 0.04))
+			if tick % 200 == 0:
+				active.append(m.run["enemies"].size())
+				warnings.append(m.run["spawn_warnings"].size())
+		print("DENSITY wave=%d at 10/20/30s: visible=%s warnings=%s projected_arena=%s px" %
+			[wave, active, warnings, frame.size.round()])
+
+
+func snap_leveling(m, full: bool) -> void:
+	seed(712)
 	m.new_run("pastor")
 	m.set_process(false)
 	m.run["wave"] = 4
 	m.start_wave()
 	m.upgrade_rng.seed = 172
-	for i in 90:
+	for i in 190:
 		m.step(0.05, Vector2.ZERO)
 	m.run["floaters"].clear()
 	var next: int = Data.xp_to_next(1) + Data.xp_to_next(2) + 18
@@ -73,16 +105,17 @@ func snap_leveling(m) -> void:
 	m.add_floater(player + Vector2(-52, -24), "+8", "heal")
 	m.show_banner("RONDA %d" % m.run["wave"])
 	m.advance_banner(0.35)
-	m.queue_redraw()
-	await snap("game")
-	m.end_wave()
-	m.advance_banner(1.2)
-	await snap("levelup")
+	m.set_ground_variant(0)
+	await unpaused_snap(m, "game")
+	if full:
+		m.end_wave()
+		m.advance_banner(1.2)
+		await snap("levelup")
 	m.set_process(true)
 
 
 # One identical combat scene per ground variant, plus close-ups of the Tamal pickup.
-func snap_grounds(m) -> void:
+func snap_grounds(m, full: bool) -> void:
 	seed(4242)
 	m.new_run("pastor")
 	m.set_process(false)
@@ -91,9 +124,11 @@ func snap_grounds(m) -> void:
 	m.combat_rng.seed = 4242
 	for wid in m.run["ch"]["weapons"].slice(4, 6):
 		m.run["weapons"].append(m.weapon_slot(wid, 1, 0))
-	for i in 70:
+	for i in 200:
 		m.run["p"]["hp"] = 40.0
 		m.step(0.05, Vector2.ZERO)
+		if i >= 140 and not m.run["bullets"].is_empty() and not m.run["spawn_warnings"].is_empty():
+			break
 	m.run["floaters"].clear()
 	var player: Vector2 = m.run["p"]["pos"]
 	var tamal_at := player + Vector2(-96, 44)
@@ -104,14 +139,15 @@ func snap_grounds(m) -> void:
 	for i in m.ground_variants.size():
 		m.set_ground_variant(i)
 		await unpaused_snap(m, "game_ground%d" % (i + 1))
-	m.set_ground_variant(0)
-	m.queue_redraw()
-	await snap_crop(m, "pickup_tamal", Rect2(tamal_at - Vector2(60, 40), Vector2(120, 80)))
-	var icon: Texture2D = m.tamal_icon
-	m.tamal_icon = null
-	m.queue_redraw()
-	await snap_crop(m, "pickup_tamal_fallback", Rect2(tamal_at - Vector2(60, 40), Vector2(120, 80)))
-	m.tamal_icon = icon
+	if full:
+		m.set_ground_variant(0)
+		m.queue_redraw()
+		await snap_crop(m, "pickup_tamal", Rect2(tamal_at - Vector2(60, 40), Vector2(120, 80)))
+		var icon: Texture2D = m.tamal_icon
+		m.tamal_icon = null
+		m.queue_redraw()
+		await snap_crop(m, "pickup_tamal_fallback", Rect2(tamal_at - Vector2(60, 40), Vector2(120, 80)))
+		m.tamal_icon = icon
 	m.set_process(true)
 
 
@@ -151,7 +187,8 @@ func snap_crop(m, name: String, world_rect: Rect2) -> void:
 		push_error("Could not save " + path)
 
 
-func snap_boss_intro(m) -> void:
+func snap_boss_intro(m, full: bool) -> void:
+	seed(930)
 	m.new_run("pastor")
 	m.set_run_boss("boss")
 	m.set_process(false)
@@ -161,27 +198,32 @@ func snap_boss_intro(m) -> void:
 		m.step(0.05, Vector2.ZERO)
 	m.advance_banner(1.2)
 	m.advance_banner(0.35)
-	m.queue_redraw()
-	await snap("boss_intro")
-	m.set_run_paused(true)
-	m.advance_banner(1.2)
-	await snap("pause")
+	m.set_ground_variant(2)
+	await unpaused_snap(m, "boss_intro")
+	if full:
+		m.set_run_paused(true)
+		m.advance_banner(1.2)
+		await snap("pause")
 	m.set_process(true)
 
 
 func snap_boss_attacks(m) -> void:
+	seed(269)
 	m.set_process(false)
 	for sample in [["boss", "carnicero", "charge"], ["mariachi", "mariachi", "radial"], ["luchador", "luchador", "jump"]]:
 		m.new_run("pastor")
 		m.set_run_boss(sample[0])
 		m.run["wave"] = 9
 		m.start_wave()
-		var boss: Dictionary = m.run["enemies"][0]
-		m.run["enemies"] = [boss]
 		m.run["spawn_t"] = 99.0
 		m.run["weapons"][0]["t"] = 99.0
-		m.run["p"]["pos"] = Vector2(565, 375)
-		boss["pos"] = Vector2(375, 310)
+		m.step(Data.ARENA_SPAWN_WARNING, Vector2.ZERO)
+		var boss: Dictionary = m.run["enemies"][0]
+		m.run["enemies"] = [boss]
+		m.set_ground_variant(0)
+		var center := Data.ARENA_RECT.get_center()
+		m.run["p"]["pos"] = center + Vector2(90, 35)
+		boss["pos"] = center + Vector2(-100, -30)
 		m.advance_banner(3.0)
 		m.advance_banner(3.0)
 		var captured := false
@@ -199,8 +241,7 @@ func snap_boss_attacks(m) -> void:
 		if not captured:
 			failures += 1
 			push_error("Could not reach the requested boss phase: %s" % [sample])
-		m.queue_redraw()
-		await snap("boss_%s" % sample[1])
+		await unpaused_snap(m, "boss_%s" % sample[1])
 	m.set_process(true)
 
 

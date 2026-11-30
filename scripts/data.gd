@@ -4,9 +4,14 @@ extends RefCounted
 
 const W := 1920
 const H := 1080
-const ARENA_RECT := Rect2(164, 92, 632, 504)
+const ARENA_RECT := Rect2(0, 0, 2000, 1500)
 const ARENA_PLAYER_MARGIN := 48.0
-const ARENA_ENTRY_GAP := 24.0
+const ARENA_PROJECTILE_MARGIN := 48.0
+const ARENA_SPAWN_INSET := 60.0
+const ARENA_SPAWN_MIN := 450.0
+const ARENA_SPAWN_MAX := 1000.0
+const ARENA_SPAWN_WARNING := 0.6
+const ARENA_SPAWN_BOOST := 1.5
 const WAVES := 10
 const BASE_HP := 50
 const BASE_SPEED := 210.0
@@ -50,8 +55,8 @@ static func wave_time(_n: int) -> float:
 static func wave_untimed(n: int) -> bool:
 	return n >= WAVES
 
-# First batch at 0.5 s: about 43 spawns in round 1 over its 60 s; the boss
-# round keeps spawning until the boss dies. Hordes add a one-time burst.
+# First batch at 0.5 s. The arena boost applies to timed batches in main.gd;
+# the boss round keeps its base batch size. Hordes add a one-time burst.
 static func spawn_params(n: int) -> Dictionary:
 	var round_index := clampi(n, 1, WAVES)
 	var mix := ["zombie"] if round_index == 1 else (

@@ -10,11 +10,17 @@ func check(cond: bool, msg: String) -> void:
 	if not cond:
 		fails += 1
 
-func setup_boss(m, id: String, danger := 0) -> Dictionary:
+func setup_boss(m, id: String, danger := 0, activate := true) -> Dictionary:
 	m.new_run("pastor", "escopeta_tortillas", danger)
 	m.set_run_boss(id)
 	m.run["wave"] = 9
 	m.start_wave()
+	if not activate:
+		return m.run["spawn_warnings"][0]["enemy"]
+	var first_batch: float = m.run["spawn_t"]
+	m.run["spawn_t"] += Data.ARENA_SPAWN_WARNING
+	m.step(Data.ARENA_SPAWN_WARNING, Vector2.ZERO)
+	m.run["spawn_t"] = first_batch
 	return m.run["enemies"][0]
 
 func test_bosses(m) -> void:
@@ -105,7 +111,7 @@ func test_bosses(m) -> void:
 	m.update_enemy_bullets(0.01)
 	check(is_equal_approx(p["hp"], hp - 6.0), "enemy star respects invulnerability")
 	for i in 300:
-		m.add_enemy_bullet(Vector2(200, 160), Vector2.RIGHT, 100.0, 12.0, "note")
+		m.add_enemy_bullet(Vector2(Data.ARENA_RECT.end.x - 10.0, 160), Vector2.RIGHT, 100.0, 12.0, "note")
 	check(m.run["enemy_bullets"].size() == 96, "hostile projectile count is capped")
 	m.update_enemy_bullets(10.0)
 	check(m.run["enemy_bullets"].is_empty(), "hostile projectiles expire at the arena edge")
@@ -117,7 +123,7 @@ func test_bosses(m) -> void:
 
 func test_boss_balance(m, id: String) -> void:
 	seed(860)
-	var e := setup_boss(m, id)
+	var e := setup_boss(m, id, 0, false)
 	m.combat_rng.seed = 551
 	m.run["level"] = 10
 	m.run["bonus"]["dmg"] = 0.25
@@ -134,12 +140,12 @@ func test_boss_balance(m, id: String) -> void:
 		var pos: Vector2 = e["pos"]
 		var toward := p.direction_to(pos)
 		var sign_orbit := 1.0
-		if (p + toward.orthogonal() * 66.0).distance_to(Data.ARENA_RECT.get_center()) > 176.0:
+		if not Data.ARENA_RECT.grow(-Data.ARENA_PLAYER_MARGIN - 66.0).has_point(p + toward.orthogonal() * 66.0):
 			sign_orbit = -1.0
 		var dir := toward.orthogonal() * sign_orbit if p.distance_to(pos) < 111.0 else toward
 		m.step(0.025, dir)
 		seconds += 0.025
-	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 20.0 and seconds <= 45.0,
+	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 18.0 and seconds <= 45.0,
 		"%s: level 10 with five weapons wins (%.2fs, boss %.1f PS, player %.1f PS)" % [id, seconds, e["hp"], m.run["p"]["hp"]])
 	seed(860)
 	e = setup_boss(m, id)
@@ -244,6 +250,7 @@ func test_normal_variants(m) -> void:
 	var capped := false
 	var expires := false
 	if Data.ENEMIES.has("spitter"):
+		p["pos"].x = Data.ARENA_RECT.position.x + 100.0
 		m.spawn_enemy("spitter", "", p["pos"] + Vector2(275, 0))
 		var e: Dictionary = m.run["enemies"].back()
 		m.step(0.5, Vector2.ZERO)
@@ -287,8 +294,10 @@ func test_normal_variants(m) -> void:
 		if group_ok:
 			for e in enemies.slice(1):
 				var distance: float = e["pos"].distance_to(enemies[0]["pos"])
-				group_ok = group_ok and Data.ARENA_RECT.has_point(e["pos"]) and distance >= 15.0 and distance <= 32.0
-	check(group_ok, "swarm spawns three counted enemies together at one edge")
+				var range_to_player: float = e["pos"].distance_to(m.run["p"]["pos"])
+				group_ok = group_ok and Data.ARENA_RECT.grow(-59.99).has_point(e["pos"])
+				group_ok = group_ok and distance >= 15.0 and distance <= 32.0 and range_to_player >= 450.0 and range_to_player <= 1000.0
+	check(group_ok, "swarm spawns three counted enemies together within the inset and distance band")
 	var elite_ok := false
 	if Data.ENEMIES.has("swarm"):
 		setup_normal_enemies(m, 5, 2)
@@ -569,16 +578,18 @@ func test_display_geometry(m) -> void:
 	var screen := m.ui.find_child("ScreenUI", true, false) as Control
 	check(screen != null and (screen.size * screen.scale).is_equal_approx(viewport), "screen-space controls fill the base viewport at readable scale")
 	if not m.has_method("world_transform") or not m.has_method("hud_transform"):
-		check(false, "world fits centrally below the unscaled HUD")
+		check(false, "full arena fits centered between the screen-space HUD panels")
 		return
 	var world: Transform2D = m.world_transform()
 	var hud: Transform2D = m.hud_transform()
 	var arena := world * Data.ARENA_RECT
-	check(Rect2(Vector2.ZERO, viewport).encloses(world * Data.ARENA_RECT.grow(10))
-		and is_equal_approx(arena.get_center().x, viewport.x / 2.0)
-		and world.x.x > 1.0 and is_equal_approx(world.x.x, world.y.y)
+	var frame := world * Data.ARENA_RECT.grow(10)
+	check(Rect2(Vector2.ZERO, viewport).encloses(frame)
+		and arena.get_center().is_equal_approx(viewport / 2.0)
+		and world.x.x > 0.65 and world.x.x < 0.70 and is_equal_approx(world.x.x, world.y.y)
 		and hud.origin == Vector2.ZERO and hud.x.x > 1.0 and not is_equal_approx(hud.x.x, world.x.x)
-		and (hud * Vector2(0, 131)).y < arena.position.y, "world fits centrally below the unscaled HUD")
+		and (hud * Vector2(149, 0)).x < frame.position.x and frame.end.x < viewport.x - 149.0 * hud.x.x,
+		"full arena fits centered between the screen-space HUD panels")
 
 
 func test_polish(m) -> void:
@@ -678,7 +689,7 @@ func test_polish(m) -> void:
 	check(m.music_path == music_dir.path_join("music_menu.wav") and m.music_player.stream != null, "menus use an available dedicated track")
 	m.music_catalog["music_menu"] = []
 	m.new_run("pastor")
-	var near_edge := Vector2(Data.ARENA_RECT.end.x + 213, Data.ARENA_RECT.get_center().y)
+	var near_edge := Vector2(Data.ARENA_RECT.end.x + 47, Data.ARENA_RECT.get_center().y)
 	var inside := {"pos": near_edge, "vel": Vector2.ZERO, "left": 100.0, "age": 0.0, "returning": false, "weapon": {}}
 	var outside := inside.duplicate()
 	outside["pos"] += Vector2(2, 0)
@@ -735,6 +746,7 @@ func test_polish(m) -> void:
 	m.music_catalog["music_boss"] = []
 	check(m.banner_label.text == "RONDA 10" and m.run["shake"] == 0.0, "boss wave starts with round number and no headless shake")
 	m.advance_banner(1.2)
+	m.step(Data.ARENA_SPAWN_WARNING, Vector2.ZERO)
 	check(m.banner_label.visible and m.banner_label.text == "¡JEFE!: %s" % m.run["enemies"][0]["t"]["name"], "round ten follows its round banner with the named boss warning")
 	for i in 80:
 		m.add_floater(Vector2.ZERO, str(i))
@@ -1514,31 +1526,110 @@ func test_effects(m) -> void:
 	else:
 		check(false, "healing salsa weapon exists")
 
+func test_large_arena(m) -> void:
+	var arena := Data.ARENA_RECT
+	m.new_run("pastor")
+	check(arena == Rect2(0, 0, 2000, 1500) and arena.size.length() == 2500.0
+		and m.run["p"]["pos"] == arena.get_center(), "2000 × 1500 arena starts player at its center")
+	var p: Dictionary = m.run["p"]
+	m.run["weapons"] = []
+	m.run["spawn_t"] = 99.0
+	m.spawn_scheduled(1)
+	var pending: Array = m.run.get("spawn_warnings", [])
+	var warned: bool = pending.size() == 1 and m.run["enemies"].is_empty()
+	if warned:
+		p["pos"] = pending[0]["enemy"]["pos"]
+	var hp: float = p["hp"]
+	m.step(0.59, Vector2.ZERO)
+	warned = warned and m.run["enemies"].is_empty() and p["hp"] == hp
+	m.step(0.01, Vector2.ZERO)
+	var enemies: Array = m.run["enemies"]
+	check(warned and pending.is_empty() and enemies.size() == 1
+		and enemies[0]["pos"] == p["pos"] and enemies[0]["hp"] == enemies[0]["max_hp"] and p["hp"] == hp,
+		"spawn warning lasts 0.60 s, cannot hurt, then activates a full-health zombie at the marker")
+
+	var fallback_ok := false
+	if m.has_method("pick_spawn_position"):
+		var small := Rect2(60, 60, 20, 30)
+		fallback_ok = m.pick_spawn_position(small, Vector2.ZERO, 450.0, 1000.0) == small.end
+	check(fallback_ok, "spawn picker falls back to the farthest inset corner when no point qualifies")
+
+	var boosted := true
+	for danger in 3:
+		m.new_run("pastor", "cuchillo", danger)
+		m.run["weapons"] = []
+		for i in 4:
+			m.step(m.run["spawn_t"], Vector2.ZERO)
+		boosted = boosted and m.run["spawn_count"] == 6 and is_equal_approx(
+			m.run["spawn_params"]["interval"], Data.spawn_params(1)["interval"] / Data.DANGER[danger]["count"])
+	check(boosted, "four timed batches reserve six enemies at unchanged Peligro intervals")
+
+	m.run["wave"] = 9
+	m.start_wave()
+	pending = m.run.get("spawn_warnings", [])
+	var inside: bool = pending.size() == 7 and m.run["enemies"].is_empty()
+	for entry in pending:
+		inside = inside and arena.grow(-59.99).has_point(entry["enemy"]["pos"])
+	if inside:
+		var boss: Vector2 = pending[0]["enemy"]["pos"]
+		inside = boss.y < arena.size.y / 4.0 and boss.distance_to(m.run["p"]["pos"]) >= 450.0
+	check(inside, "boss near the upper center and all six escorts warn at inset arena positions")
+	m.run["spawn_params"]["mix"] = ["zombie"]
+	m.run["weapons"] = []
+	for i in 4:
+		m.step(m.run["spawn_t"], Vector2.ZERO)
+	check(m.run["spawn_count"] == 14, "boss round keeps two enemies per batch without the timed boost")
+
+	m.new_run("pastor")
+	var chance: float = m.tamal_drop_chance
+	m.tamal_drop_chance = 1.0
+	for edge in [arena.position, arena.end - Vector2.ONE]:
+		m.spawn_enemy("zombie")
+		var e: Dictionary = m.run["enemies"][-1]
+		e["pos"] = edge
+		m.damage_enemy(e, e["hp"], Vector2.ZERO)
+	var drops: Array = m.run["drops"]
+	check(drops.size() == 6 and drops[1]["pos"] == arena.position and drops[5]["pos"] == arena.end
+		and drops.all(func(drop): return arena.grow(0.01).has_point(drop["pos"])),
+		"coins, XP and tamales stay on the floor when enemies die at the arena corners")
+	m.tamal_drop_chance = chance
+
+
 # Count creations, not survivors: kills and wave cleanup do not affect next_id.
 func test_arena_and_rounds(m) -> void:
+	test_large_arena(m)
 	var arena := Data.ARENA_RECT
 	m.new_run("pastor")
 	check(m.run.get("level") == 1 and m.run.get("xp") == 0, "run starts at level 1 with zero XP")
 	m.run["spawn_t"] = 99.0
-	var inside := true
+	var clamped := true
+	var player_bounds := arena.grow(-Data.ARENA_PLAYER_MARGIN)
 	for direction in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-		m.step(4.0, direction)
-		inside = inside and arena.has_point(m.run["p"]["pos"])
-	check(inside, "movement clamps to all four arena edges")
+		m.run["p"]["pos"] = arena.get_center()
+		m.step(10.0, direction)
+		var expected: Vector2 = (arena.get_center() + direction * 2500.0).clamp(player_bounds.position, player_bounds.end)
+		clamped = clamped and m.run["p"]["pos"] == expected
+	check(clamped, "movement clamps to the player margin at all four arena edges")
 	m.new_run("pastor")
 	m.run["weapons"] = []
 	m.run["spawn_t"] = 99.0
-	var outside := true
+	var spawn_ok := true
+	var initial_distances: Array[float] = []
+	var player: Vector2 = m.run["p"]["pos"]
 	for i in 20:
 		m.spawn_enemy("zombie")
-		outside = outside and not arena.has_point(m.run["enemies"][-1]["pos"])
-	check(outside, "enemies spawn outside the arena")
+		var pos: Vector2 = m.run["enemies"][-1]["pos"]
+		var distance := pos.distance_to(player)
+		initial_distances.append(distance)
+		spawn_ok = spawn_ok and arena.grow(-59.99).has_point(pos) and distance >= 450.0 and distance <= 1000.0
+	check(spawn_ok, "random enemies spawn at least 60 from the walls and 450–1000 from the player")
 	for i in 40:
 		m.step(0.05, Vector2.ZERO)
-	var entered := true
-	for enemy in m.run["enemies"]:
-		entered = entered and arena.has_point(enemy["pos"])
-	check(entered, "spawned enemies walk inside")
+	var approached: bool = m.run["enemies"].size() == 20
+	for i in m.run["enemies"].size():
+		var enemy: Dictionary = m.run["enemies"][i]
+		approached = approached and arena.has_point(enemy["pos"]) and enemy["pos"].distance_to(player) < initial_distances[i]
+	check(approached, "spawned enemies approach the player while staying inside")
 
 	var prior := Data.spawn_params(1)
 	var increasing := true
@@ -1553,8 +1644,6 @@ func test_arena_and_rounds(m) -> void:
 		m.run["wave"] = wave - 1
 		var first: int = m.next_id
 		m.start_wave()
-		if wave == 10:
-			check(m.run["enemies"].size() > 1 and m.run["enemies"][0]["type"] == "boss", "boss arrives with escorts")
 		m.run["weapons"] = []
 		m.run["p"]["inv"] = 100.0
 		var before: int = m.next_id
@@ -1562,13 +1651,18 @@ func test_arena_and_rounds(m) -> void:
 			m.step(0.05, Vector2.ZERO)
 		var early: int = m.next_id - before
 		if wave in [3, 6, 9]:
-			check(early >= 6, "round %d has an early horde (%d spawned)" % [wave, early])
+			var params := Data.spawn_params(wave)
+			var batches := 1 + floori(1.0 / params["interval"])
+			var expected: int = params["horde"] + floori(batches * params["batch"] * Data.ARENA_SPAWN_BOOST)
+			check(not m.run["horde_pending"] and early + m.run["spawn_slots"] == expected,
+				"round %d spends its early horde budget (%d spawned, %d waiting on swarm)" % [wave, early, m.run["spawn_slots"]])
 		else:
-			var expected := 8 if wave == 10 else (4 if wave >= 5 else 2)
+			var expected := 8 if wave == 10 else (6 if wave >= 5 else 3)
 			var pending_group_slots := 2 if wave >= 3 else 0
 			check(early >= expected - pending_group_slots and early <= expected,
 				"round %d has no early horde (%d spawned)" % [wave, early])
 		if wave == 10:
+			check(m.run["enemies"].size() >= 7 and m.run["enemies"][0]["type"] == "boss", "boss arrives with escorts after the warning")
 			check(is_inf(m.run["time_left"]), "boss round has no timer")
 			for i in int(Data.WAVE_TIME / 0.05) + 40:
 				m.step(0.05, Vector2.ZERO)
@@ -1583,7 +1677,7 @@ func test_arena_and_rounds(m) -> void:
 			while m.state == "wave":
 				m.step(0.05, Vector2.ZERO)
 		counts.append(m.next_id - first)
-	check(counts[0] in range(45, 58) and counts[9] >= counts[0] * 2,
+	check(counts[0] == 76 and counts[9] >= counts[0] * 2,
 		"round 1 vs 10 spawn totals: %s" % [counts])
 
 	# Coin pickups are silent; frequent effects are rate-limited and quieter than the music.

@@ -482,6 +482,9 @@ func start_wave() -> void:
 	params["damage"] *= rules["damage"]
 	run["spawn_params"] = params
 	run["spawn_count"] = 0
+	run["spawn_clock"] = 0.0
+	run["spawn_warnings"] = []
+	run["spawn_carry"] = 0.0
 	run["spawn_slots"] = 0
 	run["swarm_pending"] = false
 	run["horde_pending"] = params["horde"] > 0
@@ -498,9 +501,9 @@ func start_wave() -> void:
 		slot["muzzle"] = 0.0
 	run["p"]["hp"] = minf(max_hp(), run["p"]["hp"])
 	if run["wave"] == Data.WAVES:
-		spawn_enemy("boss", run["boss"])
+		spawn_enemy("boss", run["boss"], Vector2.INF, true)
 		for type in ["runner", "runner", "runner", "zombie", "zombie", "bloater"]:
-			spawn_enemy(type)
+			spawn_enemy(type, "", Vector2.INF, true)
 		play_sfx("boss")
 	else:
 		play_sfx("wave_start")
@@ -512,25 +515,54 @@ func start_wave() -> void:
 
 
 # ------------------------------------------------------------------ enemies
-func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF) -> void:
-	var leader := spawn_one_enemy(type, boss_id, spawn_at)
-	if leader["type"] != "swarm":
-		return
-	var pos: Vector2 = leader["pos"]
-	var arena := Data.ARENA_RECT
-	var edge := pos.clamp(arena.position + Vector2.ONE, arena.end - Vector2.ONE)
-	var offset: float = leader["t"]["group_offset"]
-	for i in range(1, leader["t"]["group_size"]):
-		var companion: Vector2
-		if not leader["inside"]:
-			var tangent := Vector2.DOWN if pos.x < arena.position.x or pos.x >= arena.end.x else Vector2.RIGHT
-			companion = edge + tangent * randf_range(-offset * 0.8, offset * 0.8)
-		else:
-			companion = pos + Vector2.from_angle(randf() * TAU) * offset
-		spawn_one_enemy("swarm", "", companion)
+# The live wave queues a telegraph; immediate placement is available for combat fixtures.
+func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF, warn := false) -> void:
+	var bounds := Data.ARENA_RECT.grow(-Data.ARENA_SPAWN_INSET)
+	var player: Vector2 = run["p"]["pos"]
+	var pos := spawn_at
+	if pos != Vector2.INF:
+		pos = pos.clamp(bounds.position, bounds.end)
+	elif type == "boss":
+		pos = Vector2(bounds.get_center().x, bounds.position.y + 60.0)
+		if pos.distance_to(player) < Data.ARENA_SPAWN_MIN:
+			pos.x += -520.0 if player.x >= pos.x else 520.0
+	else:
+		# Leave clearance for the full group so companions obey the same spawn limits.
+		var offset: float = Data.ENEMIES["swarm"]["group_offset"] if type == "swarm" else 0.0
+		pos = pick_spawn_position(bounds.grow(-offset), player, Data.ARENA_SPAWN_MIN + offset, Data.ARENA_SPAWN_MAX - offset)
+	var leader := spawn_one_enemy(type, boss_id, pos, warn)
+	if leader["type"] == "swarm":
+		var offset: float = leader["t"]["group_offset"]
+		for i in range(1, leader["t"]["group_size"]):
+			var companion := pos + Vector2.from_angle(randf() * TAU) * offset
+			spawn_one_enemy("swarm", "", companion.clamp(bounds.position, bounds.end), warn)
 
 
-func spawn_one_enemy(type: String, boss_id: String, spawn_at: Vector2) -> Dictionary:
+func pick_spawn_position(bounds: Rect2, player: Vector2, minimum: float, maximum: float) -> Vector2:
+	for i in 64:
+		var at := Vector2(randf_range(bounds.position.x, bounds.end.x), randf_range(bounds.position.y, bounds.end.y))
+		var distance := at.distance_to(player)
+		if distance >= minimum and distance <= maximum:
+			return at
+	var farthest := bounds.position
+	for corner: Vector2 in [bounds.end, Vector2(bounds.position.x, bounds.end.y), Vector2(bounds.end.x, bounds.position.y)]:
+		if corner.distance_squared_to(player) > farthest.distance_squared_to(player):
+			farthest = corner
+	# If rejection sampling missed a thin valid band, find it along this segment.
+	var nearest := player.clamp(bounds.position, bounds.end)
+	if farthest.distance_to(player) > maximum and nearest.distance_to(player) <= maximum:
+		for i in 24:
+			var mid := nearest.lerp(farthest, 0.5)
+			if mid.distance_to(player) > maximum:
+				farthest = mid
+			else:
+				nearest = mid
+		if nearest.distance_to(player) >= minimum:
+			return nearest
+	return farthest
+
+
+func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool) -> Dictionary:
 	var rules: Dictionary = Data.DANGER[run["danger"]]
 	var elite := false
 	if type != "boss":
@@ -545,20 +577,6 @@ func spawn_one_enemy(type: String, boss_id: String, spawn_at: Vector2) -> Dictio
 		t["size"] *= Data.ELITE["size"]
 		t["coin"] *= Data.ELITE["coins"]
 		t["xp"] *= Data.ELITE["xp"]
-	var side := randi() % 4
-	var m := Data.ARENA_ENTRY_GAP
-	var arena := Data.ARENA_RECT
-	var pos := Vector2.ZERO
-	match side:
-		0: pos = Vector2(randf_range(arena.position.x, arena.end.x), arena.position.y - m)
-		1: pos = Vector2(randf_range(arena.position.x, arena.end.x), arena.end.y + m)
-		2: pos = Vector2(arena.position.x - m, randf_range(arena.position.y, arena.end.y))
-		_: pos = Vector2(arena.end.x + m, randf_range(arena.position.y, arena.end.y))
-	if spawn_at != Vector2.INF:
-		pos = spawn_at.clamp(arena.position + Vector2.ONE, arena.end - Vector2.ONE)
-	elif not boss_id.is_empty():
-		var bounds := arena.grow(-32.0)
-		pos = pos.clamp(bounds.position, bounds.end)
 	var hp: float = t["hp"] * rules["hp"]
 	if type != "boss":
 		hp *= run["spawn_params"]["hp"]
@@ -567,15 +585,24 @@ func spawn_one_enemy(type: String, boss_id: String, spawn_at: Vector2) -> Dictio
 		hp *= Data.ELITE["hp"]
 		damage *= Data.ELITE["damage"]
 	var enemy := {"id": next_id, "type": type, "t": t, "pos": pos, "hp": hp, "max_hp": hp,
-		"elite": elite, "dmg": damage, "inside": arena.has_point(pos),
+		"elite": elite, "dmg": damage,
 		"kb": Vector2.ZERO, "ph": randf() * TAU, "flash": 0.0}
 	if not boss_id.is_empty():
 		enemy["boss_id"] = boss_id
 		enemy["ai"] = {"phase": "idle", "move": "", "elapsed": 0.0, "index": 0, "clock": 0.0, "rush_left": 0,
 			"summon_at": t.get("summon_period", INF)}
-	run["enemies"].append(enemy)
+	if warn:
+		run["spawn_warnings"].append({"enemy": enemy, "due": run["spawn_clock"] + Data.ARENA_SPAWN_WARNING})
+	else:
+		run["enemies"].append(enemy)
 	next_id += 1
 	return enemy
+
+
+func activate_spawn_warnings() -> void:
+	var pending: Array = run["spawn_warnings"]
+	while not pending.is_empty() and pending[0]["due"] <= run["spawn_clock"] + 0.000001:
+		run["enemies"].append(pending.pop_front()["enemy"])
 
 
 func spawn_scheduled(slots: int, last_batch := false) -> void:
@@ -590,7 +617,7 @@ func spawn_scheduled(slots: int, last_batch := false) -> void:
 			type = "zombie"  # Spend any leftover slots before the timed round ends.
 		run["swarm_pending"] = false
 		var before: int = run["spawn_count"]
-		spawn_enemy(type)
+		spawn_enemy(type, "", Vector2.INF, true)
 		run["spawn_slots"] -= run["spawn_count"] - before
 
 
@@ -612,16 +639,20 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void
 		add_combat_fx({"kind": "puff", "pos": e["pos"], "r": e["t"]["size"] * 1.8, "life": 0.3, "max": 0.3})
 		run["kills"] += 1
 		run["score"] += 500 if e["type"] == "boss" else 10
-		run["drops"].append({"pos": e["pos"], "v": e["t"]["coin"]})
-		run["drops"].append({"pos": e["pos"] + Vector2(-12, -8), "xp": e["t"]["xp"]})
+		add_drop(e["pos"], {"v": e["t"]["coin"]})
+		add_drop(e["pos"] + Vector2(-12, -8), {"xp": e["t"]["xp"]})
 		if run["item_perks"].has("extra_coin") and roll_chance(0.20):
-			run["drops"].append({"pos": e["pos"] + Vector2(12.0, 0.0), "v": 1})
+			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1})
 		if e["type"] != "boss" and tamal_count() < Data.TAMAL_CAP:
 			var luck := clampf(run["bonus"]["luck"], -0.25, 1.0)
 			var chance := clampf(tamal_drop_chance * (1.0 + 0.25 * luck), 0.0, 1.0)
 			if chance >= 1.0 or (chance > 0.0 and tamal_rng.randf() < chance):
-				var pos: Vector2 = e["pos"] + Vector2(9.0, 9.0)
-				run["drops"].append({"pos": pos.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end), "tamal": true})
+				add_drop(e["pos"] + Vector2(9.0, 9.0), {"tamal": true})
+
+
+func add_drop(pos: Vector2, drop: Dictionary) -> void:
+	drop["pos"] = pos.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end)
+	run["drops"].append(drop)
 
 
 func tamal_count() -> int:
@@ -764,7 +795,7 @@ func explode_at(b: Dictionary) -> void:
 
 func update_bullets(dt: float) -> void:
 	# Preserve the existing combat envelope relative to the arena, not the viewport.
-	var bounds := Data.ARENA_RECT.grow_individual(214, 142, 214, 94)
+	var bounds := Data.ARENA_RECT.grow(Data.ARENA_PROJECTILE_MARGIN)
 	for i in range(run["bullets"].size() - 1, -1, -1):
 		var b: Dictionary = run["bullets"][i]
 		b["age"] += dt
@@ -971,7 +1002,7 @@ func boss_attack_start(e: Dictionary) -> void:
 		"summon":
 			ai["summon_at"] += e["t"]["summon_period"]
 			for i in 3:
-				spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0)
+				spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0, true)
 		"radial":
 			boss_ring(e, 14, ai["angle"], 115.0, "note")
 		"triple":
@@ -1083,11 +1114,16 @@ func step(dt: float, dir: Vector2) -> void:
 
 	run["time_left"] -= dt
 	run["spawn_t"] -= dt
+	run["spawn_clock"] += dt
 	var params: Dictionary = run["spawn_params"]
 	if run["time_left"] > 0.0:
+		var boost := 1.0 if Data.wave_untimed(run["wave"]) else Data.ARENA_SPAWN_BOOST
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
-			spawn_scheduled(params["batch"], not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
+			var budget: float = params["batch"] * boost + run["spawn_carry"]
+			var slots := floori(budget)
+			run["spawn_carry"] = budget - slots
+			spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
 		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
 			run["horde_pending"] = false
 			spawn_scheduled(params["horde"])
@@ -1127,7 +1163,7 @@ func step(dt: float, dir: Vector2) -> void:
 		var to: Vector2 = p["pos"] - e["pos"]
 		var direction := to.normalized()
 		var travel: float = e["t"]["speed"] * (moving_time - 0.5 * slowed_time)
-		if e["type"] == "spitter" and e["inside"]:
+		if e["type"] == "spitter":
 			var t: Dictionary = e["t"]
 			var to_range := maxf(0.0, to.length() - t["shot_range"])
 			if to_range <= travel:
@@ -1139,10 +1175,7 @@ func step(dt: float, dir: Vector2) -> void:
 				e["shot_elapsed"] = elapsed
 				travel = to_range
 		e["pos"] += direction * travel + e["kb"] * moving_time
-		if Data.ARENA_RECT.has_point(e["pos"]):
-			e["inside"] = true
-		if e["inside"]:
-			e["pos"] = e["pos"].clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end - Vector2.ONE)
+		e["pos"] = e["pos"].clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end - Vector2.ONE)
 		e["kb"] *= pow(0.001, dt)
 		if p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < e["t"]["size"] + 14.0:
 			hurt_player(e["dmg"])
@@ -1168,9 +1201,12 @@ func step(dt: float, dir: Vector2) -> void:
 		if run["floaters"][q]["life"] <= 0:
 			run["floaters"].remove_at(q)
 
+	activate_spawn_warnings()
 	if p["hp"] <= 0:
 		end_run(false)
-	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"]) and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)):
+	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"])
+			and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)
+			and not run["spawn_warnings"].any(func(w): return w["enemy"].has("ai"))):
 		end_wave()
 
 
@@ -1224,6 +1260,7 @@ func end_wave() -> void:
 		collect_drop(d, false)
 	run["drops"] = []
 	run["enemies"] = []
+	run["spawn_warnings"].clear()
 	run["bullets"] = []
 	run["enemy_bullets"] = []
 	run["shockwaves"] = []
@@ -2678,10 +2715,13 @@ func advance_banner(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ render
-func txt(pos: Vector2, text: String, size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
+func txt(pos: Vector2, text: String, size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER, outline := 0) -> void:
 	var w := 400.0
 	var x := pos.x - w / 2.0 if align == HORIZONTAL_ALIGNMENT_CENTER else pos.x
-	draw_string(font, Vector2(x, pos.y + size / 3.0), text, align, w, size, color)
+	var baseline := Vector2(x, pos.y + size / 3.0)
+	if outline > 0:
+		draw_string_outline(font, baseline, text, align, w, size, outline, Color("141112"))
+	draw_string(font, baseline, text, align, w, size, color)
 
 
 # Returns the walk-cycle frame of a sprite (falls back to its static image).
@@ -2830,8 +2870,8 @@ static func ground_dim_for(texture: Texture2D) -> float:
 
 
 func world_transform() -> Transform2D:
-	# Reserve room for the HUD (including boss health) and round markers.
-	var playable := Rect2(24, 240, Data.W - 48, Data.H - 306)
+	# Use the side gutters for the HUD so the whole arena fits at ~0.66 scale.
+	var playable := Rect2(270, 36, Data.W - 540, Data.H - 72)
 	var frame := Data.ARENA_RECT.grow(ARENA_BORDER)
 	var fit := playable.size / frame.size
 	var world_scale := minf(fit.x, fit.y)
@@ -2857,7 +2897,17 @@ func draw_wave_backdrop() -> void:
 func draw_arena() -> void:
 	var arena := Data.ARENA_RECT
 	draw_rect(arena.grow(ARENA_BORDER), Color("0c1311"))
-	draw_texture_rect(arena_ground, arena, false)
+	if arena_ground == arena_procedural:
+		draw_texture_rect(arena_ground, arena, false)
+	else:
+		# Reflect alternate tiles so painted edges meet without a hard seam.
+		var tile := arena.size * 0.5
+		for y in 2:
+			for x in 2:
+				var center := arena.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * tile
+				draw_world_local(center, 0.0, Vector2(1 - 2 * x, 1 - 2 * y))
+				draw_texture_rect(arena_ground, Rect2(-tile * 0.5, tile), false)
+		draw_world_local()
 	if arena_ground_dim > 0.0:
 		draw_rect(arena, Color(0.025, 0.035, 0.03, arena_ground_dim))
 	# Painted grounds bring their own detail; the scratches suit the procedural dirt.
@@ -2897,26 +2947,28 @@ func draw_hud() -> void:
 	txt(Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
 	txt(Vector2(17, 111), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
-	var middle := UI_SIZE.x / 2.0
-	txt(Vector2(middle, 19), "RONDA %d" % run["wave"], 18, HUD_GOLD)
+	var middle := UI_SIZE.x - 79.0
+	draw_rect(Rect2(middle - 70, 10, 140, 79), Color("101b18"))
+	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
+	txt(Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
 	txt(Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
 	txt(Vector2(middle, 78), "Peligro %d" % run["danger"], 14, HUD_MUTED)
 	for e in run["enemies"]:
 		if e.has("ai") and e["hp"] > 0.0:
 			var color := Color("f78578") if boss_enraged(e) else Color("c35264")
 			var caption: String = e["t"]["name"]
+			draw_rect(Rect2(middle - 70, 98, 140, 59), Color("21161b"))
+			txt(Vector2(middle, 109), caption, 14, Color("ffe0c3"))
 			if boss_enraged(e):
-				caption += "  ·  FURIA"
-			draw_rect(Rect2(middle - 165, 94, 330, 37), Color("21161b"))
-			txt(Vector2(middle, 104), caption, 16, Color("ffe0c3"))
-			hud_bar(Rect2(middle - 154, 117, 308, 8), e["hp"] / e["max_hp"], color)
+				txt(Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
+			hud_bar(Rect2(middle - 61, 140, 122, 8), e["hp"] / e["max_hp"], color)
 			break
 
-	var first := Vector2(middle - 139.5, UI_SIZE.y - 19)
-	draw_rect(Rect2(middle - 158, first.y - 11, 316, 23), Color("101917"))
-	draw_line(first, first + Vector2(279, 0), Color("52655b"), 2)
+	var first := Vector2(middle, 200)
+	draw_rect(Rect2(first - Vector2(12, 13), Vector2(24, 305)), Color("101917"))
+	draw_line(first, first + Vector2(0, 279), Color("52655b"), 2)
 	for round_index in range(1, Data.WAVES + 1):
-		var at := first + Vector2((round_index - 1) * 31, 0)
+		var at := first + Vector2(0, (round_index - 1) * 31)
 		var active: bool = round_index == run["wave"]
 		var color := HUD_GOLD if active else (HUD_MUTED if round_index < run["wave"] else Color("52655b"))
 		draw_circle(at, 9 if active else 7, Color("101917"), true, -1.0, true)
@@ -3166,6 +3218,14 @@ func _draw() -> void:
 
 	# Only the combat plane shakes; the arena frame, HUD and menus stay fixed.
 	var offset := shake_offset()
+	for entry in run["spawn_warnings"]:
+		var at: Vector2 = entry["enemy"]["pos"] + offset
+		var remaining: float = entry["due"] - run["spawn_clock"]
+		var pulse := 0.5 + 0.5 * cos(remaining * 25.0)
+		var arm := 11.0 + 4.0 * pulse
+		for stroke in [Vector2(arm, arm), Vector2(arm, -arm)]:
+			draw_line(at - stroke, at + stroke, Color("52151f"), 8.0, true)
+			draw_line(at - stroke, at + stroke, Color(1.0, 0.30, 0.30, 0.75 + 0.25 * pulse), 4.0, true)
 	var warning_pos := Vector2.INF
 	var warning_label := ""
 	for e in run["enemies"]:
@@ -3233,29 +3293,31 @@ func _draw() -> void:
 		var alpha := minf(1.0, spark["life"] * 6.0)
 		draw_line(tip - spark["vel"] * 0.045, tip, Color(0.91, 0.71, 0.46, alpha), 2.0, true)
 	for f in run["floaters"]:
-		if f.get("levelup", false):
-			var at: Vector2 = f["pos"] + offset
-			var width := font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			draw_rect(Rect2(at - Vector2(width / 2.0 + 6.0, 11), Vector2(width + 12.0, 23)), Color(0.04, 0.1, 0.08, 0.9))
-			txt(at, f["txt"], 18, Color("8effd2"))
-		else:
-			var kind: String = f["kind"]
-			var color := Color.WHITE
-			var size := 14
-			match kind:
-				"crit":
-					color = Color("ffdc63")
-					size = 22
-				"heal":
-					color = Color("8effb9")
-					size = 18
-				"hurt":
-					color = Color("ff6b6b")
-			txt(f["pos"] + offset, f["txt"], size, color)
+		var at: Vector2 = f["pos"] + offset
+		var kind: String = f["kind"]
+		var color := Color.WHITE
+		var size := 19
+		match kind:
+			"levelup", "heal":
+				color = Color("8effb9")
+				size = 22
+			"crit":
+				color = Color("ffdc63")
+				size = 26
+			"hurt":
+				color = Color("ff6b6b")
+		var half_width := font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2.0 + 6.0
+		var label_inset := Vector2(half_width, 15.0)
+		at = at.clamp(Data.ARENA_RECT.position + label_inset, Data.ARENA_RECT.end - label_inset)
+		if kind == "levelup":
+			draw_rect(Rect2(at - label_inset, label_inset * 2.0), Color(0.04, 0.1, 0.08, 0.9))
+		txt(at, f["txt"], size, color, HORIZONTAL_ALIGNMENT_CENTER, 4)
 
 	if not warning_label.is_empty():
-		draw_rect(Rect2(warning_pos - Vector2(71, 9), Vector2(142, 20)), Color("401a22"))
-		txt(warning_pos, warning_label, 14, Color("ffe1d4"))
+		var half_width := font.get_string_size(warning_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x / 2.0 + 12.0
+		var label_size := Vector2(half_width, 13.0)
+		draw_rect(Rect2(warning_pos - label_size, label_size * 2.0), Color("401a22"))
+		txt(warning_pos, warning_label, 18, Color("ffe1d4"))
 	draw_set_transform_matrix(hud_transform())
 	draw_hud()
 	draw_set_transform_matrix(Transform2D.IDENTITY)
