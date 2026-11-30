@@ -464,7 +464,7 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	run = {
 		"boss": Data.BOSSES.keys().pick_random(),
 		"ch": ch, "starter": starter, "danger": clampi(danger, 0, Data.DANGER.size() - 1), "wave": 0, "time_left": 0.0, "spawn_t": 0.0, "bonus": b,
-		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "score": 0, "kills": 0,
+		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "coin_reserve": 0, "score": 0, "kills": 0,
 		"p": {"pos": Data.ARENA_RECT.get_center(), "hp": float(Data.BASE_HP) + b["hp"], "inv": 0.0, "face": 1.0, "moving": false},
 		"weapons": [weapon_slot(starter, 1, price_of(Data.WEAPONS[starter]["price"], 1))],
 		"enemies": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
@@ -623,8 +623,21 @@ func activate_spawn_warnings() -> void:
 		run["enemies"].append(pending.pop_front()["enemy"])
 
 
+func enemy_spawn_room() -> int:
+	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"]) else Data.TIMED_ROUND_ENEMY_CAP
+	return maxi(0, cap - run["enemies"].size() - run["spawn_warnings"].size())
+
+
 func spawn_scheduled(slots: int, last_batch := false) -> void:
-	run["spawn_slots"] += slots
+	var room := enemy_spawn_room()
+	if room == 0:
+		run["spawn_slots"] = 0
+		run["swarm_pending"] = false
+		return
+	var budget: int = run["spawn_slots"] + slots
+	run["spawn_slots"] = mini(budget, room)
+	# Discard overflow and use singles if a full swarm cannot fit at the cap.
+	last_batch = last_batch or budget >= room
 	while run["spawn_slots"] > 0:
 		var type := "swarm" if run["swarm_pending"] else pick_type()
 		# Hold a swarm pick until its full group fits in the scheduled budget.
@@ -1020,9 +1033,8 @@ func boss_attack_start(e: Dictionary) -> void:
 		"summon":
 			ai["summon_at"] += e["t"]["summon_period"]
 			# Summons share the boss-round live-enemy cap with regular spawns.
-			if run["enemies"].size() + run["spawn_warnings"].size() < Data.BOSS_ROUND_ENEMY_CAP:
-				for i in 3:
-					spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0, true)
+			for i in mini(3, enemy_spawn_room()):
+				spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0, true)
 		"radial":
 			boss_ring(e, 14, ai["angle"], 115.0, "note")
 		"triple":
@@ -1143,17 +1155,7 @@ func step(dt: float, dir: Vector2) -> void:
 			var budget: float = params["batch"] * boost + run["spawn_carry"]
 			var slots := floori(budget)
 			run["spawn_carry"] = budget - slots
-			if Data.wave_untimed(run["wave"]):
-				var room: int = Data.BOSS_ROUND_ENEMY_CAP - run["enemies"].size() - run["spawn_warnings"].size()
-				if room <= 0:
-					run["spawn_slots"] = 0
-					run["swarm_pending"] = false
-				else:
-					# At the cap boundary, spend only the slots that fit, using singles if needed.
-					var budgeted: int = slots + run["spawn_slots"]
-					spawn_scheduled(mini(slots, room - run["spawn_slots"]), budgeted >= room)
-			else:
-				spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
+			spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
 		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
 			run["horde_pending"] = false
 			spawn_scheduled(params["horde"])
@@ -1255,9 +1257,13 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 	elif drop.has("xp"):
 		gain_xp(drop["xp"], during_wave)
 	else:
-		award_drop(drop["v"])
-		if during_wave:
-			run["score"] += drop["v"]
+		var value: int = drop["v"]
+		var bonus := 0
+		if during_wave and state == "wave":
+			bonus = mini(value, run["coin_reserve"])
+			run["coin_reserve"] -= bonus
+			run["score"] += value
+		award_drop(value + bonus)
 
 
 func xp_hud_data() -> Dictionary:
@@ -1288,7 +1294,10 @@ func end_wave() -> void:
 	if state != "wave":
 		return
 	for d in run["drops"]:
-		collect_drop(d, false)
+		if d.has("v"):
+			run["coin_reserve"] += d["v"]
+		else:
+			collect_drop(d, false)
 	run["drops"] = []
 	run["enemies"] = []
 	run["spawn_warnings"].clear()
@@ -1845,7 +1854,7 @@ func show_how_to() -> void:
 		"P o Esc: pausa o reanuda la ronda. F11: pantalla completa.",
 		"En Opciones puedes cambiar la vista y la resolución de ventana.",
 		"Recoge Tamales para recuperar PS.",
-		"Recoge monedas y haz clic en una oferta para comprar armas u objetos.",
+		"Recoge monedas para comprar armas u objetos. Las que dejes pasan a una reserva que duplica futuras recogidas hasta agotarse.",
 		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
 		"Las gemas llenan la barra de XP. Cada nivel da +1 PS máximo.",
@@ -2193,6 +2202,9 @@ func show_shop() -> void:
 	var balance := add_label(header, "%d monedas  ·  PS %d/%d" % [
 		run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())], 20)
 	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if run["coin_reserve"] > 0:
+		var reserve := add_label(header, "Reserva: %d" % run["coin_reserve"], 20, HUD_GOLD)
+		reserve.name = "CoinReserve"
 	var repeat := pregame_button(header, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
 	repeat.custom_minimum_size.x = 216
 	var columns := HBoxContainer.new()
@@ -2991,10 +3003,12 @@ func draw_hud_group(bounds: Rect2, inward: float) -> void:
 
 
 func draw_hud() -> void:
-	draw_hud_group(Rect2(9, 10, 140, 118), 185.0)
+	var reserve: int = run["coin_reserve"]
+	var reserve_height := 18.0 if reserve > 0 else 0.0
+	var vitals := Rect2(9, 10, 140, 118 + reserve_height)
+	draw_hud_group(vitals, 185.0)
 	var panel_alpha := 1.0 if settings.get("view") == "full" else 0.80
 	var hp: float = clampf(run["p"]["hp"], 0.0, max_hp())
-	var vitals := Rect2(9, 10, 140, 118)
 	draw_rect(vitals, Color(Color("101b18"), panel_alpha))
 	draw_line(Vector2(9, 10), Vector2(149, 10), HUD_GOLD, 2)
 	hud_bar(Rect2(16, 19, 126, 22), hp / max_hp(), Color("903c47"))
@@ -3007,7 +3021,9 @@ func draw_hud() -> void:
 	draw_circle(coin, 6.4, HUD_GOLD, false, 1.5, true)
 	draw_line(coin - Vector2(0, 3), coin + Vector2(0, 3), HUD_GOLD, 2)
 	txt(Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	txt(Vector2(17, 111), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	if reserve > 0:
+		txt(Vector2(42, 105), "x2: %d" % reserve, 14, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	txt(Vector2(17, 111 + reserve_height), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
 	var middle := UI_SIZE.x - 79.0
 	draw_hud_group(Rect2(middle - 70, 10, 140, 147), -185.0)

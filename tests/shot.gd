@@ -1,7 +1,9 @@
 extends SceneTree
 const Data = preload("res://scripts/data.gd")
 var failures := 0
-# Windowed: godot --path . --script res://tests/shot.gd (arena PNGs; -- --arena skips the UI screens and close-ups, -- --density prints follow-view counts, and -- --full-map captures the legacy view)
+# Windowed: godot --path . --script res://tests/shot.gd
+# --arena skips UI screens and close-ups; --density prints follow-view counts.
+# --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -22,20 +24,23 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	var full := not "--arena" in OS.get_cmdline_user_args()
+	var full := not "--arena" in args and not "--coin-reserve" in args
 	if full:
 		await snap_menus(m)
 	if "--density" in OS.get_cmdline_user_args():
 		measure_density(m)
-	await snap_leveling(m, full)
-	await snap_grounds(m, full)
-	await snap_edge(m)
-	await snap_boss_intro(m, full)
-	await snap_boss_attacks(m)
-	if "--gameplay" in OS.get_cmdline_user_args():
-		await snap_gameplay(m)
-	if full:
-		await snap_shop(m)
+	if "--coin-reserve" in args:
+		await snap_coin_reserve(m)
+	else:
+		await snap_leveling(m, full)
+		await snap_grounds(m, full)
+		await snap_edge(m)
+		await snap_boss_intro(m, full)
+		await snap_boss_attacks(m)
+		if "--gameplay" in args:
+			await snap_gameplay(m)
+		if full:
+			await snap_shop(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -101,6 +106,23 @@ static func sample_density(m) -> Dictionary:
 				warnings.append(m.run["spawn_warnings"].filter(func(entry): return visible.has_point(entry["enemy"]["pos"])).size())
 		samples[wave] = {"active": active, "warnings": warnings}
 	return samples
+
+
+func snap_coin_reserve(m) -> void:
+	m.settings["view"] = "follow"
+	m.set_process(false)
+	m.new_run("pastor")
+	var pos: Vector2 = m.run["p"]["pos"]
+	m.add_drop(pos + Vector2(200, 0), {"v": 20})
+	m.end_wave()
+	m.start_wave()
+	m.add_drop(pos, {"v": 1})
+	m.step(0.0, Vector2.ZERO)
+	m.spawn_enemy("zombie", "", pos + Vector2(190, -95))
+	m.spawn_enemy("runner", "", pos + Vector2(-235, 120))
+	m.advance_banner(3.0)
+	m.advance_banner(3.0)
+	await unpaused_snap(m, "game_coin_reserve")
 
 
 func snap_leveling(m, full: bool) -> void:

@@ -506,6 +506,8 @@ func _initialize() -> void:
 		next.pressed.emit()
 	check(next != null and m.state == "wave" and m.run["wave"] == 2, "shop button starts the next wave")
 	await test_screen_layouts(m)
+	test_coin_reserve(m)
+	test_timed_enemy_cap(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -517,6 +519,94 @@ func _initialize() -> void:
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func test_coin_reserve(m) -> void:
+	m.new_run("pastor")
+	m.run["bonus"]["coin_gain"] = 0.0
+	m.run["bonus"]["xp_gain"] = 0.0
+	check(m.run.get("coin_reserve", -1) == 0, "a fresh run starts with zero reserve")
+	var coins: int = m.run["coins"]
+	var pos: Vector2 = m.run["p"]["pos"]
+	m.add_drop(pos, {"v": 17})
+	m.add_drop(pos, {"v": 3})
+	m.add_drop(pos, {"xp": 4})
+	m.end_wave()
+	check(m.state == "shop" and m.run["coins"] == coins and m.run.get("coin_reserve", -1) == 20
+		and m.run["score"] == 100 and m.run["drops"].is_empty(), "wave end banks only the ground coins without paying or scoring them")
+	check(m.run["xp"] == 4, "wave end still collects ground XP")
+	var reserve := m.ui.find_child("CoinReserve", true, false) as Label
+	check(reserve != null and reserve.text == "Reserva: 20", "shop header shows the reserve separately from spendable coins")
+	m.collect_drop({"pos": pos, "v": 3}, false)
+	check(m.run["coins"] == coins + 3 and m.run.get("coin_reserve", -1) == 20 and m.run["score"] == 100,
+		"out-of-wave pickups pay base value and do not consume reserve or score")
+	m.start_wave()
+	m.add_drop(pos, {"v": 1})
+	m.step(0.0, Vector2.ZERO)
+	check(m.run["coins"] == coins + 5 and m.run.get("coin_reserve", -1) == 19 and m.run["score"] == 101,
+		"with reserve 20 a one-value pickup pays 2, scores 1 and leaves 19")
+	for i in 6:
+		m.add_drop(pos, {"v": 1})
+		m.step(0.0, Vector2.ZERO)
+	check(m.run["coins"] == coins + 17 and m.run.get("coin_reserve", -1) == 13 and m.run["score"] == 107,
+		"six more one-value pickups pay 12, score 6 and leave 13")
+	m.add_drop(pos, {"v": 2})
+	m.end_wave()
+	m.start_wave()
+	check(m.run["coins"] == coins + 17 and m.run.get("coin_reserve", -1) == 15,
+		"remaining reserve carries through another shop and adds newly abandoned coins")
+	m.run["coin_reserve"] = 1
+	coins = m.run["coins"]
+	var score: int = m.run["score"]
+	m.add_drop(pos, {"v": 3})
+	m.step(0.0, Vector2.ZERO)
+	check(m.run["coins"] == coins + 4 and m.run["coin_reserve"] == 0 and m.run["score"] == score + 3,
+		"a three-value pickup with reserve 1 pays 4, scores 3 and never overdraws")
+	m.run["coin_reserve"] = 1
+	m.run["bonus"]["coin_gain"] = 0.25
+	coins = m.run["coins"]
+	score = m.run["score"]
+	m.add_drop(pos, {"v": 2})
+	m.step(0.0, Vector2.ZERO)
+	var boosted: bool = m.run["coins"] == coins + 3 and m.run["coin_reserve"] == 0 and m.run["score"] == score + 2
+	m.add_drop(pos, {"v": 1})
+	m.step(0.0, Vector2.ZERO)
+	check(boosted and m.run["coins"] == coins + 5 and m.run["coin_reserve"] == 0 and m.run["score"] == score + 3,
+		"coin gain multiplies base plus bonus, carrying the fraction into the next pickup")
+	m.end_wave()
+	check(m.ui.find_child("CoinReserve", true, false) == null, "shop omits the reserve when empty")
+	m.start_wave()
+	m.run["coin_reserve"] = 9
+	m.set_run_paused(true)
+	m.restart_from_pause()
+	check(m.state == "wave" and m.run["wave"] == 1 and m.run.get("coin_reserve", -1) == 0,
+		"restart from pause clears the reserve")
+	m.run["coin_reserve"] = 9
+	m.new_run("elote")
+	check(m.run["ch"]["id"] == "elote" and m.run.get("coin_reserve", -1) == 0, "new run clears the old reserve")
+
+
+func test_timed_enemy_cap(m) -> void:
+	m.new_run("pastor")
+	m.run["wave"] = 8
+	m.start_wave()
+	m.run["weapons"] = []
+	m.run["p"]["inv"] = 100.0
+	var pos := Data.ARENA_RECT.get_center() + Vector2(300, 0)
+	for i in 118:
+		m.spawn_enemy("zombie", "", pos)
+	m.spawn_enemy("zombie", "", pos, true)
+	m.run["spawn_slots"] = 2
+	m.run["swarm_pending"] = true
+	m.run["spawn_t"] = 0.01
+	m.step(1.51, Vector2.ZERO)  # scheduled spawns and the early horde both run
+	var capped: bool = m.run["enemies"].size() + m.run["spawn_warnings"].size() == 120
+	var spawned: int = m.run["spawn_count"]
+	for i in 120:
+		m.step(0.05, Vector2.ZERO)
+	check(capped and m.run["enemies"].size() == 120 and m.run["spawn_warnings"].is_empty()
+		and m.run["spawn_count"] == spawned and m.run["spawn_slots"] == 0 and not m.run["swarm_pending"]
+		and not m.run["horde_pending"], "timed live cap includes warnings and discards scheduled and horde overflow")
+
 
 func check_screen_layout(m, caption: String) -> void:
 	await process_frame
@@ -1294,7 +1384,8 @@ func test_market(m) -> void:
 	m.step(0.0, Vector2.ZERO)
 	check(m.run["coins"] == coins + 3, "coin gain multiplies coin pickup")
 	m.end_wave()
-	check(m.run["coins"] == coins + 4, "end-of-wave coin gain preserves fractional carry")
+	check(m.run["coins"] == coins + 3 and m.run.get("coin_reserve", -1) == 1,
+		"end-of-wave banks raw ground value without applying coin gain or paying it")
 	var pinata: Dictionary = Data.ITEMS.filter(func(item): return item.get("special") == "extra_coin")[0]
 	m.run["offers"][0] = offer_item(pinata)
 	check(m.buy(0), "Piñata can be purchased")
@@ -1387,7 +1478,7 @@ func test_danger(m) -> void:
 		m.start_wave()
 		var first: int = m.next_id
 		m.run["weapons"].clear()
-		while m.state == "wave":
+		for i in 200:  # compare spawn rates before the live cap can flatten them
 			m.run["p"]["inv"] = 1.0
 			m.step(0.05, Vector2.ZERO)
 		counts.append(m.next_id - first)
@@ -1407,7 +1498,7 @@ func test_danger(m) -> void:
 			var coin_drops: Array = m.run["drops"].filter(func(drop): return drop.has("v"))
 			check(coin_drops.back()["v"] == 2, "elite drops double coins")
 			check(m.run["drops"].back()["xp"] == 2, "elite drops double XP")
-	check(counts[0] < counts[1] and counts[1] < counts[2], "round 3 spawn totals increase by danger: %s" % [counts])
+	check(counts[0] < counts[1] and counts[1] < counts[2], "round 3 spawns in the first 10 seconds increase by danger: %s" % [counts])
 	for c in Data.CHARACTERS:
 		for id in c["weapons"]:
 			m.new_run(c["id"], id)
@@ -1758,8 +1849,9 @@ func test_arena_and_rounds(m) -> void:
 		counts.append(m.next_id - first)
 	var first_wave := Data.spawn_params(1)
 	var batches := 1 + floori((Data.WAVE_TIME - 0.5) / first_wave["interval"])
-	check(counts[0] == floori(batches * first_wave["batch"] * Data.ARENA_SPAWN_BOOST) and counts[9] >= Data.BOSS_ROUND_ENEMY_CAP,
-		"round 1 vs 10 spawn totals: %s" % [counts])
+	var first_budget := floori(batches * first_wave["batch"] * Data.ARENA_SPAWN_BOOST)
+	check(counts[0] == mini(first_budget, Data.TIMED_ROUND_ENEMY_CAP) and counts[9] == Data.BOSS_ROUND_ENEMY_CAP,
+		"round 1 capped spawn budget vs round 10 cap: %s" % [counts])
 
 	# The untimed boss round stops adding regular enemies once the live count reaches the cap.
 	m.new_run("pastor")
@@ -1775,7 +1867,7 @@ func test_arena_and_rounds(m) -> void:
 			e["t"] = e["t"].duplicate()
 			e["t"]["speed"] = 0.0
 			e["ai"]["summon_at"] = INF
-	while m.run["enemies"].size() < Data.BOSS_ROUND_ENEMY_CAP:
+	while m.run["enemies"].size() + m.run["spawn_warnings"].size() < Data.BOSS_ROUND_ENEMY_CAP:
 		m.spawn_enemy("zombie", "", Data.ARENA_RECT.get_center() + Vector2(300, 0))
 	for e in m.run["enemies"]:
 		e["t"] = e["t"].duplicate()
@@ -1785,7 +1877,8 @@ func test_arena_and_rounds(m) -> void:
 	var capped: int = m.run["enemies"].size()
 	for i in 400:
 		m.step(0.05, Vector2.ZERO)
-	check(m.run["enemies"].size() + m.run["spawn_warnings"].size() <= capped, "boss round stops spawning at the live-enemy cap (%d -> %d)" % [capped, m.run["enemies"].size()])
+	check(capped == Data.BOSS_ROUND_ENEMY_CAP and m.run["enemies"].size() == capped and m.run["spawn_warnings"].is_empty(),
+		"boss round stops spawning at the live-enemy cap (%d -> %d)" % [capped, m.run["enemies"].size()])
 
 	# Coin pickups are silent; frequent effects are rate-limited and quieter than the music.
 	m.new_run("pastor")
