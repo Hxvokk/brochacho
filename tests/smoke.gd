@@ -1677,8 +1677,34 @@ func test_arena_and_rounds(m) -> void:
 			while m.state == "wave":
 				m.step(0.05, Vector2.ZERO)
 		counts.append(m.next_id - first)
-	check(counts[0] == 76 and counts[9] >= counts[0] * 2,
+	check(counts[0] == 76 and counts[9] >= Data.BOSS_ROUND_ENEMY_CAP,
 		"round 1 vs 10 spawn totals: %s" % [counts])
+
+	# The untimed boss round stops adding regular enemies once the live count reaches the cap.
+	m.new_run("pastor")
+	m.run["wave"] = Data.WAVES - 1
+	m.start_wave()
+	m.run["weapons"] = []
+	m.run["p"]["inv"] = 100000.0
+	for i in 30:
+		m.step(0.05, Vector2.ZERO)  # let the opening spawn warnings resolve
+	for e in m.run["enemies"]:
+		if e.has("ai"):
+			e["hp"] = 1.0e9
+			e["t"] = e["t"].duplicate()
+			e["t"]["speed"] = 0.0
+			e["ai"]["summon_at"] = INF
+	while m.run["enemies"].size() < Data.BOSS_ROUND_ENEMY_CAP:
+		m.spawn_enemy("zombie", "", Data.ARENA_RECT.get_center() + Vector2(300, 0))
+	for e in m.run["enemies"]:
+		e["t"] = e["t"].duplicate()
+		e["t"]["speed"] = 0.0
+	for i in 20:
+		m.step(0.05, Vector2.ZERO)  # warnings queued before the cap was reached resolve
+	var capped: int = m.run["enemies"].size()
+	for i in 400:
+		m.step(0.05, Vector2.ZERO)
+	check(m.run["enemies"].size() + m.run["spawn_warnings"].size() <= capped, "boss round stops spawning at the live-enemy cap (%d -> %d)" % [capped, m.run["enemies"].size()])
 
 	# Coin pickups are silent; frequent effects are rate-limited and quieter than the music.
 	m.new_run("pastor")

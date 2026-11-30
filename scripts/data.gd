@@ -12,6 +12,7 @@ const ARENA_SPAWN_MIN := 450.0
 const ARENA_SPAWN_MAX := 1000.0
 const ARENA_SPAWN_WARNING := 0.6
 const ARENA_SPAWN_BOOST := 1.5
+const BOSS_ROUND_ENEMY_CAP := 70   # the untimed boss round spawns no regular enemies above this live count
 const WAVES := 10
 const BASE_HP := 50
 const BASE_SPEED := 210.0

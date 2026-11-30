@@ -1,7 +1,7 @@
 extends SceneTree
 const Data = preload("res://scripts/data.gd")
 var failures := 0
-# Windowed: godot --path . --script res://tests/shot.gd (arena PNGs; -- --full adds UI and close-ups)
+# Windowed: godot --path . --script res://tests/shot.gd (arena PNGs; -- --full adds UI and close-ups, -- --density prints enemy density samples)
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -22,7 +22,8 @@ func _initialize() -> void:
 	var full := "--full" in OS.get_cmdline_user_args()
 	if full:
 		await snap_menus(m)
-	measure_density(m)
+	if "--density" in OS.get_cmdline_user_args():
+		measure_density(m)
 	await snap_leveling(m, full)
 	await snap_grounds(m, full)
 	await snap_boss_intro(m, full)

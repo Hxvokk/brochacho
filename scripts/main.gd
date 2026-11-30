@@ -389,7 +389,10 @@ func apply_window_resolution() -> void:
 		return
 	var window := get_window()
 	var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
-	window.size = WINDOW_RESOLUTIONS[settings["resolution"]]
+	var size: Vector2i = WINDOW_RESOLUTIONS[settings["resolution"]]
+	# A preset larger than the usable screen shrinks to fit, keeping its 16:9 shape.
+	var fit := minf(1.0, minf(float(usable.size.x) / size.x, float(usable.size.y) / size.y))
+	window.size = Vector2i(floori(size.x * fit), floori(size.y * fit))
 	window.position = usable.position + (usable.size - window.size) / 2
 
 
@@ -1123,7 +1126,11 @@ func step(dt: float, dir: Vector2) -> void:
 			var budget: float = params["batch"] * boost + run["spawn_carry"]
 			var slots := floori(budget)
 			run["spawn_carry"] = budget - slots
-			spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
+			if Data.wave_untimed(run["wave"]) and run["enemies"].size() + run["spawn_warnings"].size() >= Data.BOSS_ROUND_ENEMY_CAP:
+				run["spawn_slots"] = 0  # drop the backlog too, otherwise it drains past the cap
+				run["swarm_pending"] = false
+			else:
+				spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
 		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
 			run["horde_pending"] = false
 			spawn_scheduled(params["horde"])
