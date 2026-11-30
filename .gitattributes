@@ -1,0 +1,9 @@
+# Normalize line endings (Windows <-> macOS) and never touch binaries.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jfif binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.ttf binary

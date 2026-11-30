@@ -1,0 +1,7 @@
+# Godot cache (regenerated on import)
+.godot/
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+__pycache__/
