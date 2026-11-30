@@ -1,0 +1,333 @@
+extends RefCounted
+# Brochacho - game data (characters, weapons, enemies, items).
+# Edit the numbers here to rebalance the game.
+
+const W := 960
+const H := 640
+const ARENA_RECT := Rect2(164, 92, 632, 504)
+const ARENA_PLAYER_MARGIN := 48.0
+const ARENA_ENTRY_GAP := 24.0
+const WAVES := 10
+const BASE_HP := 50
+const BASE_SPEED := 210.0
+const MAX_WEAPONS := 6
+const START_COINS := 10
+const TAMAL_CHANCE := 0.065
+const TAMAL_HEAL := 0.15
+const TAMAL_CAP := 3
+
+const DANGER := [
+	{"hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false,
+		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis."},
+	{"hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false,
+		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos."},
+	{"hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true,
+		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3."},
+]
+const ELITE := {"first_wave": 3, "every": 10, "hp": 2.5, "damage": 1.5,
+	"size": 1.35, "coins": 2, "xp": 2, "tint": Color("e99bfd")}
+
+# Picks one of `count` variants from a roll in [0, 1) without repeating `previous`.
+# Returns -1 when there is nothing to pick and 0 when there is a single variant.
+static func pick_variant(count: int, previous: int, roll: float) -> int:
+	if count <= 0:
+		return -1
+	if count == 1:
+		return 0
+	roll = clampf(roll, 0.0, 0.999999)
+	if previous < 0 or previous >= count:
+		return int(roll * count)
+	var index := int(roll * (count - 1))
+	return index + 1 if index >= previous else index
+
+static func wave_time(n: int) -> float:
+	return 20.0 + min(n, 5) * 2.0
+
+# First batch at 0.5 s: about 26 spawns in round 1 and 127 (including
+# the boss and its six escorts) in round 10. Hordes add a one-time burst.
+static func spawn_params(n: int) -> Dictionary:
+	var round_index := clampi(n, 1, WAVES)
+	return {
+		"interval": 0.84 - (round_index - 1) * 0.038,
+		"batch": 2 if round_index >= 5 else 1,
+		"horde": round_index + 3 if round_index in [3, 6, 9] else 0,
+		"hp": 1.0 + (round_index - 1) * 0.18,
+		"damage": 1.0 + (round_index - 1) * 0.04,
+		"mix": ["zombie"] if round_index == 1 else (
+			["zombie", "zombie", "runner"] if round_index == 2 else (
+			["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"])),
+	}
+
+
+const CHARACTERS := [
+	{"id": "pastor", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
+	{"id": "burrito", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
+	{"id": "churro", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
+	{"id": "elote", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
+	{"id": "quesadilla", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
+]
+
+# melee: range (px), arc (degrees), kb = knockback
+# ranged: speed (px/s), pellets, spread (deg), pierce, explode (radius), range (px)
+const WEAPONS := {
+	# pastor: melee, then ranged.
+	"cuchillo": {"id": "cuchillo", "name": "Cuchillo de Trompo", "emoji": "🔪", "owner": "pastor", "type": "melee", "dmg": 8.0, "cd": 0.45, "range": 75.0, "arc": 40.0, "kb": 60.0, "price": 20},
+	"machete_adobo": {"id": "machete_adobo", "name": "Machete de Adobo", "emoji": "🗡️", "owner": "pastor", "type": "melee", "dmg": 14.0, "cd": 0.65, "range": 92.0, "arc": 55.0, "kb": 90.0, "price": 32},
+	"trompo_giratorio": {"id": "trompo_giratorio", "name": "Trompo Giratorio", "emoji": "🌮", "owner": "pastor", "type": "melee", "dmg": 10.0, "cd": 0.85, "range": 85.0, "arc": 360.0, "kb": 90.0, "price": 36},
+	"hacha_carnicero": {"id": "hacha_carnicero", "name": "Hacha de Carnicero", "emoji": "🪓", "owner": "pastor", "type": "melee", "dmg": 24.0, "cd": 1.12, "range": 80.0, "arc": 75.0, "kb": 150.0, "price": 38},
+	"pinas": {"id": "pinas", "name": "Lanzapiñas", "emoji": "🍍", "owner": "pastor", "type": "ranged", "dmg": 20.0, "cd": 1.2, "speed": 340.0, "pellets": 1, "spread": 0.0, "pierce": 5, "explode": 0.0, "range": 500.0, "price": 38},
+	"bomba_salsa_roja": {"id": "bomba_salsa_roja", "name": "Bomba de Salsa Roja", "emoji": "🌶️", "owner": "pastor", "type": "ranged", "dmg": 14.0, "cd": 1.25, "speed": 390.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 68.0, "range": 450.0, "price": 38},
+	"dardos_cilantro": {"id": "dardos_cilantro", "name": "Dardos de Cilantro", "emoji": "🥢", "owner": "pastor", "type": "ranged", "dmg": 4.0, "cd": 0.18, "speed": 560.0, "pellets": 1, "spread": 4.0, "pierce": 0, "explode": 0.0, "range": 350.0, "price": 29},
+	"escopeta_tortillas": {"id": "escopeta_tortillas", "name": "Escopeta de Tortillas", "emoji": "🫓", "owner": "pastor", "type": "ranged", "dmg": 5.0, "cd": 0.85, "speed": 490.0, "pellets": 5, "spread": 20.0, "pierce": 0, "explode": 0.0, "range": 330.0, "price": 33},
+
+	# burrito: melee, then ranged.
+	"sarten": {"id": "sarten", "name": "Sartén de Hierro", "emoji": "🍲", "owner": "burrito", "type": "melee", "dmg": 12.0, "cd": 0.8, "range": 78.0, "arc": 130.0, "kb": 200.0, "price": 32},
+	"martillo_molcajete": {"id": "martillo_molcajete", "name": "Martillo de Molcajete", "emoji": "🔨", "owner": "burrito", "type": "melee", "dmg": 24.0, "cd": 1.3, "range": 86.0, "arc": 80.0, "kb": 200.0, "price": 40},
+	"rodillo": {"id": "rodillo", "name": "Rodillo de Acero", "emoji": "🥢", "owner": "burrito", "type": "melee", "dmg": 16.0, "cd": 0.8, "range": 105.0, "arc": 60.0, "kb": 130.0, "price": 34},
+	"escudo_picos": {"id": "escudo_picos", "name": "Escudo con Picos", "emoji": "🛡️", "owner": "burrito", "type": "melee", "dmg": 10.0, "cd": 0.95, "range": 72.0, "arc": 90.0, "kb": 100.0, "price": 34, "stun": 0.8},
+	"frijolera": {"id": "frijolera", "name": "Escopeta de Frijoles", "emoji": "🫘", "owner": "burrito", "type": "ranged", "dmg": 4.0, "cd": 0.9, "speed": 480.0, "pellets": 5, "spread": 30.0, "pierce": 0, "explode": 0.0, "range": 300.0, "price": 30},
+	"canon_arroz": {"id": "canon_arroz", "name": "Cañón de Arroz", "emoji": "🍚", "owner": "burrito", "type": "ranged", "dmg": 24.0, "cd": 1.3, "speed": 340.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 100.0, "range": 480.0, "price": 40},
+	"lanzaollas": {"id": "lanzaollas", "name": "Lanzaollas", "emoji": "🍲", "owner": "burrito", "type": "ranged", "dmg": 12.0, "cd": 0.85, "speed": 430.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 52.0, "range": 420.0, "price": 36},
+	"ametralladora_frijoles": {"id": "ametralladora_frijoles", "name": "Ametralladora de Frijoles", "emoji": "🫘", "owner": "burrito", "type": "ranged", "dmg": 3.0, "cd": 0.14, "speed": 550.0, "pellets": 1, "spread": 6.0, "pierce": 0, "explode": 0.0, "range": 390.0, "price": 33},
+
+	# churro: melee, then ranged.
+	"cuchillas_gemelas": {"id": "cuchillas_gemelas", "name": "Cuchillas Gemelas", "emoji": "🔪", "owner": "churro", "type": "melee", "dmg": 7.0, "cd": 0.33, "range": 77.0, "arc": 80.0, "kb": 70.0, "price": 22},
+	"latigo_churro": {"id": "latigo_churro", "name": "Látigo de Churro", "emoji": "🥖", "owner": "churro", "type": "melee", "dmg": 13.0, "cd": 0.7, "range": 112.0, "arc": 30.0, "kb": 90.0, "price": 34},
+	"katana_caramelo": {"id": "katana_caramelo", "name": "Katana de Caramelo", "emoji": "🗡️", "owner": "churro", "type": "melee", "dmg": 12.0, "cd": 0.52, "range": 91.0, "arc": 66.0, "kb": 85.0, "price": 32},
+	"garras_canela": {"id": "garras_canela", "name": "Garras de Canela", "emoji": "🐾", "owner": "churro", "type": "melee", "dmg": 4.0, "cd": 0.22, "range": 68.0, "arc": 50.0, "kb": 60.0, "price": 27},
+	"shuriken_azucar": {"id": "shuriken_azucar", "name": "Shuriken de Azúcar", "emoji": "⭐", "owner": "churro", "type": "ranged", "dmg": 5.0, "cd": 0.48, "speed": 520.0, "pellets": 3, "spread": 15.0, "pierce": 0, "explode": 0.0, "range": 360.0, "price": 33},
+	"dardos_canela": {"id": "dardos_canela", "name": "Dardos de Canela", "emoji": "🥢", "owner": "churro", "type": "ranged", "dmg": 3.0, "cd": 0.12, "speed": 570.0, "pellets": 1, "spread": 6.0, "pierce": 0, "explode": 0.0, "range": 345.0, "price": 34},
+	"boomerang_churro": {"id": "boomerang_churro", "name": "Boomerang de Churro", "emoji": "🥖", "owner": "churro", "type": "ranged", "dmg": 9.0, "cd": 0.8, "speed": 430.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 0.0, "range": 320.0, "price": 37, "returns": true},
+	"ballesta_ligera": {"id": "ballesta_ligera", "name": "Ballesta Ligera", "emoji": "🏹", "owner": "churro", "type": "ranged", "dmg": 10.0, "cd": 0.55, "speed": 600.0, "pellets": 1, "spread": 0.0, "pierce": 2, "explode": 0.0, "range": 470.0, "price": 35},
+
+	# elote: melee, then ranged.
+	"maza_espinosa": {"id": "maza_espinosa", "name": "Maza Espinosa", "emoji": "🔨", "owner": "elote", "type": "melee", "dmg": 24.0, "cd": 1.12, "range": 85.0, "arc": 90.0, "kb": 200.0, "price": 38},
+	"dagas_mazorca": {"id": "dagas_mazorca", "name": "Dagas de Mazorca", "emoji": "🔪", "owner": "elote", "type": "melee", "dmg": 7.0, "cd": 0.32, "range": 72.0, "arc": 42.0, "kb": 60.0, "price": 26},
+	"hoz_maiz": {"id": "hoz_maiz", "name": "Hoz de Maíz", "emoji": "🌽", "owner": "elote", "type": "melee", "dmg": 13.0, "cd": 0.73, "range": 88.0, "arc": 125.0, "kb": 105.0, "price": 32},
+	"garrote_mazorca": {"id": "garrote_mazorca", "name": "Garrote de Mazorca", "emoji": "🔨", "owner": "elote", "type": "melee", "dmg": 15.0, "cd": 0.8, "range": 70.0, "arc": 75.0, "kb": 200.0, "price": 31},
+	"rifle_elote": {"id": "rifle_elote", "name": "Rifle de Elote", "emoji": "🌽", "owner": "elote", "type": "ranged", "dmg": 13.0, "cd": 0.78, "speed": 600.0, "pellets": 1, "spread": 0.0, "pierce": 3, "explode": 0.0, "range": 520.0, "price": 39},
+	"ametralladora_granos": {"id": "ametralladora_granos", "name": "Ametralladora de Granos", "emoji": "🌽", "owner": "elote", "type": "ranged", "dmg": 4.0, "cd": 0.19, "speed": 550.0, "pellets": 1, "spread": 5.0, "pierce": 0, "explode": 0.0, "range": 395.0, "price": 33},
+	"lanzagranadas_palomitas": {"id": "lanzagranadas_palomitas", "name": "Lanzagranadas de Palomitas", "emoji": "🍿", "owner": "elote", "type": "ranged", "dmg": 14.0, "cd": 1.15, "speed": 380.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 70.0, "range": 455.0, "price": 39},
+	"pistola_mazorca": {"id": "pistola_mazorca", "name": "Pistola de Mazorca", "emoji": "🌽", "owner": "elote", "type": "ranged", "dmg": 6.0, "cd": 0.5, "speed": 560.0, "pellets": 2, "spread": 3.0, "pierce": 0, "explode": 0.0, "range": 435.0, "price": 31},
+
+	# quesadilla: melee, then ranged.
+	"espatula": {"id": "espatula", "name": "Espátula", "emoji": "🍳", "owner": "quesadilla", "type": "melee", "dmg": 7.0, "cd": 0.55, "range": 80.0, "arc": 100.0, "kb": 80.0, "price": 22},
+	"cucharon": {"id": "cucharon", "name": "Cucharón Hirviente", "emoji": "🥄", "owner": "quesadilla", "type": "melee", "dmg": 12.0, "cd": 0.6, "range": 105.0, "arc": 45.0, "kb": 75.0, "price": 29},
+	"tenedor_parrilla": {"id": "tenedor_parrilla", "name": "Tenedor de Parrilla", "emoji": "🍴", "owner": "quesadilla", "type": "melee", "dmg": 15.0, "cd": 0.68, "range": 102.0, "arc": 35.0, "kb": 95.0, "price": 33},
+	"plancha_caliente": {"id": "plancha_caliente", "name": "Plancha Caliente", "emoji": "🍳", "owner": "quesadilla", "type": "melee", "dmg": 8.0, "cd": 0.85, "range": 83.0, "arc": 120.0, "kb": 90.0, "price": 35, "burn": 3.0, "burn_dps": 4.0},
+	"pistola_queso": {"id": "pistola_queso", "name": "Pistola de Queso Fundido", "emoji": "🧀", "owner": "quesadilla", "type": "ranged", "dmg": 7.0, "cd": 0.55, "speed": 470.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 0.0, "range": 410.0, "price": 34, "slow": 2.0},
+	"frascos_salsa": {"id": "frascos_salsa", "name": "Frascos de Salsa", "emoji": "🫙", "owner": "quesadilla", "type": "ranged", "dmg": 12.0, "cd": 0.95, "speed": 400.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 62.0, "range": 420.0, "price": 36, "heal_on_hit": 2.0},
+	"ballesta_nopales": {"id": "ballesta_nopales", "name": "Ballesta de Nopales", "emoji": "🌵", "owner": "quesadilla", "type": "ranged", "dmg": 5.0, "cd": 0.62, "speed": 550.0, "pellets": 4, "spread": 18.0, "pierce": 0, "explode": 0.0, "range": 390.0, "price": 32},
+	"lanzaquesos": {"id": "lanzaquesos", "name": "Lanzaquesos", "emoji": "🧀", "owner": "quesadilla", "type": "ranged", "dmg": 18.0, "cd": 1.05, "speed": 350.0, "pellets": 1, "spread": 0.0, "pierce": 4, "explode": 0.0, "range": 475.0, "price": 38},
+}
+
+# Warm food palettes with overrides for projectile ingredients.
+const WEAPON_FAMILY_COLORS := {
+	"pastor": Color("ffad69"), "burrito": Color("e6b791"), "churro": Color("eec79d"),
+	"elote": Color("ffe47c"), "quesadilla": Color("ffdb64"),
+}
+const PROJECTILE_COLORS := {
+	"machete_adobo": Color("ff8350"), "bomba_salsa_roja": Color("ff643e"),
+	"frascos_salsa": Color("ff524a"), "pinas": Color("ffe989"),
+	"dardos_cilantro": Color("acdf81"), "ballesta_nopales": Color("a1df8a"),
+	"canon_arroz": Color("fff0d0"), "frijolera": Color("dca88e"),
+	"ametralladora_frijoles": Color("dca88e"), "shuriken_azucar": Color("fff3e8"),
+	"dardos_canela": Color("edab72"), "boomerang_churro": Color("eeb87b"),
+}
+
+const ENEMIES := {
+	"zombie": {"name": "Zombi", "hp": 12.0, "speed": 70.0, "dmg": 5, "size": 16.0, "coin": 1, "xp": 1},
+	"runner": {"name": "Corredor", "hp": 7.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
+	"bloater": {"name": "Hinchado", "hp": 45.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
+}
+
+# Durable stationary-fixture spawn remains available to the weapon tests.
+const LEGACY_BOSS := {"name": "Zombi Carnicero", "hp": 900.0, "speed": 60.0, "dmg": 15, "size": 44.0, "coin": 40, "xp": 25}
+
+const ENEMY_BULLET_CAP := 96
+const BOSSES := {
+	"boss": {"name": "Zombi Carnicero", "hp": 2020.0, "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
+		"moves": ["charge", "cleaver"], "recover": 1.05, "summon_period": 8.0},
+	"mariachi": {"name": "Mariachi Zombi", "hp": 1880.0, "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
+		"moves": ["radial", "spiral", "triple"], "recover": 0.9, "kite": 168.0},
+	"luchador": {"name": "Luchador Zombi", "hp": 2090.0, "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
+		"moves": ["jump", "rush"], "recover": 1.20},
+}
+
+const BOSS_MOVES := {
+	"charge": {"label": "EMBESTIDA", "warn": 0.8, "duration": 0.36, "reach": 310.0},
+	"cleaver": {"label": "GOLPE DE TAJO", "warn": 1.0, "duration": 0.26, "radius": 77.0},
+	"summon": {"label": "REFUERZOS", "warn": 0.7, "duration": 0.22, "radius": 63.0},
+	"radial": {"label": "ACORDE RADIAL", "warn": 0.75, "duration": 0.5, "radius": 67.0},
+	"spiral": {"label": "ESPIRAL", "warn": 0.75, "duration": 3.0, "radius": 67.0},
+	"triple": {"label": "TRES NOTAS", "warn": 0.7, "duration": 0.25},
+	"jump": {"label": "SALTO DE LUCHA", "warn": 1.0, "duration": 0.54, "radius": 73.0},
+	"rush": {"label": "CARRERA", "warn": 0.65, "duration": 0.23, "reach": 154.0},
+}
+
+static func boss_enraged(hp: float, max_hp: float) -> bool:
+	return hp < max_hp * 0.4
+
+static func boss_recovery(base: float, enraged: bool) -> float:
+	return base * (0.46 if enraged else 1.0)
+
+static func aimed_endpoint(origin: Vector2, target: Vector2, reach: float, bounds: Rect2) -> Vector2:
+	var dir := origin.direction_to(target)
+	if dir.is_zero_approx():
+		dir = Vector2.RIGHT
+	# Clip the segment without bending the telegraphed direction at a wall.
+	var length := reach
+	for axis in 2:
+		if not is_zero_approx(dir[axis]):
+			var edge := bounds.end[axis] if dir[axis] > 0.0 else bounds.position[axis]
+			length = minf(length, (edge - origin[axis]) / dir[axis])
+	return origin + dir * maxf(0.0, length)
+
+
+# Base bonuses for Mejorar I. Higher tiers multiply them by their tier number.
+const UPGRADES := [
+	{"id": "guantes", "name": "Guantes de Cocina", "emoji": "🥊", "mods": {"dmg": 0.05}},
+	{"id": "pulmones", "name": "Pulmones de Fuego", "emoji": "🔥", "mods": {"regen": 1.0}},
+	{"id": "mirilla", "name": "Mirilla de Chile", "emoji": "🌶️", "mods": {"crit": 0.03}},
+	{"id": "delantal", "name": "Delantal Reforzado", "emoji": "🛡️", "mods": {"armor": 1}},
+	{"id": "botas", "name": "Botas del Tianguis", "emoji": "👢", "mods": {"speed": 0.04}},
+	{"id": "canasto", "name": "Canasto Imantado", "emoji": "🧲", "mods": {"pickup": 0.10}},
+	{"id": "caldo", "name": "Caldo de Guardia", "emoji": "🍲", "mods": {"hp": 6}},
+	{"id": "batidor", "name": "Batidor Relámpago", "emoji": "⚡", "mods": {"atk_speed": 0.05}},
+	{"id": "salsa", "name": "Salsa Colmillo", "emoji": "🦷", "mods": {"lifesteal": 0.03}},
+	{"id": "monedero", "name": "Mandil con Bolsillo", "emoji": "🪙", "mods": {"coin_gain": 0.05}},
+]
+const UPGRADE_TIERS := ["I", "II", "III", "IV"]
+
+static func xp_to_next(level: int) -> int:
+	return 12 + maxi(1, level) * 10
+
+static func upgrade_tier_odds(level: int, luck: float) -> Array[float]:
+	var progress := (clampf(level, 2.0, 12.0) - 2.0) / 10.0
+	var shift := clampf(luck, -0.25, 1.0)
+	var rare := 0.19 + progress * 0.13 + shift * 0.07
+	var epic := 0.05 + progress * 0.12 + shift * 0.09
+	var legendary := 0.025 + progress * 0.065 + shift * 0.08
+	return [1.0 - rare - epic - legendary, rare, epic, legendary]
+
+# Inject a uniform [0, 1] sample so the tier selection itself is pure.
+static func upgrade_tier(level: int, luck: float, draw: float) -> int:
+	var odds := upgrade_tier_odds(level, luck)
+	for i in range(odds.size() - 1):
+		draw -= odds[i]
+		if draw < 0.0:
+			return i + 1
+	return odds.size()
+
+# Stat items bought in the shop (stack without limit).
+const RARITY_NAMES := ["Común", "Raro", "Épico", "Legendario"]
+const RARITY_COLORS := [Color("dee4e1"), Color("8bc4ff"), Color("d2a9ff"), Color("ffad66")]
+const ITEM_PRICES := [15, 30, 50, 80]
+# Label and whether the stored value is a percentage expressed as a fraction.
+const STATS := {
+	"hp": ["PS máximos", false], "regen": ["Recuperación de PS", false],
+	"dmg": ["Daño", true], "melee_dmg": ["Daño cuerpo a cuerpo", true],
+	"ranged_dmg": ["Daño a distancia", true], "atk_speed": ["Vel. de ataque", true],
+	"crit": ["Crítico", true], "lifesteal": ["Robo de vida", true],
+	"armor": ["Armadura", false], "speed": ["Velocidad", true],
+	"pickup": ["Alcance de recolección", true], "coin_gain": ["Cosecha (monedas)", true],
+	"xp_gain": ["Experiencia", true], "luck": ["Suerte", true],
+}
+const SPECIAL_TEXT := {
+	"heal": "Cura toda la vida",
+	"rebate": "+8 monedas al comprar",
+	"extra_coin": "20 % de soltar 1 moneda extra por baja",
+}
+
+const ITEMS := [
+	{"id": "aguacate", "name": "Aguacate", "rarity": 1, "emoji": "🥑", "mods": {"hp": 15}},
+	{"id": "salsa_picosa", "name": "Salsa Picosa", "rarity": 1, "emoji": "🌶️", "mods": {"dmg": 0.15, "armor": -2}},
+	{"id": "taco_cafe", "name": "Taco de Café", "rarity": 1, "emoji": "☕", "mods": {"speed": 0.1, "hp": -4}},
+	{"id": "refresco", "name": "Refresco", "rarity": 1, "emoji": "🥤", "mods": {"atk_speed": 0.15, "pickup": -0.08}},
+	{"id": "horchata", "name": "Horchata", "rarity": 1, "emoji": "🥛", "mods": {"regen": 2, "luck": -0.05}},
+	{"id": "agua_jamaica", "name": "Agua de Jamaica", "rarity": 1, "emoji": "🍹", "mods": {}, "special": "heal"},
+	{"id": "cilantro", "name": "Cilantro", "rarity": 1, "emoji": "🌿", "mods": {"ranged_dmg": 0.1, "melee_dmg": -0.05}},
+	{"id": "nopal", "name": "Nopal", "rarity": 1, "emoji": "🌵", "mods": {"pickup": 0.18, "speed": -0.05}},
+	{"id": "chile_habanero", "name": "Chile Habanero", "rarity": 2, "emoji": "🌶️", "mods": {"crit": 0.1, "hp": -6}},
+	{"id": "tortilla_blindada", "name": "Tortilla Blindada", "rarity": 2, "emoji": "🫓", "mods": {"armor": 7, "atk_speed": -0.08}},
+	{"id": "mascara_luchador", "name": "Máscara de Luchador", "rarity": 2, "emoji": "🤼", "mods": {"armor": 9, "speed": -0.08}},
+	{"id": "salsa_verde", "name": "Salsa Verde", "rarity": 2, "emoji": "🫙", "mods": {"lifesteal": 0.09, "ranged_dmg": -0.07}},
+	{"id": "piloncillo", "name": "Piloncillo", "rarity": 2, "emoji": "🍯", "mods": {"xp_gain": 0.16, "armor": -3}},
+	{"id": "tejolote", "name": "Tejolote", "rarity": 2, "emoji": "🪨", "mods": {"melee_dmg": 0.22, "crit": -0.05}},
+	{"id": "bolsa_mandado", "name": "Bolsa del Mandado", "rarity": 2, "emoji": "🛍️", "mods": {"pickup": 0.25, "coin_gain": 0.1, "speed": -0.07}},
+	{"id": "tajin", "name": "Sal de Chile", "rarity": 2, "emoji": "🧂", "mods": {"ranged_dmg": 0.2, "regen": -0.5}},
+	{"id": "tamal_suerte", "name": "Tamal de la Suerte", "rarity": 3, "emoji": "🫔", "mods": {"luck": 0.2}, "special": "rebate", "max": 3},
+	{"id": "pinata", "name": "Piñata", "rarity": 3, "emoji": "🪅", "mods": {"pickup": 0.12}, "special": "extra_coin", "max": 1},
+	{"id": "molcajete", "name": "Molcajete", "rarity": 3, "emoji": "🥣", "mods": {"melee_dmg": 0.35, "atk_speed": -0.12}, "max": 3},
+	{"id": "comal", "name": "Comal de Barro", "rarity": 3, "emoji": "🍳", "mods": {"armor": 12, "hp": 8, "speed": -0.12}, "max": 3},
+	{"id": "chocolate_mesa", "name": "Chocolate de Mesa", "rarity": 3, "emoji": "🍫", "mods": {"lifesteal": 0.17, "crit": -0.08}, "max": 3},
+	{"id": "mole_negro", "name": "Mole Negro", "rarity": 3, "emoji": "🍲", "mods": {"dmg": 0.26, "ranged_dmg": -0.12}},
+	{"id": "canasta_tianguis", "name": "Canasta del Tianguis", "rarity": 3, "emoji": "🧺", "mods": {"coin_gain": 0.32, "pickup": 0.22, "atk_speed": -0.1}, "max": 3},
+	{"id": "cafe_olla", "name": "Café de Olla", "rarity": 3, "emoji": "🏺", "mods": {"atk_speed": 0.26, "regen": -1}},
+	{"id": "cinturon_campeon", "name": "Cinturón de Campeón", "rarity": 4, "emoji": "🏆", "mods": {"crit": 0.24, "hp": 18, "speed": -0.15}, "max": 2},
+	{"id": "metate", "name": "Metate Ancestral", "rarity": 4, "emoji": "🪨", "mods": {"armor": 20, "dmg": 0.25, "pickup": -0.25}, "max": 2},
+	{"id": "alebrije", "name": "Alebrije de Mercado", "rarity": 4, "emoji": "🦎", "mods": {"luck": 0.42, "xp_gain": 0.32, "regen": -1.5}, "max": 2},
+	{"id": "caja_propinas", "name": "Caja de Propinas", "rarity": 4, "emoji": "💰", "mods": {"coin_gain": 0.55, "armor": -6}, "max": 2},
+]
+
+
+const WEAPON_TIERS := ["I", "II", "III", "IV"]
+const WEAPON_DAMAGE_MULTIPLIERS := [1.0, 1.6, 2.4, 3.6]
+const WEAPON_COOLDOWN_MULTIPLIERS := [1.0, 0.92, 0.85, 0.78]
+const WEAPON_PRICE_MULTIPLIERS := [1.0, 1.9, 3.0, 4.6]
+
+
+# III and IV gain 10% reach, with no change to pellets or pierce.
+static func tier_stats(weapon: Dictionary, tier: int) -> Dictionary:
+	var index := clampi(tier, 1, WEAPON_TIERS.size()) - 1
+	var stats := weapon.duplicate()
+	stats["dmg"] *= WEAPON_DAMAGE_MULTIPLIERS[index]
+	stats["cd"] *= WEAPON_COOLDOWN_MULTIPLIERS[index]
+	if index >= 2:
+		stats["range"] *= 1.1
+	for effect in ["stun", "burn", "slow", "heal_on_hit"]:
+		if stats.has(effect):
+			stats[effect] *= 1.0 + 0.25 * index
+	return stats
+
+
+static func weapon_tier_price(base: int, tier: int) -> int:
+	return roundi(base * WEAPON_PRICE_MULTIPLIERS[clampi(tier, 1, WEAPON_TIERS.size()) - 1])
+
+
+static func weapon_tier_odds(wave: int, luck: float) -> Array[float]:
+	var progress := clampf((wave - 3) / float(WAVES - 3), 0.0, 1.0)
+	var fortune := 1.0 + 0.35 * clampf(luck, -0.25, 1.0)
+	var ii := (0.035 + 0.265 * progress) * fortune
+	var iii := 0.15 * progress * fortune
+	var iv := 0.07 * progress * progress * fortune
+	return [1.0 - ii - iii - iv, ii, iii, iv]
+
+
+# The caller supplies a seeded uniform sample; odds and selection are pure.
+static func weapon_tier(wave: int, luck: float, draw: float) -> int:
+	var odds := weapon_tier_odds(wave, luck)
+	for i in odds.size():
+		draw -= odds[i]
+		if draw < 0.0:
+			return i + 1
+	return odds.size()
+
+
+static func stat_value(key: String, value: float) -> String:
+	var percent: bool = STATS[key][1]
+	var amount := snappedf(value * (100.0 if percent else 1.0), 0.01)
+	return ("%s%s" % ["+" if amount > 0.0 else "", str(amount)]) + (" %" if percent else ("/s" if key == "regen" else ""))
+
+
+static func mod_text(key: String, value: float) -> String:
+	return "%s %s" % [stat_value(key, value), STATS[key][0]]
+
+
+static func item_description(item: Dictionary) -> String:
+	var lines: PackedStringArray = []
+	for key in item["mods"]:
+		lines.append(mod_text(key, item["mods"][key]))
+	if item.has("special"):
+		lines.append(SPECIAL_TEXT[item["special"]])
+	return "\n".join(lines)
