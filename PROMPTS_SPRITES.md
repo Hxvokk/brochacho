@@ -29,6 +29,10 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | `Zombie Acorazado.png` | Zombi acorazado (nuevo, sección 3b) |
 | `Zombie Escupidor.png` | Zombi escupidor (nuevo, sección 3b) |
 | `Zombie Enjambre.png` | Zombi de enjambre (nuevo, sección 3b) |
+| `Zombie Costalero.png` | Zombi portador de botín (sección 3c) |
+| `Zombie Embestidor.png` | Zombi embestidor (sección 3c) |
+| `Zombie Invocador.png` | Zombi invocador (sección 3c) |
+| `Caja.png`, `Pinata.png`, `Canasta.png` | Objetos destructibles (sección 3d) |
 | `taco_walk.png`, … | Hojas de caminata (sección 4, opcional) |
 
 ---
@@ -134,6 +138,52 @@ Enemy 7: "Swarm Zombie". Same style as the other characters. A small, scrawny un
 ```
 
 Si alguno es rechazado, aplica la regla 6 (quitar palabras fuertes, describir la postura). Para el escupidor, si rechaza "toxic slime", prueba "glowing green energy orb".
+
+### 3c. Zombis con comportamiento distinto (portador, embestidor, invocador)
+
+Tres enemigos normales más, cada uno con una mecánica propia. Misma conversación de ChatGPT, mismo estilo oscuro, vista 3/4, mirando a la derecha, 1024×1024, fondo transparente. Deben distinguirse **por silueta** de los otros seis zombis.
+
+| Zombi | Mecánica | Silueta clave |
+|---|---|---|
+| Costalero | Huye del jugador y suelta mucho botín si lo alcanzas. | Encorvado, costal enorme de monedas al hombro, postura de huida. |
+| Embestidor | Avisa y carga en línea recta. | Cabeza baja con casco de cuernos, hombros anchos, postura de arrancada. |
+| Invocador | Genera zombis pequeños y es prioridad. | Alto y delgado, báculo con cráneo, brasa verde flotando, velas. |
+
+#### Zombi costalero → `Zombie Costalero.png`
+```
+Enemy 8: "Looter Zombie". Same dark graphic-novel style as the other characters. A hunched, wiry undead market thief mid-escape, leaning forward and glancing back, carrying a huge bulging burlap sack over one shoulder with a few golden coins spilling out and a faint gold glint, gray-green skin, torn dirty vest and rope belt, sunken yellow eyes, one hand clutching the sack tightly. Fast scurrying stance, readable silhouette dominated by the big sack. Stylized video game enemy, fantasy horror look, nothing graphic. Transparent background (PNG with alpha channel).
+```
+
+#### Zombi embestidor → `Zombie Embestidor.png`
+```
+Enemy 9: "Charger Zombie". Same style as the other characters. A broad-shouldered, muscular undead brute in a crouched starting-to-charge pose, head lowered, wearing a crude horned helmet made from a bull skull strapped with rusted chains, torn leather harness, thick wrapped forearms, dark olive-gray skin, glowing orange eyes, one foot dug in as if about to sprint. Heavy, dangerous, readable silhouette with the horns forward. Stylized video game enemy, fantasy horror look, nothing graphic. Transparent background (PNG with alpha channel).
+```
+
+#### Zombi invocador → `Zombie Invocador.png`
+```
+Enemy 10: "Summoner Zombie". Same style as the other characters. A tall, thin undead folk-healer (curandero) in a ragged poncho and wide hat, holding a gnarled staff topped with a small skull and hanging candles, a glowing green ember floating above the other open hand, pale gray-blue skin, hollow glowing green eyes, strings of dried herbs and charms around the neck. Calm, sinister, ritual stance. Clearly a support caster, silhouette dominated by the staff and the green glow. Stylized video game enemy, fantasy horror look, nothing graphic. Transparent background (PNG with alpha channel).
+```
+
+Si ChatGPT rechaza alguno, aplica la regla 6. Para el invocador, si rechaza «skull», usa «horned totem».
+
+### 3d. Objetos destructibles (cajas de botín)
+
+Objetos estáticos del escenario, sin animación. El jugador los golpea y sueltan botín. Misma conversación, estilo oscuro, vista 3/4 desde arriba, centrados, 1024×1024, fondo transparente. Deben distinguirse del suelo oscuro y de los zombis: usa un detalle de color cálido y legible.
+
+#### Caja → `Caja.png`
+```
+Destructible prop 1: "Loot Crate". Same dark graphic-novel style as the other assets. A battered wooden market crate with dark metal corner straps and rope handles, a few cracked planks, a small warm golden glow leaking from between the boards, stenciled faded Spanish lettering. Clear boxy silhouette, readable at 64x64. 3/4 top-down view, centered. No floor, no cast shadow, no text outside the crate. Transparent background (PNG with alpha channel).
+```
+
+#### Piñata → `Pinata.png`
+```
+Destructible prop 2: "Piñata". Same dark graphic-novel style as the other assets. A donkey-shaped papier-mâché piñata hanging in a standing pose, scruffy fringe of muted red, green and gold paper, scuffed and slightly torn, a few small candies peeking out of a crack, a worn rope loop on top. Gritty and slightly menacing, not cute, not pastel. Clear silhouette readable at 64x64. 3/4 top-down view, centered. No floor, no cast shadow, no text. Transparent background (PNG with alpha channel).
+```
+
+#### Canasta → `Canasta.png`
+```
+Destructible prop 3: "Market Basket". Same dark graphic-novel style as the other assets. A large round woven wicker basket overflowing with produce: chilies, corn, limes and tomatoes, with a torn cloth cover and a warm highlight on the produce, worn handles. Gritty and readable, clear round silhouette at 64x64. 3/4 top-down view, centered. No floor, no cast shadow, no text. Transparent background (PNG with alpha channel).
+```
 
 ---
 
