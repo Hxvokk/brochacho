@@ -1,0 +1,1489 @@
+extends SceneTree
+# Headless smoke test: godot --headless --path . --script res://tests/smoke.gd
+const Data = preload("res://scripts/data.gd")
+var fails := 0
+var checks := 0
+
+func check(cond: bool, msg: String) -> void:
+	checks += 1
+	print(("PASS  " if cond else "FAIL  ") + msg)
+	if not cond:
+		fails += 1
+
+func setup_boss(m, id: String, danger := 0) -> Dictionary:
+	m.new_run("pastor", "escopeta_tortillas", danger)
+	m.set_run_boss(id)
+	m.run["wave"] = 9
+	m.start_wave()
+	return m.run["enemies"][0]
+
+func test_bosses(m) -> void:
+	var seen := {}
+	for s in 36:
+		seed(s)
+		m.new_run("pastor")
+		seen[m.run.get("boss", "")] = true
+	check(seen.size() == 3 and not seen.has(""), "seeded runs select all three bosses")
+	check(m.has_method("set_run_boss"), "boss can be forced before round ten")
+	if not m.has_method("set_run_boss"):
+		return
+	for id in ["boss", "mariachi", "luchador"]:
+		var e := setup_boss(m, id)
+		check(m.run["boss"] == id and e["boss_id"] == id and m.run["enemies"].size() == 7
+			and m.run["enemies"].filter(func(enemy): return enemy["type"] == "boss").size() == 1,
+			id + ": forced round-ten boss is unique with six escorts")
+		var base_hp: float = e["max_hp"]
+		var base_dmg: float = e["dmg"]
+		e = setup_boss(m, id, 2)
+		check(is_equal_approx(e["max_hp"], 1.5 * base_hp) and is_equal_approx(e["dmg"], 1.5 * base_dmg),
+			id + ": health and damage scale with Peligro")
+		e = setup_boss(m, id)
+		m.run["enemies"] = [e]
+		m.run["weapons"] = []
+		m.run["spawn_t"] = 99.0
+		m.run["time_left"] = 90.0
+		m.run["p"]["inv"] = 99.0
+		var attacks_seen := {}
+		var warning := 0.0
+		var fair := true
+		var prior := ""
+		var moved := false
+		var rush_streak := 0
+		var longest_rush := 0
+		var summons: Array[float] = []
+		for i in 720:
+			var before: Vector2 = e["pos"]
+			m.step(0.025, Vector2.ZERO)
+			var ai: Dictionary = e["ai"]
+			if ai["phase"] == "telegraph":
+				warning += 0.025
+			if ai["phase"] == "attack" and prior == "telegraph":
+				fair = fair and warning + 0.026 >= 0.6
+				attacks_seen[ai["move"]] = true
+				rush_streak = rush_streak + 1 if ai["move"] == "rush" else 0
+				longest_rush = maxi(longest_rush, rush_streak)
+				if ai["move"] == "summon":
+					summons.append(ai["clock"])
+				warning = 0.0
+			if ai["phase"] == "attack" and ai["move"] in ["charge", "rush"]:
+				moved = moved or before.distance_to(e["pos"]) > 6.0
+			prior = ai["phase"]
+		check(fair and attacks_seen.size() == (2 if id == "luchador" else 3),
+			id + ": distinct attacks all cycle with at least 0.6 s warning")
+		if id != "mariachi":
+			check(moved, id + ": dash moves faster than walking")
+		if id == "boss":
+			check(summons.size() == 2 and absf(summons[0] - 8.0) <= 0.051 and absf(summons[1] - 16.0) <= 0.051
+				and m.run["enemies"].size() == 7, "Carnicero summons three zombies every eight seconds")
+		if id == "luchador":
+			check(longest_rush == 3, "Luchador's rush links three individually warned dashes")
+		check(not m.boss_enraged(e), id + ": starts calm")
+		e["hp"] = e["max_hp"] * 0.4
+		check(not m.boss_enraged(e), id + ": exactly 40% remains calm")
+		e["hp"] -= 0.1
+		check(m.boss_enraged(e), id + ": below 40% enrages")
+		m.queue_redraw()
+		await process_frame
+		test_boss_balance(m, id)
+
+	test_boss_impacts(m)
+	m.new_run("pastor")
+	var no_early := true
+	for wave in range(1, 10):
+		no_early = no_early and m.run["enemies"].all(func(e): return e["type"] != "boss")
+		if wave < 9:
+			m.start_wave()
+	check(no_early, "no boss in waves 1–9")
+	var p: Dictionary = m.run["p"]
+	m.run["bonus"]["armor"] = 15.0
+	var hp: float = p["hp"]
+	m.add_enemy_bullet(p["pos"], Vector2.RIGHT, 100.0, 12.0, "note")
+	m.update_enemy_bullets(0.01)
+	check(is_equal_approx(p["hp"], hp - 6.0) and p["inv"] > 0.0, "enemy note damage respects armor and applies invulnerability")
+	m.add_enemy_bullet(p["pos"], Vector2.RIGHT, 100.0, 12.0, "star")
+	m.update_enemy_bullets(0.01)
+	check(is_equal_approx(p["hp"], hp - 6.0), "enemy star respects invulnerability")
+	for i in 300:
+		m.add_enemy_bullet(Vector2(200, 160), Vector2.RIGHT, 100.0, 12.0, "note")
+	check(m.run["enemy_bullets"].size() == 96, "hostile projectile count is capped")
+	m.update_enemy_bullets(10.0)
+	check(m.run["enemy_bullets"].is_empty(), "hostile projectiles expire at the arena edge")
+	p["inv"] = 0.0
+	m.boss_aoe(p["pos"] + Vector2(61, 0), 60.0, 12.0)
+	check(is_equal_approx(p["hp"], hp - 6.0), "slam misses outside its marked radius")
+	m.boss_aoe(p["pos"] + Vector2(59, 0), 60.0, 12.0)
+	check(is_equal_approx(p["hp"], hp - 12.0), "slam hits inside its marked radius")
+
+func test_boss_balance(m, id: String) -> void:
+	seed(860)
+	var e := setup_boss(m, id)
+	m.combat_rng.seed = 551
+	m.run["level"] = 10
+	m.run["bonus"]["dmg"] = 0.25
+	m.run["bonus"]["hp"] = 20.0
+	m.run["bonus"]["armor"] = 23.0
+	m.run["bonus"]["regen"] = 1.6
+	m.run["p"]["hp"] = m.max_hp()
+	m.run["weapons"] = []
+	for wid in ["machete_adobo", "trompo_giratorio", "pinas", "dardos_cilantro", "escopeta_tortillas"]:
+		m.run["weapons"].append(m.weapon_slot(wid, 2 if wid in ["pinas", "machete_adobo"] else 1, 0))
+	var seconds := 0.0
+	while seconds < 45.0 and m.state == "wave" and e["hp"] > 0:
+		var p: Vector2 = m.run["p"]["pos"]
+		var pos: Vector2 = e["pos"]
+		var toward := p.direction_to(pos)
+		var sign_orbit := 1.0
+		if (p + toward.orthogonal() * 66.0).distance_to(Data.ARENA_RECT.get_center()) > 176.0:
+			sign_orbit = -1.0
+		var dir := toward.orthogonal() * sign_orbit if p.distance_to(pos) < 111.0 else toward
+		m.step(0.025, dir)
+		seconds += 0.025
+	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 25.0 and seconds <= 45.0,
+		"%s: level 10 with five weapons wins (%.2fs, boss %.1f PS, player %.1f PS)" % [id, seconds, e["hp"], m.run["p"]["hp"]])
+	seed(860)
+	e = setup_boss(m, id)
+	m.run["enemies"] = [e]
+	m.run["spawn_t"] = 99.0
+	m.run["weapons"] = [m.weapon_slot("cuchillo", 1, 0)]
+	for i in 1200:
+		if m.state != "wave":
+			break
+		m.step(0.025, Vector2.ZERO)
+	check(m.state == "over" and not m.won and e["hp"] > 0.0 and m.run["p"]["hp"] <= 0.0,
+		id + ": boss mechanics defeat the stationary level-one build")
+
+func test_boss_impacts(m) -> void:
+	var e := setup_boss(m, "boss")
+	var p: Dictionary = m.run["p"]
+	var hp: float = p["hp"]
+	e["pos"] = p["pos"] - Vector2(110, 0)
+	m.boss_warning(e, "cleaver")
+	m.update_boss(e, 0.99, 0.0)
+	check(p["hp"] == hp and e["ai"]["phase"] == "telegraph", "cleaver cannot damage during its one-second warning")
+	m.update_boss(e, 0.01, 0.0)
+	check(p["hp"] < hp and e["ai"]["phase"] == "attack", "cleaver damages at its warned location after one second")
+
+	e = setup_boss(m, "mariachi")
+	e["hp"] = e["max_hp"] * 0.39
+	m.boss_warning(e, "radial")
+	m.update_boss(e, 0.75, 0.0)
+	var notes: Array = m.run["enemy_bullets"]
+	check(notes.size() == 14 and notes.all(func(b): return b["kind"] == "note"), "first radial chord emits 14 notes")
+	m.update_boss(e, 0.26, 0.0)
+	check(notes.size() == 28 and absf(angle_difference(notes[0]["vel"].angle(), notes[14]["vel"].angle()) - PI / 14.0) < 0.001,
+		"enraged radial chord adds 14 angularly offset notes")
+
+	e = setup_boss(m, "luchador")
+	p = m.run["p"]
+	hp = p["hp"]
+	e["hp"] = e["max_hp"] * 0.39
+	m.boss_warning(e, "jump")
+	p["pos"] += Vector2(104, 0)
+	m.update_boss(e, 1.0, 0.0)
+	m.update_boss(e, 0.54, 0.0)
+	var stars: Array = m.run["enemy_bullets"]
+	check(p["hp"] == hp and stars.size() == 8 and stars.all(func(b): return b["kind"] == "star"),
+		"enraged landing misses a player outside the shadow and emits eight stars")
+	m.update_shockwaves(0.06)
+	check(p["hp"] == hp, "shockwave does not hurt before the edge reaches the player")
+	m.update_shockwaves(0.10)
+	check(p["hp"] < hp, "expanding shockwave hurts on its edge")
+
+func _initialize() -> void:
+	seed(2389)
+	var m = load("res://main.tscn").instantiate()
+	m.save_best = false
+	root.add_child(m)
+	await process_frame
+	check(Data.CHARACTERS.size() == 5, "5 characters")
+	check(Data.WEAPONS.size() == 40, "40 weapons")
+	check(m.state == "menu", "scene starts at the menu")
+	check(m.music_loads == 1 and m.music_cache.size() == 1 and m.music_path in m.music_catalog["music_menu"] and m.music_player.stream == m.music_cache[m.music_path], "startup loads only the selected menu track (lazy)")
+	check(m.music_catalog["music"].size() == 5 and m.music_catalog["music_menu"].size() == 4 and m.music_catalog["music_boss"].size() == 4, "music folder lists plain + 4 combat, 4 menu and 4 boss tracks")
+	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
+	test_polish(m)
+	await test_media(m)
+	await test_bosses(m)
+	m.show_menu()
+	seed(2389)
+	test_selection(m)
+	var supports_danger: bool = m.get_method_list().any(func(method): return method["name"] == "new_run" and method["args"].size() == 3)
+	check(supports_danger, "new_run accepts a starter and danger")
+	if supports_danger:
+		test_danger(m)
+	seed(2389)
+	m.shop_rng.seed = 2389
+	m.combat_rng.seed = 2389
+	await process_frame
+	check(m.sfx.size() == m.SFX_NAMES.size(), "all %d sound effects loaded" % m.SFX_NAMES.size())
+	check(m.music_player != null and m.music_player.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and m.music_player.stream.loop_end > 300000, "music loaded and looping")
+	check(Data.CHARACTERS[0]["name"] == "Taco al Pastor", "first character is Taco al Pastor")
+
+	# every character: start run, play through all 10 waves with an invulnerable player
+	for c in Data.CHARACTERS:
+		m.new_run(c["id"])
+		check(m.state == "wave" and m.run["wave"] == 1, c["id"] + ": run starts in wave 1")
+		var ids: Array = c.get("weapons", [])
+		var melee := 0
+		var ranged := 0
+		var valid := {}
+		for id in ids:
+			var w: Dictionary = Data.WEAPONS.get(id, {})
+			if w.get("owner") != c["id"] or w.get("id") != id:
+				continue
+			valid[id] = true
+			if w.get("type") == "melee": melee += 1
+			if w.get("type") == "ranged": ranged += 1
+		check(ids.size() == 8 and valid.size() == 8 and melee == 4 and ranged == 4, c["id"] + ": owns 4 melee + 4 ranged")
+		for id in ids:
+			var icon := load("res://assets/icons/%s.png" % id) as Texture2D if ResourceLoader.exists("res://assets/icons/%s.png" % id) else null
+			check(icon != null and icon.get_size() == Vector2(96, 96), "%s: imported 96x96 weapon icon" % id)
+		var slots: Array = m.run["weapons"]
+		if c["id"] == "elote":
+			check(ids.slice(0, 4) == ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca"], "Elote melee matches the sheet order")
+			check(slots.size() == 1 and slots[0]["id"] == "dagas_mazorca", "Elote starts with Dagas de Mazorca")
+		check(slots.size() == 1 and slots[0]["id"] == c["weapon"] and valid.has(c["weapon"])
+			and Data.WEAPONS[c["weapon"]]["type"] == "melee", c["id"] + ": fixed melee starter")
+		var only_owned := true
+		var weapon_offers := 0
+		var item_offers := 0
+		for i in 80:
+			m.roll_offers()
+			var seen := {}
+			for o in m.run["offers"]:
+				var id: String = o["ref"]["id"]
+				only_owned = only_owned and not seen.has(id)
+				seen[id] = true
+				if o["kind"] == "weapon":
+					weapon_offers += 1
+					only_owned = only_owned and valid.has(o["ref"]["id"])
+				else:
+					item_offers += 1
+					only_owned = only_owned and Data.ITEMS.has(o["ref"])
+		check(only_owned and weapon_offers > 0 and item_offers > 0, c["id"] + ": 80 rolls contain only distinct offers of its weapons and existing items")
+		while m.state != "over":
+			while m.state == "levelup":
+				m.choose_upgrade(0)
+			if m.state == "shop":
+				check(m.run["offers"].size() == 4, "shop has 4 offers (wave %d)" % m.run["wave"])
+				m.run["coins"] += 500
+				m.buy(0)
+				m.reroll()
+				m.start_wave()
+			m.run["p"]["hp"] = 9999.0
+			var t := 0.0
+			while m.state == "wave" and t < 100.0:
+				m.run["p"]["hp"] = 9999.0  # regen clamps hp to max, so refill every step
+				m.step(0.05, Vector2(cos(t), sin(t)))
+				t += 0.05
+		check(m.won and m.run["wave"] == Data.WAVES, c["id"] + ": wins after wave 10")
+		check(m.run["kills"] > 0 and m.run["score"] > 0, c["id"] + ": kills=%d score=%d" % [m.run["kills"], m.run["score"]])
+
+	# every weapon can be equipped and used
+	for k in Data.WEAPONS:
+		m.new_run(Data.WEAPONS[k].get("owner", "pastor"))
+		m.run["weapons"] = [{"id": k, "t": 0.0}]
+		m.run["p"]["hp"] = 9999.0
+		for i in 400:
+			m.run["p"]["hp"] = 9999.0
+			m.step(0.05, Vector2.ZERO)
+			if m.state != "wave": break
+		check(m.run["kills"] > 0, "weapon %s kills enemies (%d)" % [k, m.run["kills"]])
+
+	test_effects(m)
+	await test_arena_and_rounds(m)
+	test_weapon_visuals(m)
+
+	# defeat condition
+	m.new_run("pastor")
+	m.run["p"]["hp"] = 1.0
+	m.run["weapons"] = []
+	for i in 600:
+		m.step(0.05, Vector2.ZERO)
+		if m.state != "wave": break
+	check(m.state == "over" and not m.won, "player dies -> game over (defeat)")
+
+	test_market(m)
+	test_weapon_tiers(m)
+	test_leveling(m)
+	test_level_balance(m)
+	# shop rules
+	m.new_run("pastor")
+	m.end_wave()
+	check(m.state == "shop", "wave end opens shop")
+	m.run["coins"] = 0
+	check(not m.buy(0), "cannot buy without money")
+	m.run["coins"] = 1000
+	m.run["offers"][0] = {"kind": "item", "ref": Data.ITEMS[0], "price": 10, "sold": false}
+	var hp0: float = m.max_hp()
+	check(m.buy(0) and m.max_hp() == hp0 + 15.0 and m.run["coins"] == 990, "buying Aguacate: +15 max hp, pays price")
+	check(not m.buy(0), "cannot buy a sold offer")
+	var weapon: Dictionary = Data.WEAPONS[m.run["ch"]["weapon"]]
+	for i in range(1, Data.MAX_WEAPONS):
+		m.run["offers"][0] = {"kind": "weapon", "ref": weapon, "price": 10, "sold": false}
+		check(m.buy(0), "weapon purchase succeeds below cap (%d)" % i)
+	var coins: int = m.run["coins"]
+	var other: Dictionary = Data.WEAPONS[m.run["ch"]["weapons"][1]]
+	m.run["offers"][0] = {"kind": "weapon", "ref": other, "price": 10, "sold": false}
+	check(not m.buy(0) and m.run["weapons"].size() == 6 and m.run["coins"] == coins
+		and not m.run["offers"][0]["sold"] and m.run["msg"] == "Ya tienes 6 armas.", "unmatched seventh weapon rejected without paying")
+	m.run["offers"][0] = {"kind": "weapon", "ref": weapon, "price": 10, "sold": false}
+	check(m.buy(0) and m.run["weapons"].size() == 6 and m.run["weapons"][0].get("tier") == 2
+		and m.run["coins"] == coins - 10 and m.run["offers"][0]["sold"], "matching seventh weapon auto-combines and charges once")
+	m.show_shop()
+	await process_frame
+	var next := m.ui.find_child("NextWave", true, false) as Button
+	if next != null:
+		next.pressed.emit()
+	check(next != null and m.state == "wave" and m.run["wave"] == 2, "shop button starts the next wave")
+	await process_frame
+	m.music_player.stop()
+	m.music_fade_player.stop()
+	for player in m.sfx_pool:
+		player.stop()
+	await process_frame
+	m.queue_free()
+	await process_frame
+	await process_frame
+	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
+	print("RESULT: %d failures" % fails)
+	quit.call_deferred(fails)
+
+func test_polish(m) -> void:
+	var options := m.ui.find_child("Options", true, false) as Button
+	var credits := m.ui.find_child("Credits", true, false) as Button
+	check(options != null and options.text == "Opciones", "menu offers Opciones")
+	check(credits != null and credits.text == "Créditos", "menu offers Créditos")
+	check(m.has_method("load_settings"), "settings can load independently of the best score")
+	check(m.has_method("choose_music_path"), "music loader supports extension priority")
+	check(m.has_method("advance_banner"), "round feedback has a controllable lifecycle")
+	check(m.has_method("tamal_count"), "healing pickups have a separate ground cap")
+	check(m.has_method("add_floater"), "floaters have a common bounded insertion path")
+	check(m.has_method("optional_font"), "font loading supports a missing asset")
+	if not m.has_method("load_settings"):
+		return
+	var temp_base := OS.get_environment("TEMP")
+	if temp_base.is_empty():
+		temp_base = "/tmp"
+	var temp_dir := temp_base.path_join("brochacho-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	check(DirAccess.make_dir_absolute(temp_dir) == OK, "settings test creates a fresh temp directory")
+	var original_path: String = m.settings_path
+	m.settings_path = temp_dir.path_join("settings.cfg")
+	m.load_settings()
+	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false}, "absent settings default to full bus volume and windowed")
+	options.pressed.emit()
+	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
+	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
+	var fullscreen := m.ui.find_child("Fullscreen", true, false) as CheckButton
+	check(music != null and effects != null and fullscreen != null and music.min_value == 0 and music.max_value == 100 and effects.min_value == 0 and effects.max_value == 100, "options build two percent sliders and fullscreen toggle")
+	if music != null and effects != null and fullscreen != null:
+		music.value = 0
+		effects.value = 37
+		fullscreen.button_pressed = true
+		m.settings = {}
+		m.load_settings()
+		check(m.settings == {"Music": 0, "SFX": 37, "fullscreen": true}, "settings round-trip from controls through temporary config")
+		var music_bus := AudioServer.get_bus_index("Music")
+		var sfx_bus := AudioServer.get_bus_index("SFX")
+		check(music_bus >= 0 and sfx_bus >= 0 and AudioServer.is_bus_mute(music_bus) and not AudioServer.is_bus_mute(sfx_bus) and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.37)), "zero mutes music and SFX retains an independent volume")
+		check(m.music_player.bus == &"Music" and m.sfx_pool[0].bus == &"SFX", "audio players route to independent buses")
+		var f11 := InputEventKey.new()
+		f11.keycode = KEY_F11
+		f11.pressed = true
+		m._input(f11)
+		check(not m.settings["fullscreen"] and not fullscreen.button_pressed, "F11 toggles fullscreen setting and updates the visible control")
+	m.ui.find_child("CloseOptions", true, false).pressed.emit()
+	m.ui.find_child("Credits", true, false).pressed.emit()
+	var credit_lines := str(m.ui.find_child("CreditDetails", true, false).text)
+	check("Integrantes: [...]" in credit_lines and "Godot 4.7.2" in credit_lines and "ChatGPT/Gemini" in credit_lines and "Audio generado por código" in credit_lines and "Brotato" in credit_lines, "credits display team, engine, art, audio and inspiration")
+	m.ui.find_child("CloseCredits", true, false).pressed.emit()
+	check(m.state == "menu", "credits return to the menu")
+	check(m.optional_font("res://not-a-font.ttf") == ThemeDB.fallback_font, "missing font falls back to the system theme font")
+	check(ProjectSettings.get_setting("application/config/name") == "Brochacho" and ProjectSettings.get_setting("application/config/icon") == "res://assets/icon.png", "project declares the Brochacho name and icon")
+	var icon := Image.load_from_file("res://assets/icon.png")
+	check(not icon.is_empty() and icon.get_size() == Vector2i(128, 128), "project icon is a valid 128×128 PNG")
+	var available := ["music.mp3", "music.wav", "music.ogg"]
+	var exists := func(path: String) -> bool: return path.get_file() in available
+	for ext in ["ogg", "mp3", "wav"]:
+		check(m.choose_music_path("music", exists) == "res://assets/audio/music." + ext, "music preference selects " + ext)
+		available.erase("music." + ext)
+	check(m.choose_music_path("music_menu", exists).is_empty(), "missing optional track resolves to no path")
+	for stream in [AudioStreamOggVorbis.new(), AudioStreamMP3.new(), AudioStreamWAV.new()]:
+		m.configure_music_loop(stream)
+		check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD if stream is AudioStreamWAV else stream.loop, "music loop configured for " + stream.get_class())
+	var music_dir := make_temp_dir("music")
+	var original_music_dir: String = m.music_dir
+	var base_track := music_dir.path_join("music.wav")
+	write_silent_wav(base_track)
+	m.music_dir = music_dir
+	m.scan_music()
+	m.show_menu()
+	check(m.music_path == base_track and m.music_player.stream != null, "menus use the base track when the optional menu track is absent")
+	write_silent_wav(music_dir.path_join("music_menu.wav"))
+	m.scan_music()
+	m.show_menu()
+	check(m.music_path == music_dir.path_join("music_menu.wav") and m.music_player.stream != null, "menus use an available dedicated track")
+	m.music_catalog["music_menu"] = []
+	m.new_run("pastor")
+	check(m.music_path == base_track, "normal waves use the base track")
+	check(m.banner_panel.modulate.a == 0.0, "round banner starts transparent")
+	check(m.banner_label.text == "RONDA 1" and m.banner_label.mouse_filter == Control.MOUSE_FILTER_IGNORE, "round banner starts without taking input")
+	m.advance_banner(0.6)
+	check(m.banner_label.visible and m.banner_panel.modulate.a == 1.0, "round banner reaches full opacity")
+	m.advance_banner(0.5)
+	check(m.banner_panel.modulate.a > 0.0 and m.banner_panel.modulate.a < 1.0, "round banner fades near the end")
+	m.advance_banner(0.2)
+	check(not m.banner_label.visible, "round banner expires")
+	m.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(m.paused and m.ui.find_child("PausePanel", true, false) != null, "focus loss during a wave opens pause")
+	m.ui.find_child("PauseOptions", true, false).pressed.emit()
+	check(m.paused and m.ui.find_child("MusicVolume", true, false) != null, "pause opens options without resuming")
+	m.ui.find_child("CloseOptions", true, false).pressed.emit()
+	check(m.paused and m.ui.find_child("PausePanel", true, false) != null, "closing options returns to pause")
+	m.set_run_paused(false)
+	var original_chance: float = m.tamal_drop_chance
+	m.tamal_drop_chance = 1.0
+	for i in 5:
+		m.spawn_enemy("zombie")
+		var enemy: Dictionary = m.run["enemies"][-1]
+		enemy["pos"] = m.run["p"]["pos"]
+		m.damage_enemy(enemy, enemy["hp"], Vector2.ZERO)
+	check(m.tamal_count() == 3, "five guaranteed drops stop at three Tamales")
+	var tamales: Array = m.run["drops"].filter(func(d): return d.has("tamal"))
+	for drop in m.run["drops"]:
+		drop["pos"] = m.run["p"]["pos"] + Vector2(150, 0)
+	tamales[0]["pos"] = m.run["p"]["pos"]
+	m.run["p"]["hp"] = m.max_hp() / 2.0
+	m.step(0.0, Vector2.ZERO)
+	check(m.tamal_count() == 2 and is_equal_approx(m.run["p"]["hp"], m.max_hp() * 0.65) and m.run["floaters"][-1]["txt"].begins_with("+") and m.run["floaters"][-1]["kind"] == "heal", "picking up a Tamal consumes it and heals 15 percent with green feedback")
+	m.run["p"]["hp"] = m.max_hp() - 1.0
+	tamales[1]["pos"] = m.run["p"]["pos"]
+	m.step(0.0, Vector2.ZERO)
+	check(m.run["p"]["hp"] == m.max_hp() and m.run["floaters"][-1]["txt"] == "+1", "Tamal recovery clamps to missing health")
+	m.run["p"]["hp"] = 20.0
+	m.end_wave()
+	check(m.run["p"]["hp"] == 20.0 and m.tamal_count() == 0 and m.banner_label.text == "¡RONDA COMPLETADA!", "uncollected Tamales expire and completion banner survives the transition")
+	m.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not m.paused, "focus loss does not pause the shop")
+	var boss_track := music_dir.path_join("music_boss.wav")
+	write_silent_wav(boss_track)
+	m.music_catalog["music_boss"] = m.discover_music("music_boss", m.music_file_exists)
+	m.run["wave"] = 9
+	m.start_wave()
+	check(m.music_path == boss_track and m.music_player.stream == m.music_cache[boss_track], "round ten selects the dedicated boss track")
+	m.music_catalog["music_boss"] = []
+	check(m.banner_label.text == "RONDA 10" and m.run["shake"] == 0.0, "boss wave starts with round number and no headless shake")
+	m.advance_banner(1.2)
+	check(m.banner_label.visible and m.banner_label.text == "¡JEFE!: %s" % m.run["enemies"][0]["t"]["name"], "round ten follows its round banner with the named boss warning")
+	for i in 80:
+		m.add_floater(Vector2.ZERO, str(i))
+	check(m.run["floaters"].size() == 64 and m.run["floaters"][-1]["txt"] == "79", "floaters are capped and retain the newest entries")
+	m.run["bonus"]["crit"] = 1.0
+	m.hit_with_weapon(m.run["enemies"][0], 5.0, Vector2.ZERO, {})
+	check(m.run["floaters"][-1]["txt"] == "10!" and m.run["floaters"][-1]["kind"] == "crit", "critical hits show doubled damage and an exclamation")
+	m.tamal_drop_chance = original_chance
+	check(DirAccess.remove_absolute(m.settings_path) == OK and DirAccess.remove_absolute(temp_dir) == OK, "temporary settings cleaned up")
+	m.settings_path = original_path
+	m.music_dir = original_music_dir
+	m.scan_music()
+	check(remove_temp_dir(music_dir), "temporary music folder cleaned up")
+	m.show_menu()
+
+
+func make_temp_dir(tag: String) -> String:
+	var temp_base := OS.get_environment("TEMP")
+	if temp_base.is_empty():
+		temp_base = "/tmp"
+	var dir := temp_base.path_join("brochacho-%s-%d-%d" % [tag, OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_absolute(dir)
+	return dir
+
+
+func remove_temp_dir(dir: String) -> bool:
+	var ok := true
+	for file in DirAccess.get_files_at(dir):
+		ok = DirAccess.remove_absolute(dir.path_join(file)) == OK and ok
+	return DirAccess.remove_absolute(dir) == OK and ok
+
+
+# A tiny valid 16-bit mono WAV with `seconds` of silence (no big assets in tests).
+func write_silent_wav(path: String, seconds := 0.2) -> bool:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	wav.stereo = false
+	var data := PackedByteArray()
+	data.resize(int(22050 * seconds) * 2)
+	wav.data = data
+	return wav.save_to_wav(path) == OK
+
+
+func write_png(path: String, size: int, color: Color) -> bool:
+	var image := Image.create_empty(size, size, false, Image.FORMAT_RGB8)
+	image.fill(color)
+	return image.save_png(path) == OK
+
+
+func test_media(m) -> void:
+	# Variant chooser (pure): no immediate repeat, covers all, handles 0/1 variants.
+	check(Data.pick_variant(0, -1, 0.5) == -1 and Data.pick_variant(0, 2, 0.1) == -1, "variant chooser returns -1 without variants")
+	check([0.0, 0.5, 0.99].all(func(r): return Data.pick_variant(1, 0, r) == 0 and Data.pick_variant(1, -1, r) == 0), "a single variant is always chosen, even if it was the previous one")
+	var chooser_ok := true
+	for previous in range(-1, 4):
+		var seen := {}
+		for i in 100:
+			var index := Data.pick_variant(4, previous, i / 100.0)
+			chooser_ok = chooser_ok and index >= 0 and index < 4 and index != previous
+			seen[index] = true
+		chooser_ok = chooser_ok and seen.size() == (4 if previous < 0 else 3)
+	chooser_ok = chooser_ok and Data.pick_variant(4, 3, 1.0) == 2 and Data.pick_variant(4, 0, 0.0) == 1
+	check(chooser_ok, "variant chooser never repeats the previous variant and reaches every other one")
+
+	# Discovery and per-variant extension priority, without touching the disk.
+	var available := ["music_var2.mp3", "music_var2.wav", "music_var1.wav", "music_var7.ogg", "music_var7.wav", "music_var9.ogg", "music.wav", "music_menu.ogg"]
+	var exists := func(path: String) -> bool: return path.get_file() in available
+	var root: String = m.music_dir + "/"
+	check(m.discover_music("music", exists) == [root + "music.wav", root + "music_var1.wav", root + "music_var2.mp3", root + "music_var7.ogg"], "music discovery lists the plain file and variants 1-8 with ogg > mp3 > wav per variant")
+	check(m.discover_music("music_menu", exists) == [root + "music_menu.ogg"] and m.discover_music("music_boss", exists).is_empty(), "stems are discovered independently")
+
+	# Real temp folder with tiny WAVs: 3 combat tracks, 1 menu track, no boss track.
+	var dir := make_temp_dir("variants")
+	var original_dir: String = m.music_dir
+	for name in ["music", "music_var1", "music_var3", "music_menu_var2"]:
+		write_silent_wav(dir.path_join(name + ".wav"))
+	m.music_dir = dir
+	m.scan_music()
+	var combat: Array = m.music_catalog["music"]
+	check(combat == [dir.path_join("music.wav"), dir.path_join("music_var1.wav"), dir.path_join("music_var3.wav")] and m.music_catalog["music_menu"] == [dir.path_join("music_menu_var2.wav")] and m.music_catalog["music_boss"].is_empty(), "temp folder: variants discovered, gaps allowed")
+	m.show_menu()
+	var menu_track: String = m.music_path
+	var loads: int = m.music_loads
+	var plays: int = m.music_plays
+	var stream: AudioStream = m.music_player.stream
+	check(menu_track == dir.path_join("music_menu_var2.wav") and stream is AudioStreamWAV and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_end == roundi(stream.get_length() * stream.mix_rate) and stream.loop_end > 0, "menu plays its variant, loaded from the folder and looping over its whole length")
+	var menu_states := true
+	for screen in ["show_options", "show_credits", "show_menu", "show_how_to", "show_character_select", "show_menu"]:
+		m.call(screen)
+		menu_states = menu_states and m.desired_music_stem() == "music_menu" and m.music_path == menu_track
+	m.sync_music()
+	check(menu_states and m.music_loads == loads and m.music_plays == plays and m.music_player.stream == stream, "menus keep the menu stem and never reload or restart the right track")
+	m.new_run("pastor")
+	check(m.desired_music_stem() == "music" and m.music_path in combat, "a round plays a combat variant")
+	var previous: String = m.music_path
+	var no_repeat := true
+	var seen := {previous: true}
+	var cache_bounded := true
+	for i in 30:
+		m.run["wave"] = 1
+		m.start_wave()
+		no_repeat = no_repeat and m.music_path != previous and m.music_path in combat
+		cache_bounded = cache_bounded and m.music_cache.size() <= 2 and m.music_cache.has(m.music_path)
+		previous = m.music_path
+		seen[previous] = true
+	check(no_repeat and seen.size() == 3, "each round start picks a combat variant without an immediate repeat (%d seen)" % seen.size())
+	check(cache_bounded, "at most the current and previous tracks stay loaded")
+	m.run["wave"] = Data.WAVES - 1
+	m.start_wave()
+	check(m.desired_music_stem() == "music_boss" and m.music_stem == "music" and m.music_path in combat, "round ten without boss tracks falls back to combat music")
+	m.end_wave()
+	check(m.desired_music_stem() == "music_menu" and m.music_path == menu_track, "leaving the round returns to the menu music")
+	m.music_dir = original_dir
+	m.scan_music()
+	check(remove_temp_dir(dir), "temporary variant folder cleaned up")
+
+	# Only the old single music.wav: every state uses it without reloading or restarting.
+	var single := make_temp_dir("single")
+	write_silent_wav(single.path_join("music.wav"))
+	m.music_dir = single
+	m.scan_music()
+	m.show_menu()
+	loads = m.music_loads
+	plays = m.music_plays
+	var single_ok: bool = m.music_path == single.path_join("music.wav")
+	m.new_run("pastor")
+	single_ok = single_ok and m.music_path == single.path_join("music.wav")
+	m.run["wave"] = Data.WAVES - 1
+	m.start_wave()
+	single_ok = single_ok and m.music_path == single.path_join("music.wav")
+	check(single_ok and m.music_loads == loads and m.music_plays == plays, "only music.wav: menus, rounds and boss reuse it without reloading or restarting")
+	m.music_dir = original_dir
+	m.scan_music()
+	check(remove_temp_dir(single), "temporary single-track folder cleaned up")
+	m.show_menu()
+	check(m.music_path in m.music_catalog["music_menu"] and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "real menu music returns, cache stays bounded and both players use the Music bus")
+
+	# Ground: variants -> ground.png -> procedural, loaded lazily with its own RNG.
+	var arena := make_temp_dir("arena")
+	var original_arena: String = m.arena_dir
+	m.arena_dir = arena
+	m.scan_ground()
+	m.choose_ground()
+	var procedural_ok: bool = m.ground_variants.is_empty() and m.ground_index == -1 and m.arena_ground == m.arena_procedural
+	write_png(arena.path_join("ground.png"), 4, Color.DIM_GRAY)
+	m.scan_ground()
+	m.choose_ground()
+	var slot_ok: bool = m.ground_index == -1 and m.arena_ground != m.arena_procedural and m.arena_ground.get_size() == Vector2(4, 4)
+	write_png(arena.path_join("ground_var1.png"), 8, Color.SADDLE_BROWN)
+	write_png(arena.path_join("ground_var2.png"), 6, Color.DARK_OLIVE_GREEN)
+	m.scan_ground()
+	m.choose_ground()
+	var first: int = m.ground_index
+	var variant_ok: bool = m.ground_variants.size() == 2 and first in [0, 1] and m.arena_ground.get_size() == Vector2([8, 6][first], [8, 6][first])
+	m.choose_ground()
+	variant_ok = variant_ok and m.ground_index == 1 - first
+	check(procedural_ok and slot_ok and variant_ok, "ground fallback chain: variants, then ground.png, then procedural dirt")
+	for path in m.ground_cache.keys():
+		if not path.begins_with("res://"):
+			m.ground_cache.erase(path)
+	m.arena_dir = original_arena
+	m.scan_ground()
+	check(remove_temp_dir(arena), "temporary arena folder cleaned up")
+	m.choose_ground()
+	var ground_previous: int = m.ground_index
+	var ground_seen := {ground_previous: true}
+	var ground_ok := ground_previous >= 0
+	for i in 40:
+		m.choose_ground()
+		ground_ok = ground_ok and m.ground_index != ground_previous and m.arena_ground == m.ground_cache[m.ground_variants[m.ground_index]]
+		ground_previous = m.ground_index
+		ground_seen[ground_previous] = true
+	check(ground_ok and ground_seen.size() == 4 and m.ground_cache.size() == 4 and m.arena_ground.get_size() == Vector2(1024, 1024), "rounds cycle the 4 imported 1024 px grounds without an immediate repeat")
+	var dims: Array = m.ground_variants.map(func(path): return m.ground_dims.get(path, -1.0))
+	check(dims.all(func(d): return d >= 0.0 and d <= m.GROUND_MAX_DIM) and dims.max() - dims.min() > 0.2 and dims[3] == dims.max(), "brighter ground variants get a stronger dark overlay %s" % [dims])
+	seed(77)
+	var roll := randf()
+	seed(77)
+	var combat_before: int = m.combat_rng.state
+	m.choose_ground()
+	m.sync_music(true)
+	check(randf() == roll and m.combat_rng.state == combat_before, "ground and music picks do not consume gameplay random numbers")
+
+	# Healing Tamal pickup icon and its code-drawn fallback.
+	check(m.tamal_icon != null and m.tamal_icon.get_size() == Vector2(128, 128) and m.TAMAL_ICON_SIZE >= 34.0 and m.TAMAL_ICON_SIZE <= 40.0, "Tamal pickup uses the 128 px art drawn at 34-40 px")
+	var icon: Texture2D = m.tamal_icon
+	m.new_run("pastor")
+	m.run["drops"].append({"pos": m.run["p"]["pos"] + Vector2(60, 0), "tamal": true})
+	m.tamal_icon = null
+	m.queue_redraw()
+	await process_frame
+	await process_frame
+	m.tamal_icon = icon
+	m.queue_redraw()
+	await process_frame
+	check(m.state == "wave" and m.tamal_count() == 1, "Tamal draws with and without the icon file")
+	m.show_menu()
+
+
+func test_leveling(m) -> void:
+	var xp_to_next := Callable(Data, "xp_to_next")
+	var odds := Callable(Data, "upgrade_tier_odds")
+	var tier := Callable(Data, "upgrade_tier")
+	var hud := Callable(m, "xp_hud_data")
+	var choose := Callable(m, "choose_upgrade")
+	var reroll_upgrade := Callable(m, "reroll_upgrade")
+	var cost := Callable(m, "upgrade_reroll_cost")
+	var monotonic := xp_to_next.is_valid()
+	if monotonic:
+		for level in range(1, 30):
+			monotonic = monotonic and xp_to_next.call(level) < xp_to_next.call(level + 1)
+	check(monotonic, "XP curve grows at every level")
+	var normalized := odds.is_valid() and tier.is_valid()
+	if normalized:
+		for level in [1, 2, 10, 99]:
+			for luck in [-5.0, 0.0, 0.5, 5.0]:
+				var weights: Array = odds.call(level, luck)
+				normalized = normalized and weights.size() == 4 and is_equal_approx(weights.reduce(func(a, b): return a + b, 0.0), 1.0) and weights.all(func(w): return w >= 0.0)
+		var rng := RandomNumberGenerator.new()
+		var sums := []
+		for params in [[2, 0.0], [10, 0.0], [2, 0.8]]:
+			rng.seed = 410
+			var total := 0
+			for i in 1000:
+				total += int(tier.call(params[0], params[1], rng.randf()))
+			sums.append(total)
+		normalized = normalized and sums[0] < sums[1] and sums[0] < sums[2]
+	check(normalized, "tier odds normalize and seeded draws improve with level and luck")
+
+	m.new_run("pastor")
+	m.run["bonus"]["pickup"] = 0.3
+	m.run["bonus"]["xp_gain"] = 0.5
+	m.spawn_enemy("bloater")
+	var enemy: Dictionary = m.run["enemies"].back()
+	enemy["pos"] = m.run["p"]["pos"] + Vector2(112, 0)
+	m.damage_enemy(enemy, 999, Vector2.ZERO)
+	var gems: Array = m.run["drops"].filter(func(drop): return drop.has("xp"))
+	var origin: Vector2 = gems[0]["pos"] if not gems.is_empty() else Vector2.ZERO
+	check(gems.size() == 1 and gems[0]["xp"] == 3, "bloater death drops a 3 XP gem alongside its coin")
+	m.step(0.05, Vector2.ZERO)
+	check(gems.size() == 1 and gems[0]["pos"].x < origin.x and m.run["xp"] == 0, "pickup range attracts the gem without awarding distant XP")
+	for i in 10:
+		m.step(0.05, Vector2.ZERO)
+	check(is_equal_approx(m.run["xp"], 4.5), "collected gem grants fractional XP scaled by xp_gain")
+	if not (xp_to_next.is_valid() and hud.is_valid() and choose.is_valid() and reroll_upgrade.is_valid() and cost.is_valid()):
+		check(false, "level-up progression, HUD and selection interfaces exist")
+		return
+	var hp: float = m.max_hp()
+	m.run["bonus"]["xp_gain"] = 0.0
+	m.run["drops"].append({"pos": m.run["p"]["pos"], "xp": xp_to_next.call(1) + xp_to_next.call(2) + xp_to_next.call(3)})
+	m.step(0.01, Vector2.ZERO)
+	check(m.run["level"] == 4 and m.max_hp() == hp + 3 and m.run["pending_upgrades"] == [2, 3, 4], "large grant adds one PS and queues one ordered choice per level")
+	var bar: Dictionary = hud.call()
+	check(bar["level"] == 4 and bar["xp"] == m.run["xp"] and bar["target"] == xp_to_next.call(4) and is_equal_approx(bar["fill"], bar["xp"] / bar["target"]), "HUD has actual XP, threshold, fill and level")
+	m.end_wave()
+	check(m.state == "levelup" and m.run["offers"].is_empty(), "wave end opens choices before generating shop")
+	var cards := m.ui.find_child("UpgradeCards", true, false) as Control
+	var offers: Array = m.run["upgrade_offers"]
+	var distinct := {}
+	for offer in offers:
+		distinct[offer["id"]] = true
+	check(cards != null and cards.get_child_count() == 4 and distinct.size() == 4, "four distinct upgrade cards build")
+	m.run["coins"] = 0
+	var before: Array = offers.duplicate(true)
+	check(not reroll_upgrade.call() and m.run["coins"] == 0 and m.run["upgrade_offers"] == before and m.run["pending_upgrades"] == [2, 3, 4] and m.run["msg"] == "No te alcanza para repetir.", "poor reroll preserves coins, queue and offers and shows the error")
+	var price: int = cost.call()
+	m.run["coins"] = price
+	check(reroll_upgrade.call() and m.run["coins"] == 0 and m.run["upgrade_offers"] != before and m.run["pending_upgrades"] == [2, 3, 4], "paid reroll charges exact cost and does not consume a choice")
+	var expected: Dictionary = m.run["bonus"].duplicate()
+	for key in m.run["upgrade_offers"][0]["mods"]:
+		expected[key] += m.run["upgrade_offers"][0]["mods"][key]
+	var button := m.ui.find_child("ChooseUpgrade0", true, false) as Button
+	if button != null:
+		button.pressed.emit()
+	check(button != null and m.run["bonus"] == expected and m.run["pending_upgrades"] == [3, 4] and m.run["upgrades"].size() == 1 and cost.call() > price, "choosing applies exact stats and queues the next higher-cost screen")
+	check(m.ui.find_child("UpgradeTitle", true, false).text == "¡Más nivel! (2 de 3 pendientes)", "next screen shows ordered choice counter")
+	check(choose.call(0) and m.state == "levelup" and m.run["pending_upgrades"] == [4], "second choice advances to the third screen")
+	check(choose.call(0) and m.state == "shop" and m.run["pending_upgrades"].is_empty() and m.run["upgrades"].size() == 3 and not choose.call(0), "last choice opens shop and cannot be consumed twice")
+	m.start_wave()
+	check(m.run["level"] == 4 and m.run["xp"] == bar["xp"], "level and overflow XP persist across rounds")
+	m.restart_from_pause()
+	check(m.run["level"] == 1 and m.run["xp"] == 0 and m.run["upgrades"].is_empty() and m.run["pending_upgrades"].is_empty(), "restart clears level, XP and upgrades")
+
+func test_level_balance(m) -> void:
+	seed(7328)
+	m.shop_rng.seed = 7328
+	m.upgrade_rng.seed = 7328
+	m.combat_rng.seed = 7328
+	m.new_run("pastor")
+	var levels := []
+	var priorities := {"regen": 4.0, "armor": 2.0, "hp": 0.3, "dmg": 10.0, "atk_speed": 10.0}
+	for wave in range(1, Data.WAVES + 1):
+		for tick in ceili(Data.wave_time(wave) / 0.05) + 2:
+			if m.state != "wave":
+				break
+			m.step(0.05, balance_direction(m))
+		levels.append(m.run["level"])
+		while m.state == "levelup":
+			var best := 0
+			var rating := -1.0
+			for i in m.run["upgrade_offers"].size():
+				var mods: Dictionary = m.run["upgrade_offers"][i]["mods"]
+				var score := 0.0
+				for key in mods:
+					score += priorities.get(key, 0.1) * mods[key]
+				if score > rating:
+					rating = score
+					best = i
+			if not m.choose_upgrade(best):
+				break
+		if m.state != "shop":
+			break
+		for i in m.run["offers"].size():
+			if m.run["offers"][i]["kind"] == "weapon":
+				m.buy(i)
+		for i in m.run["offers"].size():
+			if m.run["offers"][i]["kind"] == "item":
+				m.buy(i)
+		m.start_wave()
+	check(m.won and m.state == "over" and levels.size() == 10 and levels.back() >= 6,
+		"default run reaches at least LV.6 by round 10: levels=%s, kills=%d" % [levels, m.run["kills"]])
+	var consumed: Array = m.run["upgrades"].map(func(choice): return choice["level"])
+	check(m.run["pending_upgrades"].is_empty() and consumed == range(2, m.run["level"] + 1), "every earned choice, including final-round choices, is consumed once in order")
+
+# Hold position to hit with the starter; dodge clusters before they make contact.
+func balance_direction(m) -> Vector2:
+	var position: Vector2 = m.run["p"]["pos"]
+	var arena := Data.ARENA_RECT.grow(-Data.ARENA_PLAYER_MARGIN)
+	var threats := []
+	for enemy in m.run["enemies"]:
+		var at: Vector2 = enemy["pos"]
+		if enemy["hp"] > 0.0 and at.distance_to(position) < 115.0:
+			threats.append([at.move_toward(position, float(enemy["t"]["speed"]) * 0.14), enemy["t"]["size"]])
+	var best := Vector2.ZERO
+	var best_cost := INF
+	for i in 9:
+		var dir := Vector2.ZERO if i == 0 else Vector2.from_angle((i - 1) * TAU / 8.0)
+		var candidate := (position + dir * 35.0).clamp(arena.position, arena.end)
+		var cost: float = candidate.distance_to(arena.get_center()) * 0.014 + (0.0 if i == 0 else 1.5)
+		for threat in threats:
+			var clearance: float = candidate.distance_to(threat[0]) - threat[1]
+			cost += pow(maxf(0.0, 32.0 - clearance), 2) * 0.12
+		if cost < best_cost:
+			best_cost = cost
+			best = dir
+	return best
+
+func offer_item(item: Dictionary) -> Dictionary:
+	return {"kind": "item", "ref": item, "price": 10, "sold": false}
+
+
+func test_market(m) -> void:
+	var ids := {}
+	var trades := 0
+	var valid := true
+	for item in Data.ITEMS:
+		var id: String = item.get("id", "")
+		var rarity: int = item.get("rarity", 0)
+		var mods: Dictionary = item.get("mods", {})
+		valid = valid and not id.is_empty() and not ids.has(id) and rarity >= 1 and rarity <= 4
+		ids[id] = true
+		if mods.values().any(func(value): return value < 0):
+			trades += 1
+	check(Data.ITEMS.size() == 28 and valid, "28 unique items with valid rarities")
+	check(trades >= 17, "at least 60% of items have trade-offs")
+	var has_market: bool = m.has_method("rarity_odds") and m.has_method("roll_item") and m.has_method("toggle_lock")
+	check(has_market, "market exposes rarity odds, seeded item rolls and card locks")
+	if not has_market:
+		return
+	for item in Data.ITEMS:
+		m.new_run("pastor")
+		m.end_wave()
+		m.run["coins"] = 1000
+		var expected: Dictionary = m.run["bonus"].duplicate()
+		var mods: Dictionary = item["mods"]
+		var ok := true
+		var consumable: bool = item.get("special") == "heal"
+		check((mods.size() >= 1 and mods.size() <= 3) or consumable, item["id"] + ": valid modifier count")
+		var rebate: int = 8 if item.get("special") == "rebate" else 0
+		var sample_count := mini(2, item.get("max", 2))
+		for n in sample_count:
+			m.run["offers"][0] = offer_item(item)
+			if consumable:
+				m.run["p"]["hp"] = 1.0
+			ok = m.buy(0) and ok
+			for key in mods:
+				expected[key] += mods[key]
+			ok = ok and m.run["bonus"] == expected and m.run["coins"] == 1000 - (10 - rebate) * (n + 1)
+			ok = ok and m.run["items"].get(item["id"], 0) == (0 if consumable else n + 1)
+			if consumable:
+				ok = ok and m.run["p"]["hp"] == m.max_hp()
+		check(ok, item["id"] + ": buys and stacks exact mods or consumes immediately")
+		if item.has("max"):
+			for n in range(sample_count, item["max"]):
+				m.run["offers"][0] = offer_item(item)
+				ok = m.buy(0) and ok
+			var before: Dictionary = m.run["bonus"].duplicate()
+			var coins: int = m.run["coins"]
+			m.run["offers"][0] = offer_item(item)
+			check(ok and not m.buy(0) and m.run["bonus"] == before and m.run["coins"] == coins
+				and m.run["items"][item["id"]] == item["max"] and not m.run["offers"][0]["sold"],
+				item["id"] + ": rejects purchase at stack cap without changes")
+	var good_odds := true
+	for wave in range(1, 10):
+		for luck in [-0.5, 0.0, 0.25, 1.0]:
+			var odds: Array = m.rarity_odds(wave, luck)
+			var next_wave: Array = m.rarity_odds(wave + 1, luck)
+			var more_luck: Array = m.rarity_odds(wave, luck + 0.05)
+			good_odds = good_odds and odds.size() == 4 and is_equal_approx(odds.reduce(func(a, b): return a + b, 0.0), 1.0)
+			for i in 4:
+				good_odds = good_odds and odds[i] >= 0.0
+				if i > 0:
+					good_odds = good_odds and next_wave[i] > odds[i] and more_luck[i] >= odds[i]
+	check(good_odds and m.rarity_odds(4, 0.3)[0] < m.rarity_odds(4, 0.0)[0], "rarity odds normalize and improve with wave and luck")
+	var rolls := []
+	for n in 2:
+		var batch := []
+		m.shop_rng.seed = 100
+		for i in 30:
+			batch.append(m.roll_item(5, 0.2)["id"])
+		rolls.append(batch)
+	check(rolls[0] == rolls[1] and rolls[0].any(func(id): return id != rolls[0][0]), "seeded item rolls repeat a varied sequence")
+
+	for c in Data.CHARACTERS:
+		m.new_run(c["id"])
+		m.end_wave()
+		var tabs := m.ui.find_child("StatsTabs", true, false) as TabContainer
+		check(tabs != null and tabs.get_tab_title(0) == "Principal" and tabs.get_tab_title(1) == "Secundaria"
+			and m.ui.find_child("Offers", true, false).get_child_count() == 4, c["id"] + ": shop and both stats tabs build")
+	m.run["coins"] = 100
+	var old: Array = m.run["offers"].map(func(o): return o["ref"]["id"])
+	var locked: Dictionary = m.run["offers"][0].duplicate()
+	m.ui.find_child("Lock0", true, false).pressed.emit()
+	check(m.ui.find_child("Lock0", true, false).button_pressed, "lock button reflects the locked offer")
+	check(m.reroll() and m.run["coins"] == 97 and m.run["offers"][0]["ref"] == locked["ref"]
+		and m.run["offers"][0]["price"] == locked["price"], "locked card survives paid reroll")
+	var changed := true
+	for i in range(1, 4):
+		changed = changed and m.run["offers"][i]["ref"]["id"] not in old
+	check(changed, "unlocked offers change on reroll")
+	check(m.reroll() and m.run["coins"] == 93, "reroll cost increases")
+	var offers: Array = m.run["offers"].duplicate(true)
+	m.run["coins"] = 0
+	check(not m.reroll() and m.run["coins"] == 0 and m.reroll_cost() == 5 and m.run["offers"] == offers,
+		"unaffordable reroll preserves offers and cost")
+	m.run["coins"] = 93
+	m.start_wave()
+	m.end_wave()
+	check(m.run["offers"][0]["ref"] == locked["ref"] and m.run["offers"][0]["price"] == locked["price"]
+		and m.run["offers"][0]["locked"] and m.run["coins"] == 93, "locked offer carries to next round without refund")
+	m.start_wave()
+	m.set_run_paused(true)
+	check(m.ui.find_child("StatsTabs", true, false) is TabContainer, "pause shares the shop stats tabs")
+
+	m.new_run("pastor")
+	m.run["bonus"]["crit"] = 1.0
+	m.run["bonus"]["lifesteal"] = 1.0
+	m.combat_rng.seed = 95
+	m.run["p"]["hp"] = 10.0
+	m.spawn_enemy("boss")
+	var enemy: Dictionary = m.run["enemies"][0]
+	var hp: float = enemy["hp"]
+	m.hit_with_weapon(enemy, 5.0, Vector2.ZERO, Data.WEAPONS["cuchillo"])
+	check(enemy["hp"] == hp - 10.0 and m.run["p"]["hp"] == 11.0, "100% crit doubles damage and lifesteal heals one PS")
+	m.run["enemies"].clear()
+	m.run["weapons"].clear()
+	m.run["bonus"]["armor"] = 15.0
+	m.spawn_enemy("zombie")
+	m.run["enemies"][0]["pos"] = m.run["p"]["pos"]
+	m.step(0.01, Vector2.ZERO)
+	check(m.run["p"]["hp"] == 8.5, "15 armor halves actual contact damage")
+	m.run["enemies"].clear()
+	var pos: Vector2 = m.run["p"]["pos"]
+	m.run["drops"] = [{"pos": pos + Vector2(100, 0), "v": 1}]
+	m.step(0.05, Vector2.ZERO)
+	var original: Vector2 = m.run["drops"][0]["pos"]
+	m.run["bonus"]["pickup"] = 0.5
+	m.step(0.05, Vector2.ZERO)
+	check(original == pos + Vector2(100, 0) and m.run["drops"][0]["pos"].x < original.x, "pickup range attracts coins farther out")
+	m.run["bonus"]["coin_gain"] = 0.5
+	var coins: int = m.run["coins"]
+	m.run["drops"] = [{"pos": pos, "v": 2}, {"pos": pos + Vector2(30, 0), "v": 1}]
+	m.step(0.0, Vector2.ZERO)
+	check(m.run["coins"] == coins + 3, "coin gain multiplies coin pickup")
+	m.end_wave()
+	check(m.run["coins"] == coins + 4, "end-of-wave coin gain preserves fractional carry")
+	var pinata: Dictionary = Data.ITEMS.filter(func(item): return item.get("special") == "extra_coin")[0]
+	m.run["offers"][0] = offer_item(pinata)
+	check(m.buy(0), "Piñata can be purchased")
+	m.start_wave()
+	m.combat_rng.seed = 42
+	for i in 30:
+		m.spawn_enemy("zombie")
+		m.damage_enemy(m.run["enemies"].back(), 999.0, Vector2.ZERO)
+	var coin_drops: Array = m.run["drops"].filter(func(drop): return drop.has("v"))
+	check(coin_drops.size() > 30 and coin_drops.size() < 60
+		and coin_drops.all(func(drop): return drop["v"] == 1), "Piñata sometimes drops one extra coin")
+
+
+func test_selection(m) -> void:
+	var play := m.ui.find_child("Play", true, false) as Button
+	check(play != null, "main menu builds Jugar")
+	if play == null:
+		return
+	m.ui.find_child("HowTo", true, false).pressed.emit()
+	check(m.ui.find_child("HelpPanel", true, false) != null, "Cómo jugar opens an overlay")
+	m.ui.find_child("CloseHelp", true, false).pressed.emit()
+	play.pressed.emit()
+	var cards := m.ui.find_child("CharacterGrid", true, false) as GridContainer
+	check(m.state == "select_character" and cards != null and cards.get_child_count() == 6,
+		"character screen builds five portraits and a random tile")
+	var next := m.ui.find_child("Next", true, false) as Button
+	check(next.disabled, "character screen requires a selection")
+	cards.get_node("burrito").mouse_entered.emit()
+	var preview := m.ui.find_child("CharacterPreview", true, false) as VBoxContainer
+	check(next.disabled and preview.get_node("PreviewName").text == "Burrito Tanque",
+		"hover previews a character without selecting it")
+	cards.get_node("burrito").mouse_exited.emit()
+	check(preview.get_node_or_null("PreviewName") == null, "leaving a portrait restores the unselected preview")
+	cards.get_node("Random").pressed.emit()
+	check(Data.CHARACTERS.any(func(c): return c["id"] == m.selected_character), "Al azar picks a valid character")
+	cards.get_node("pastor").pressed.emit()
+	next.pressed.emit()
+	var weapons := m.ui.find_child("WeaponGrid", true, false) as GridContainer
+	check(m.state == "select_weapon" and weapons.get_child_count() == 8
+		and weapons.get_node("cuchillo").button_pressed, "weapon screen builds eight tiles and preselects the default")
+	weapons.get_node("escopeta_tortillas").pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	check(m.state == "select_danger" and m.ui.find_child("DangerGrid", true, false).get_child_count() == 3,
+		"danger screen builds three choices")
+	m.ui.find_child("Danger2", true, false).pressed.emit()
+	m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.state == "select_weapon" and m.ui.find_child("escopeta_tortillas", true, false).button_pressed,
+		"Atrás restores the selected weapon")
+	m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.state == "select_character" and m.ui.find_child("pastor", true, false).button_pressed,
+		"Atrás restores the selected character")
+	m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.state == "menu", "Atrás returns to the main menu")
+	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("pastor", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("escopeta_tortillas", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("Danger2", true, false).pressed.emit()
+	m.ui.find_child("Begin", true, false).pressed.emit()
+	check(m.state == "wave" and m.run["ch"]["id"] == "pastor" and m.run["wave"] == 1
+		and m.run["danger"] == 2 and m.run["weapons"].size() == 1
+		and m.run["weapons"][0]["id"] == "escopeta_tortillas", "selection starts the chosen run")
+	m.set_run_paused(true)
+	var panel := m.ui.find_child("PausePanel", true, false) as PanelContainer
+	check(panel != null and panel.find_child("RunSummary", true, false).text.contains("Peligro 2"),
+		"pause shows the selected danger")
+	panel.find_child("Restart", true, false).pressed.emit()
+	check(m.run["danger"] == 2 and m.run["weapons"][0]["id"] == "escopeta_tortillas",
+		"restart preserves danger and starting weapon")
+
+
+func test_danger(m) -> void:
+	var counts := []
+	for danger in 3:
+		m.new_run("pastor", "pinas", danger)
+		m.spawn_enemy("zombie")
+		var enemy: Dictionary = m.run["enemies"][0]
+		var scale := 1.0 + 0.25 * danger
+		check(is_equal_approx(enemy["hp"], 12.0 * scale) and is_equal_approx(enemy["dmg"], 5.0 * scale),
+			"Peligro %d scales enemy HP and contact damage" % danger)
+		var early := true
+		for i in 19:
+			m.spawn_enemy("zombie")
+		for e in m.run["enemies"]:
+			early = early and not e.get("elite", false)
+		check(early, "Peligro %d has no elites in round 1" % danger)
+
+		m.run["wave"] = 2
+		m.start_wave()
+		var first: int = m.next_id
+		m.run["weapons"].clear()
+		while m.state == "wave":
+			m.run["p"]["inv"] = 1.0
+			m.step(0.05, Vector2.ZERO)
+		counts.append(m.next_id - first)
+
+		m.run["wave"] = 2
+		m.start_wave()
+		for i in 20:
+			m.spawn_enemy("runner")
+		var elites: Array = m.run["enemies"].filter(func(e): return e.get("elite", false))
+		check(elites.size() == (2 if danger == 2 else 0), "Peligro %d elite cadence in round 3" % danger)
+		if danger == 2 and not elites.is_empty():
+			var elite: Dictionary = elites[0]
+			check(elite["type"] == "zombie" and is_equal_approx(elite["hp"], 12.0 * 1.36 * 1.5 * 2.5)
+				and is_equal_approx(elite["dmg"], 5.0 * 1.08 * 1.5 * 1.5)
+				and elite["t"]["size"] > Data.ENEMIES["zombie"]["size"], "elite has the zombie type and boosted stats")
+			m.damage_enemy(elite, elite["hp"], Vector2.ZERO)
+			var coin_drops: Array = m.run["drops"].filter(func(drop): return drop.has("v"))
+			check(coin_drops.back()["v"] == 2, "elite drops double coins")
+			check(m.run["drops"].back()["xp"] == 2, "elite drops double XP")
+	check(counts[0] < counts[1] and counts[1] < counts[2], "round 3 spawn totals increase by danger: %s" % [counts])
+	for c in Data.CHARACTERS:
+		for id in c["weapons"]:
+			m.new_run(c["id"], id)
+			var slots: Array = m.run["weapons"]
+			check(m.state == "wave" and m.run["wave"] == 1 and slots.size() == 1 and slots[0]["id"] == id
+				and m.run["ch"]["id"] == c["id"] and m.run["danger"] == 0, "%s starts with %s" % [c["id"], id])
+
+
+func test_weapon_visuals(m) -> void:
+	for id in Data.WEAPONS:
+		var w: Dictionary = Data.WEAPONS[id]
+		m.new_run(w["owner"])
+		var slot := {"id": id, "t": 0.0}
+		m.run["weapons"] = [slot]
+		m.run["spawn_t"] = 99.0
+		m.spawn_enemy("boss")
+		m.run["enemies"][0]["pos"] = m.run["p"]["pos"] + Vector2(95.0, 0)
+		m.fire_weapons(0.0)
+		check(m.has_method("projectile_color") and m.projectile_color(w) is Color, id + ": projectile palette")
+		var melee: bool = w["type"] == "melee"
+		var key := "swing" if melee else "recoil"
+		var duration := 0.18 if melee else 0.12
+		check(is_equal_approx(slot.get(key, 0.0), duration), id + ": attack animation starts")
+		if not melee:
+			check(is_equal_approx(slot.get("muzzle", 0.0), 0.08) and not m.run["bullets"].is_empty(), id + ": muzzle flash and projectile start")
+		m.step(0.05, Vector2.ZERO)
+		check(is_equal_approx(slot.get(key, -1.0), duration - 0.05), id + ": attack animation advances")
+		if not melee:
+			check(is_equal_approx(slot.get("muzzle", -1.0), 0.03), id + ": muzzle flash advances")
+		# Keep the faster weapons from firing again during the expiry check.
+		slot["t"] = 1.0
+		m.step(0.04, Vector2.ZERO)
+		if not melee:
+			check(slot.get("muzzle", -1.0) == 0.0 and slot.get("recoil", 0.0) > 0.0, id + ": flash ends before recoil")
+		m.step(0.10, Vector2.ZERO)
+		check(slot.get(key, -1.0) == 0.0, id + ": attack animation ends")
+		if id == "trompo_giratorio":
+			check(m.has_method("swing_angle") and is_equal_approx(m.swing_angle(w, 1.0) - m.swing_angle(w, 0.0), TAU), "trompo visual makes one full turn")
+
+	m.new_run("burrito")
+	m.run["spawn_t"] = 99.0
+	m.run["weapons"] = []
+	m.spawn_enemy("boss")
+	var e: Dictionary = m.run["enemies"][0]
+	e["pos"] = m.run["p"]["pos"] + Vector2(180, 0)
+	m.damage_enemy(e, 1.0, Vector2.ZERO)
+	var particles: Array = m.run.get("particles", [])
+	check(particles.size() >= 3 and particles.size() <= 5 and e["flash"] > 0.0, "enemy hit emits 3–5 sparks and flashes")
+	for i in 250:
+		m.damage_enemy(e, 1.0, Vector2.ZERO)
+	check(m.run.get("particles", []).size() == 200, "hit particles are capped at 200")
+	m.explode_at({"pos": e["pos"], "explode": 50.0, "dmg": 1.0, "weapon": Data.WEAPONS["canon_arroz"]})
+	var fx: Array = m.run["fx"]
+	check(not fx.is_empty() and fx.back()["kind"] == "boom" and fx.back().get("color") is Color, "explosion emits a tinted shockwave")
+	check(m.run.get("shake", -1.0) == 0.0, "screen shake is disabled headless")
+	m.step(0.35, Vector2.ZERO)
+	check(m.run.get("particles", []).is_empty() and m.run["fx"].is_empty(), "sparks and shockwave expire")
+
+
+# Use a durable enemy at a controlled distance, without interference from spawns.
+func effect_target(m, owner: String, id: String, distance: float) -> Dictionary:
+	m.new_run(owner)
+	m.run["weapons"] = [{"id": id, "t": 0.0}]
+	m.run["spawn_t"] = 99.0
+	m.spawn_enemy("boss")
+	var e: Dictionary = m.run["enemies"][0]
+	e["pos"] = m.run["p"]["pos"] + Vector2(distance, 0)
+	m.fire_weapons(0.0)
+	m.run["weapons"] = []
+	return e
+
+
+func test_effects(m) -> void:
+	if Data.WEAPONS.has("trompo_giratorio"):
+		var front := effect_target(m, "pastor", "trompo_giratorio", 65.0)
+		m.spawn_enemy("boss")
+		var behind: Dictionary = m.run["enemies"][1]
+		behind["pos"] = m.run["p"]["pos"] - Vector2(70.0, 0)
+		var hp: float = front["hp"]
+		m.run["weapons"] = [{"id": "trompo_giratorio", "t": 0.0}]
+		m.fire_weapons(0.0)
+		check(front["hp"] < hp and behind["hp"] < behind["max_hp"], "trompo hits in front and behind")
+	else:
+		check(false, "spinning trompo weapon exists")
+
+	if Data.WEAPONS.has("canon_arroz"):
+		var front := effect_target(m, "burrito", "canon_arroz", 170.0)
+		m.spawn_enemy("boss")
+		var distant: Dictionary = m.run["enemies"][1]
+		distant["pos"] = front["pos"] + Vector2(0, 125)
+		m.update_bullets(0.2)
+		check(front["hp"] == front["max_hp"], "rice cannon projectile takes time to arrive")
+		for i in 60:
+			m.update_bullets(0.01)
+		check(front["hp"] < front["max_hp"] and distant["hp"] < distant["max_hp"], "rice cannon hits distant enemies with its large blast")
+	else:
+		check(false, "rice cannon weapon exists")
+
+	if Data.WEAPONS.has("escudo_picos"):
+		var e := effect_target(m, "burrito", "escudo_picos", 52.0)
+		var pos: Vector2 = e["pos"]
+		m.step(0.75, Vector2.ZERO)
+		check(e["hp"] < e["max_hp"] and e["pos"] == pos, "shield stops enemy movement for at least 0.75s")
+		m.step(0.15, Vector2.ZERO)
+		check(e["pos"].x < pos.x, "enemy moves again after stun")
+	else:
+		check(false, "shield stun weapon exists")
+
+	if Data.WEAPONS.has("plancha_caliente"):
+		var e := effect_target(m, "quesadilla", "plancha_caliente", 65.0)
+		var hp: float = e["hp"]
+		m.step(2.9, Vector2.ZERO)
+		check(e["hp"] < hp, "griddle damages over time after the initial hit")
+		hp = e["hp"]
+		m.step(0.2, Vector2.ZERO)
+		check(e["hp"] < hp, "burn deals damage through the end of its 3s duration")
+		hp = e["hp"]
+		m.step(0.2, Vector2.ZERO)
+		check(e["hp"] == hp, "burn expires after 3s")
+		e = effect_target(m, "quesadilla", "plancha_caliente", 65.0)
+		m.step(0.75, Vector2.ZERO)
+		m.run["weapons"] = [{"id": "plancha_caliente", "t": 0.0}]
+		m.fire_weapons(0.0)
+		m.run["weapons"] = []
+		hp = e["hp"]
+		m.step(0.3, Vector2.ZERO)
+		check(e["hp"] < hp, "refreshing burn preserves the next damage tick")
+	else:
+		check(false, "griddle burn weapon exists")
+
+	if Data.WEAPONS.has("pistola_queso"):
+		var e := effect_target(m, "quesadilla", "pistola_queso", 180.0)
+		for i in 60:
+			m.update_bullets(0.01)
+		e["kb"] = Vector2.ZERO
+		var x: float = e["pos"].x
+		m.step(1.9, Vector2.ZERO)
+		check(e["hp"] < e["max_hp"] and is_equal_approx(x - e["pos"].x, 57.0), "cheese halves pursuit speed for about 2s")
+		m.step(0.2, Vector2.ZERO)
+		x = e["pos"].x
+		m.step(0.2, Vector2.ZERO)
+		check(is_equal_approx(x - e["pos"].x, 12.0), "normal pursuit speed resumes")
+	else:
+		check(false, "cheese slow weapon exists")
+
+	if Data.WEAPONS.has("boomerang_churro"):
+		var e := effect_target(m, "churro", "boomerang_churro", 105.0)
+		var hp: float = e["hp"]
+		var hits := 0
+		for i in 300:
+			m.update_bullets(0.01)
+			if e["hp"] < hp:
+				hits += 1
+				hp = e["hp"]
+		check(hits == 2 and m.run["bullets"].is_empty(), "boomerang hits the same enemy once per leg and is caught")
+	else:
+		check(false, "boomerang weapon exists")
+
+	if Data.WEAPONS.has("frascos_salsa"):
+		var e := effect_target(m, "quesadilla", "frascos_salsa", 140.0)
+		m.spawn_enemy("boss")
+		var nearby: Dictionary = m.run["enemies"][1]
+		nearby["pos"] = e["pos"] + Vector2(0, 60)
+		m.run["p"]["hp"] = 30.0
+		for i in 80:
+			m.update_bullets(0.01)
+		check(e["hp"] < e["max_hp"] and nearby["hp"] < nearby["max_hp"]
+			and is_equal_approx(m.run["p"]["hp"], 32.0), "salsa explosion damages multiple enemies and heals once")
+	else:
+		check(false, "healing salsa weapon exists")
+
+# Count creations, not survivors: kills and wave cleanup do not affect next_id.
+func test_arena_and_rounds(m) -> void:
+	var arena := Data.ARENA_RECT
+	m.new_run("pastor")
+	check(m.run.get("level") == 1 and m.run.get("xp") == 0, "run starts at level 1 with zero XP")
+	m.run["spawn_t"] = 99.0
+	var inside := true
+	for direction in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		m.step(4.0, direction)
+		inside = inside and arena.has_point(m.run["p"]["pos"])
+	check(inside, "movement clamps to all four arena edges")
+	m.new_run("pastor")
+	m.run["weapons"] = []
+	m.run["spawn_t"] = 99.0
+	var outside := true
+	for i in 20:
+		m.spawn_enemy("zombie")
+		outside = outside and not arena.has_point(m.run["enemies"][-1]["pos"])
+	check(outside, "enemies spawn outside the arena")
+	for i in 40:
+		m.step(0.05, Vector2.ZERO)
+	var entered := true
+	for enemy in m.run["enemies"]:
+		entered = entered and arena.has_point(enemy["pos"])
+	check(entered, "spawned enemies walk inside")
+
+	var prior := Data.spawn_params(1)
+	var increasing := true
+	for wave in range(2, 11):
+		var current := Data.spawn_params(wave)
+		increasing = increasing and current.interval < prior.interval and current.batch >= prior.batch and current.damage > prior.damage
+		prior = current
+	check(increasing, "round spawn rate and damage increase monotonically")
+	var counts := []
+	for wave in range(1, 11):
+		m.new_run("pastor")
+		m.run["wave"] = wave - 1
+		var first: int = m.next_id
+		m.start_wave()
+		if wave == 10:
+			check(m.run["enemies"].size() > 1 and m.run["enemies"][0]["type"] == "boss", "boss arrives with escorts")
+		m.run["weapons"] = []
+		m.run["p"]["inv"] = 100.0
+		var before: int = m.next_id
+		for i in 40:
+			m.step(0.05, Vector2.ZERO)
+		var early: int = m.next_id - before
+		if wave in [3, 6, 9]:
+			check(early >= 8, "round %d has an early horde (%d spawned)" % [wave, early])
+		else:
+			var expected := 8 if wave == 10 else (6 if wave >= 5 else (3 if wave == 4 else 2))
+			check(early == expected, "round %d has no early horde (%d spawned)" % [wave, early])
+		while m.state == "wave":
+			m.step(0.05, Vector2.ZERO)
+		counts.append(m.next_id - first)
+	check(counts[0] in range(25, 36) and counts[9] >= counts[0] * 4 and counts[9] <= counts[0] * 6,
+		"round 1 vs 10 spawn totals: %s" % [counts])
+
+	m.new_run("elote")
+	var key := InputEventKey.new()
+	key.keycode = KEY_P
+	key.pressed = true
+	root.push_input(key)
+	await process_frame
+	var panel := m.ui.find_child("PausePanel", true, false) as PanelContainer
+	check(m.state == "wave" and m.paused and panel != null, "P opens the pause panel")
+	if panel != null:
+		var time: float = m.run["time_left"]
+		m.step(0.5, Vector2.RIGHT)
+		check(m.run["time_left"] == time, "pause freezes simulation")
+		key.keycode = KEY_ESCAPE
+		root.push_input(key)
+		check(not m.paused, "Esc resumes from pause")
+		m._unhandled_input(key)
+		panel = m.ui.find_child("PausePanel", true, false)
+		panel.find_child("Speed2", true, false).pressed.emit()
+		check(Engine.time_scale == 2.0, "pause speed button sets 2x")
+		panel.find_child("Restart", true, false).pressed.emit()
+		check(m.state == "wave" and not m.paused and m.run["ch"]["id"] == "elote" and m.run["wave"] == 1
+			and Engine.time_scale == 1.0, "restart keeps the character and resets speed")
+		m._unhandled_input(key)
+		panel = m.ui.find_child("PausePanel", true, false)
+		panel.find_child("Speed2", true, false).pressed.emit()
+		panel.find_child("MainMenu", true, false).pressed.emit()
+		check(m.state == "menu" and Engine.time_scale == 1.0, "returning to menu resets speed")
+	Engine.time_scale = 1.0
+
+
+func test_weapon_tiers(m) -> void:
+	var stats := Callable(Data, "tier_stats")
+	var odds := Callable(Data, "weapon_tier_odds")
+	var price := Callable(Data, "weapon_tier_price")
+	var can_merge := Callable(m, "can_combine")
+	var merge := Callable(m, "combine")
+	var recycle := Callable(m, "recycle")
+	var value := Callable(m, "recycle_value")
+	var available := [stats, odds, price, can_merge, merge, recycle, value].all(func(api): return api.is_valid())
+	check(available, "weapon tier and inventory APIs exist")
+	if not available:
+		return
+
+	var normalized := true
+	var monotonic := true
+	for wave in range(1, 11):
+		for luck in [-0.25, 0.0, 0.25, 1.0]:
+			var weights: Array = odds.call(wave, luck)
+			var later: Array = odds.call(wave + 1, luck)
+			var luckier: Array = odds.call(wave, luck + 0.25)
+			normalized = normalized and weights.size() == 4 and weights.all(func(w): return w >= 0.0)
+			normalized = normalized and is_equal_approx(weights.reduce(func(a, b): return a + b, 0.0), 1.0)
+			for tier in range(1, 4):
+				var tail := func(arr: Array): return arr.slice(tier).reduce(func(a, b): return a + b, 0.0)
+				monotonic = monotonic and tail.call(weights) <= tail.call(later) + 0.000001 and tail.call(weights) <= tail.call(luckier) + 0.000001
+	check(normalized and monotonic and odds.call(3, 1.0)[0] >= 0.9 and odds.call(10, 0.0)[3] > 0.0, "weapon odds normalize and cumulative tiers improve with wave and luck")
+	check(range(1, 5).map(func(t): return price.call(10, t)) == [10, 19, 30, 46], "exact tier price multipliers")
+
+	m.new_run("pastor")
+	m.run["wave"] = 9
+	var rolled: Array = []
+	for pass_index in 2:
+		m.shop_rng.seed = 712
+		var samples := []
+		for i in 24:
+			m.roll_offers()
+			for offer in m.run["offers"]:
+				if offer["kind"] == "weapon":
+					samples.append([offer["tier"], offer["price"], offer["ref"]["price"]])
+		rolled.append(samples)
+	check(rolled[0] == rolled[1] and rolled[0].any(func(sample): return sample[0] >= 3)
+		and rolled[0].all(func(sample): return sample[1] == m.price_of(price.call(sample[2], sample[0]))),
+		"seeded shop repeats weapon tiers and applies tier prices to actual offers")
+
+	var w: Dictionary = Data.WEAPONS["plancha_caliente"]
+	var dmg := [1.0, 1.6, 2.4, 3.6]
+	var cd := [1.0, 0.92, 0.85, 0.78]
+	for tier in range(1, 5):
+		var scaled: Dictionary = stats.call(w, tier)
+		check(is_equal_approx(scaled["dmg"], w["dmg"] * dmg[tier - 1])
+			and is_equal_approx(scaled["cd"], w["cd"] * cd[tier - 1])
+			and is_equal_approx(scaled["range"], w["range"] * (1.1 if tier >= 3 else 1.0))
+			and is_equal_approx(scaled["burn"], 3.0 * (1.0 + 0.25 * (tier - 1))),
+			"tier %d scales damage, cooldown, range and burn" % tier)
+		m.new_run("quesadilla", w["id"])
+		m.run["weapons"][0]["tier"] = tier
+		m.spawn_enemy("boss")
+		var enemy: Dictionary = m.run["enemies"][0]
+		enemy["pos"] = m.run["p"]["pos"] + Vector2(65, 0)
+		m.fire_weapons(0.0)
+		check(is_equal_approx(enemy["max_hp"] - enemy["hp"], scaled["dmg"] * 0.9)
+			and is_equal_approx(m.run["weapons"][0]["t"], scaled["cd"])
+			and is_equal_approx(enemy["burn_left"], scaled["burn"]), "actual tier %d hit, cooldown and burn" % tier)
+
+	m.new_run("quesadilla", "frascos_salsa")
+	m.run["weapons"][0]["tier"] = 3
+	m.run["p"]["hp"] = 20.0
+	m.spawn_enemy("boss")
+	var target: Dictionary = m.run["enemies"][0]
+	target["pos"] = m.run["p"]["pos"] + Vector2(430, 0)
+	m.fire_weapons(0.0)
+	check(not m.run["bullets"].is_empty(), "tier III ranged weapon fires beyond base reach")
+	for i in 150:
+		m.update_bullets(0.01)
+	check(is_equal_approx(target["max_hp"] - target["hp"], 12.0 * 2.4 * 0.9)
+		and is_equal_approx(m.run["p"]["hp"], 23.0), "tier III projectile delivers scaled direct damage and heal")
+
+	for ch in Data.CHARACTERS:
+		m.new_run(ch["id"])
+		m.end_wave()
+		var ref: Dictionary = Data.WEAPONS[ch["weapons"][4]]
+		m.run["offers"][0] = m.make_offer("weapon", ref, ref["price"], 2)
+		m.show_shop()
+		var card := m.ui.find_child("Offer0", true, false) as Button
+		var tag := card.find_child("WeaponTierTag", true, false) as Label
+		var frame := card.get_theme_stylebox("normal") as StyleBoxFlat
+		check(tag != null and tag.text == "A distancia · Nivel II" and frame.border_color == Data.RARITY_COLORS[1]
+			and frame.border_width_left > 0 and card.find_child("TierBadge", true, false).text == "II", ch["id"] + ": shop tier tag, frame and icon badge")
+
+	m.new_run("pastor", "cuchillo")
+	m.end_wave()
+	var coins: int = m.run["coins"]
+	var slots: Array = m.run["weapons"]
+	check(slots[0]["tier"] == 1 and not recycle.call(0) and slots.size() == 1 and m.run["coins"] == coins
+		and m.run["msg"] == "No puedes reciclar tu última arma.", "starter begins at I and last weapon cannot be recycled")
+	m.run["coins"] = 1000
+	m.show_shop()
+	var slot := m.ui.find_child("WeaponSlot0", true, false) as Button
+	slot.pressed.emit()
+	var button := m.ui.find_child("CombineWeapon", true, false) as Button
+	var hint := m.ui.find_child("CombineHint", true, false) as Control
+	check(button != null and button.disabled and hint != null and not hint.tooltip_text.is_empty(), "disabled combine has an explanation tooltip")
+	m.ui.find_child("CancelWeapon", true, false).pressed.emit()
+
+	var knife: Dictionary = Data.WEAPONS["cuchillo"]
+	var other: Dictionary = Data.WEAPONS["pinas"]
+	m.run["offers"][0] = m.make_offer("weapon", other, other["price"])
+	check(m.buy(0) and not can_merge.call(0), "same tier but different id cannot combine")
+	m.run["offers"][0] = m.make_offer("weapon", knife, knife["price"], 2)
+	check(m.buy(0) and not can_merge.call(0), "same id but different tier cannot combine")
+	m.run["offers"][0] = m.make_offer("weapon", knife, knife["price"])
+	check(m.buy(0) and can_merge.call(0), "buying matching duplicate enables combine")
+	m.show_shop()
+	m.ui.find_child("WeaponSlot0", true, false).pressed.emit()
+	button = m.ui.find_child("CombineWeapon", true, false) as Button
+	check(button != null and not button.disabled, "duplicate popup builds with Combinar enabled")
+	button.pressed.emit()
+	check(slots.size() == 3 and slots[0]["tier"] == 2 and slots[1]["id"] == other["id"]
+		and slots[2]["tier"] == 2, "combine frees a slot and preserves order")
+	check(merge.call(2) and slots.size() == 2 and slots[0]["tier"] == 3 and slots[1]["id"] == other["id"],
+		"combining from later slot upgrades earlier slot to III without reordering")
+	var upgraded_paid: int = m.price_of(price.call(knife["price"], 3))
+	check(value.call(slots[0]) == floori(upgraded_paid * 0.5), "combined weapon uses nominal price at its new tier")
+	var refund: int = value.call(slots[1])
+	coins = m.run["coins"]
+	check(value.call({"id": other["id"], "tier": 1, "paid": 1}) == 1
+		and refund == floori(slots[1]["paid"] * 0.5) and recycle.call(1)
+		and slots.size() == 1 and m.run["coins"] == coins + refund, "recycle pays floor of half actual tier purchase price, minimum one")
+	m.start_wave()
+	m.set_run_paused(true)
+	var pause_badge := m.ui.find_child("TierBadge", true, false) as Label
+	check(pause_badge != null and pause_badge.text == "III", "pause shows owned tier badge")
+	m.set_run_paused(false)
+	for i in 400:
+		if m.state != "wave":
+			break
+		m.run["p"]["inv"] = 1.0
+		m.step(0.05, Vector2.ZERO)
+	check(m.run["kills"] > 0, "run with purchased and combined tier III weapon kills enemies")
+	m.new_run("pastor")
+	m.end_wave()
+	m.run["coins"] = 10000
+	for i in Data.MAX_WEAPONS:
+		m.run["offers"][0] = m.make_offer("weapon", knife, knife["price"], 4)
+		if i == 0:
+			check(m.buy(0) and recycle.call(0), "tier IV purchase and starter recycling work")
+		else:
+			check(m.buy(0), "tier IV duplicate can occupy a free slot")
+	var full: Array = m.run["weapons"]
+	var before := full.duplicate(true)
+	coins = m.run["coins"]
+	m.run["offers"][0] = m.make_offer("weapon", knife, knife["price"], 4)
+	check(not can_merge.call(0) and not merge.call(0) and not m.buy(0) and full == before
+		and m.run["coins"] == coins and not m.run["offers"][0]["sold"], "tier IV never merges, including at full capacity")

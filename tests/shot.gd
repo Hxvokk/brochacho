@@ -1,0 +1,286 @@
+extends SceneTree
+const Data = preload("res://scripts/data.gd")
+var failures := 0
+# Windowed: godot --path . --script res://tests/shot.gd  -> saves PNGs in shots/
+func snap(name: String) -> void:
+	await process_frame
+	await process_frame
+	var path := "res://shots/%s.png" % name
+	var result := root.get_viewport().get_texture().get_image().save_png(path)
+	if result != OK:
+		failures += 1
+		push_error("Could not save %s: %s" % [path, error_string(result)])
+
+func _initialize() -> void:
+	seed(712)
+	var m = load("res://main.tscn").instantiate()
+	m.save_best = false
+	root.add_child(m)
+	await process_frame
+	m.best = 0
+	m.show_menu()
+	await snap("menu")
+	m.ui.find_child("Options", true, false).pressed.emit()
+	await snap("options")
+	m.ui.find_child("CloseOptions", true, false).pressed.emit()
+	m.ui.find_child("Credits", true, false).pressed.emit()
+	await snap("credits")
+	m.ui.find_child("CloseCredits", true, false).pressed.emit()
+	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("burrito", true, false).pressed.emit()
+	await snap("select_character")
+	m.ui.find_child("quesadilla", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("pistola_queso", true, false).pressed.emit()
+	await snap("select_weapon")
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("Danger2", true, false).pressed.emit()
+	await snap("select_danger")
+	await snap_leveling(m)
+	await snap_grounds(m)
+	await snap_boss_intro(m)
+	await snap_boss_attacks(m)
+	# Refresh the other combat samples only on request.
+	if "--gameplay" in OS.get_cmdline_user_args():
+		await snap_gameplay(m)
+	await snap_shop(m)
+	m.music_player.stop()
+	m.music_fade_player.stop()
+	for player in m.sfx_pool:
+		player.stop()
+	await process_frame
+	m.queue_free()
+	await process_frame
+	await process_frame
+	quit.call_deferred(failures)
+
+
+func snap_leveling(m) -> void:
+	m.new_run("pastor")
+	m.set_process(false)
+	m.run["wave"] = 4
+	m.start_wave()
+	m.upgrade_rng.seed = 172
+	for i in 90:
+		m.step(0.05, Vector2.ZERO)
+	m.run["floaters"].clear()
+	var next: int = Data.xp_to_next(1) + Data.xp_to_next(2) + 18
+	m.gain_xp(next - m.run["xp"])
+	var player: Vector2 = m.run["p"]["pos"]
+	m.run["drops"].append({"pos": player + Vector2(84, 58), "xp": 1})
+	m.run["drops"].append({"pos": player + Vector2(-112, 53), "tamal": true})
+	m.add_floater(player + Vector2(65, -40), "24!", "crit")
+	m.add_floater(player + Vector2(-52, -24), "+8", "heal")
+	m.show_banner("RONDA %d" % m.run["wave"])
+	m.advance_banner(0.35)
+	m.queue_redraw()
+	await snap("game")
+	m.end_wave()
+	m.advance_banner(1.2)
+	await snap("levelup")
+	m.set_process(true)
+
+
+# One identical combat scene per ground variant, plus close-ups of the Tamal pickup.
+func snap_grounds(m) -> void:
+	seed(4242)
+	m.new_run("pastor")
+	m.set_process(false)
+	m.run["wave"] = 5
+	m.start_wave()
+	m.combat_rng.seed = 4242
+	for wid in m.run["ch"]["weapons"].slice(4, 6):
+		m.run["weapons"].append(m.weapon_slot(wid, 1, 0))
+	for i in 70:
+		m.run["p"]["hp"] = 40.0
+		m.step(0.05, Vector2.ZERO)
+	m.run["floaters"].clear()
+	var player: Vector2 = m.run["p"]["pos"]
+	var tamal_at := player + Vector2(-96, 44)
+	m.run["drops"].append({"pos": tamal_at, "tamal": true})
+	m.run["drops"].append({"pos": player + Vector2(70, 60), "xp": 1})
+	m.advance_banner(3.0)
+	m.advance_banner(3.0)
+	for i in m.ground_variants.size():
+		m.set_ground_variant(i)
+		await unpaused_snap(m, "game_ground%d" % (i + 1))
+	m.set_ground_variant(0)
+	m.queue_redraw()
+	await snap_crop(m, "pickup_tamal", Rect2(tamal_at - Vector2(60, 40), Vector2(120, 80)))
+	var icon: Texture2D = m.tamal_icon
+	m.tamal_icon = null
+	m.queue_redraw()
+	await snap_crop(m, "pickup_tamal_fallback", Rect2(tamal_at - Vector2(60, 40), Vector2(120, 80)))
+	m.tamal_icon = icon
+	m.set_process(true)
+
+
+# A windowed run can lose focus, which opens the pause menu; retake without it.
+func unpaused_snap(m, name: String) -> void:
+	for attempt in 3:
+		if m.paused:
+			m.set_run_paused(false)
+		m.queue_redraw()
+		await snap(name)
+		if not m.paused:
+			return
+	failures += 1
+	push_error("Pause covered " + name)
+
+
+# Saves a 4x enlargement of part of the viewport.
+func snap_crop(m, name: String, rect: Rect2) -> void:
+	var image: Image
+	for attempt in 3:
+		if m.paused:
+			m.set_run_paused(false)
+		m.queue_redraw()
+		await process_frame
+		await process_frame
+		image = root.get_viewport().get_texture().get_image()
+		if not m.paused:
+			break
+	var scale := Vector2(image.get_size()) / Vector2(Data.W, Data.H)
+	var region := Rect2i(Vector2i(rect.position * scale), Vector2i(rect.size * scale))
+	var crop := image.get_region(region)
+	crop.resize(int(rect.size.x * 4), int(rect.size.y * 4), Image.INTERPOLATE_LANCZOS)
+	var path := "res://shots/%s.png" % name
+	if crop.save_png(path) != OK:
+		failures += 1
+		push_error("Could not save " + path)
+
+
+func snap_boss_intro(m) -> void:
+	m.new_run("pastor")
+	m.set_run_boss("boss")
+	m.set_process(false)
+	m.run["wave"] = 9
+	m.start_wave()
+	for i in 22:
+		m.step(0.05, Vector2.ZERO)
+	m.advance_banner(1.2)
+	m.advance_banner(0.35)
+	m.queue_redraw()
+	await snap("boss_intro")
+	m.set_run_paused(true)
+	m.advance_banner(1.2)
+	await snap("pause")
+	m.set_process(true)
+
+
+func snap_boss_attacks(m) -> void:
+	m.set_process(false)
+	for sample in [["boss", "carnicero", "charge"], ["mariachi", "mariachi", "radial"], ["luchador", "luchador", "jump"]]:
+		m.new_run("pastor")
+		m.set_run_boss(sample[0])
+		m.run["wave"] = 9
+		m.start_wave()
+		var boss: Dictionary = m.run["enemies"][0]
+		m.run["enemies"] = [boss]
+		m.run["spawn_t"] = 99.0
+		m.run["weapons"][0]["t"] = 99.0
+		m.run["p"]["pos"] = Vector2(565, 375)
+		boss["pos"] = Vector2(375, 310)
+		m.advance_banner(3.0)
+		m.advance_banner(3.0)
+		var captured := false
+		for i in 230:
+			m.step(0.025, Vector2.ZERO)
+			var ai: Dictionary = boss["ai"]
+			var phase := "attack" if sample[0] == "mariachi" else "telegraph"
+			if ai["move"] == sample[2] and ai["phase"] == phase and ai["elapsed"] >= 0.37:
+				if sample[0] == "luchador":
+					# Step outside the locked shadow so the entire rim is readable.
+					for tick in 17:
+						m.step(0.025, Vector2.DOWN)
+				captured = true
+				break
+		if not captured:
+			failures += 1
+			push_error("Could not reach the requested boss phase: %s" % [sample])
+		m.queue_redraw()
+		await snap("boss_%s" % sample[1])
+	m.set_process(true)
+
+
+func snap_gameplay(m) -> void:
+	m.new_run("pastor")
+	for wid in m.run["ch"]["weapons"].slice(1, 4):
+		m.run["weapons"].append({"id": wid, "t": 0.0})
+	m.run["wave"] = 4
+	m.start_wave()
+	for i in 90:
+		m.run["p"]["hp"] = 40.0
+		# Circle near the start so the orbit is in view at capture time.
+		var angle := TAU * i / 90.0
+		m.step(0.05, Vector2(cos(angle), sin(angle)))
+	m.run["p"]["hp"] = 39.0
+	# Capture the arena and HUD without transient damage numbers over the floor.
+	m.set_process(false)
+	m.run["floaters"].clear()
+	m.queue_redraw()
+	await snap("game_combat")
+	m.set_run_paused(true)
+	await snap("pause")
+	m.set_run_paused(false)
+
+	# Hold a deliberate sample: the griddle is mid-swing as the cheese pistol fires.
+	m.new_run("quesadilla")
+	m.run["spawn_t"] = 99.0
+	m.run["weapons"] = [{"id": "plancha_caliente", "t": 0.0}, {"id": "pistola_queso", "t": 0.065}]
+	m.spawn_enemy("bloater")
+	m.run["enemies"][0]["pos"] = m.run["p"]["pos"] + Vector2(98, 4)
+	for i in 5:
+		m.step(0.023, Vector2.ZERO)
+	m.run["floaters"].clear()
+	m.queue_redraw()
+	await snap("weapons")
+	m.set_process(true)
+	m.new_run("churro")
+	m.run["wave"] = 9
+	m.start_wave()
+	for i in 60:
+		m.run["p"]["hp"] = 40.0
+		m.step(0.05, Vector2.ZERO)
+	await snap("boss")
+
+
+func snap_shop(m) -> void:
+	m.new_run("quesadilla")
+	m.run["wave"] = 4
+	m.run["coins"] = 2000
+	m.end_wave()
+	m.advance_banner(1.2)
+	for i in [0, 0, 8, 8, 10, 13, 16, 17, 19, 20, 23]:
+		var item: Dictionary = Data.ITEMS[i]
+		m.run["offers"][0] = m.make_offer("item", item, Data.ITEM_PRICES[item["rarity"] - 1])
+		if not m.buy(0):
+			failures += 1
+			push_error("Could not buy capture item %s" % item["name"])
+	for sample in [["pistola_queso", 2], ["plancha_caliente", 3], ["pistola_queso", 2], ["frascos_salsa", 4]]:
+		var w: Dictionary = Data.WEAPONS[sample[0]]
+		m.run["offers"][0] = m.make_offer("weapon", w, w["price"], sample[1])
+		if not m.buy(0):
+			failures += 1
+			push_error("Could not buy capture weapon %s" % w["name"])
+	m.run["offers"] = [
+		m.make_offer("item", Data.ITEMS[18], Data.ITEM_PRICES[2]),
+		m.make_offer("weapon", Data.WEAPONS["plancha_caliente"], 35, 4),
+		m.make_offer("item", Data.ITEMS[24], Data.ITEM_PRICES[3]),
+		m.make_offer("weapon", Data.WEAPONS["pistola_queso"], 34, 2),
+	]
+	m.toggle_lock(0)
+	m.run["coins"] = 184
+	m.run["msg"] = ""
+	m.show_shop()
+	await snap("shop")
+	m.ui.find_child("StatsTabs", true, false).current_tab = 1
+	await snap("shop_secondary")
+	m.ui.find_child("StatsTabs", true, false).current_tab = 0
+	m.ui.find_child("WeaponSlot1", true, false).pressed.emit()
+	var combine := m.ui.find_child("CombineWeapon", true, false) as Button
+	if combine == null or combine.disabled:
+		failures += 1
+		push_error("Capture requires an enabled Combinar button")
+	else:
+		await snap("shop_combine")
