@@ -529,7 +529,7 @@ Estas pantallas todavía tienen el estilo viejo. El método es el mismo que usas
 | Maquetas (una por pantalla) | `referencias/ui/` | `creditos.png`, `como_jugar.png`, `elige_personaje.png`, `elige_arma.png`, `pausa.png`, `peligro.png` |
 | Piezas nuevas (pocas) | `referencias/ui/piezas/` | `creditos_placa_integrante.png`, `ayuda_iconos.png`, `peligro_emblemas.png` |
 
-Pon `peligro.png` aunque cambies el nombre de la pantalla (ver la sección 10): el archivo se llama como el código.
+El nombre elegido para la pantalla es **ELIGE TU PICANTE**, y el archivo se sigue llamando `peligro.png` (así se llama en el código).
 
 ### Lo que NO tienes que volver a generar (ya existe y lo reutilizo)
 
@@ -569,10 +569,10 @@ Screen 4: Starting weapon select. Red-and-gold title banner "ELIGE TU ARMA INICI
 Screen 5: Pause menu over a dimmed dark arena (zombie silhouettes barely visible behind). A centered large framed panel with a ribbon banner "PAUSA". Left column: four stacked buttons "CONTINUAR" (focused, gold), "REINICIAR", "OPCIONES", "MENÚ PRINCIPAL", and below them a small label "VELOCIDAD DE JUEGO" with three chips "1x", "1.5x", "2x". Middle: a panel "ARMAS (4/6)" listing four weapons with small icons and names, and under it a strip "CLASES ACTIVAS". Right: a statistics panel with tabs "Principal" and "Secundaria" and rows with small icons. Footer text "P / ESC PARA CONTINUAR". Same style as defined.
 ```
 
-#### 6. Peligro (nombre por decidir, ver la sección 10) → `referencias/ui/peligro.png`
-Usa abajo el nombre que elijas; el ejemplo usa «ELIGE TU PICANTE».
+#### 6. Elige tu picante (antes «Elige el peligro») → `referencias/ui/peligro.png`
+Ahora son **6 niveles** (del 0 al 5). Nombres: 0 Suave · 1 Jalapeño · 2 Serrano · 3 De árbol · 4 Habanero · 5 Reaper.
 ```
-Screen 6: Difficulty select. Red-and-gold title banner "ELIGE TU PICANTE", papel picado strip on top. In the middle, three large tall cards side by side for the three levels, each with a big emblem on top, the level name on a ribbon and three short lines of rules: card 1 "SUAVE" (emblem: one green chili), card 2 "PICOSO" (emblem: one red chili with small flames), card 3 "MUY PICOSO" (emblem: a burning habanero with a skull shape in the flames). The three cards grow more intense in color and glow from left to right; the first is selected with a gold glow. Under each card a small line of text placeholder. Bottom buttons: "ATRÁS" on the left and a large gold "EMPEZAR" on the right. Same style as defined.
+Screen 6: Difficulty select. Red-and-gold title banner "ELIGE TU PICANTE", papel picado strip on top. In the middle, a row of 6 tall narrow cards side by side for six heat levels, numbered 0 to 5, each with a big chili emblem on top, the level name on a ribbon (SUAVE, JALAPEÑO, SERRANO, DE ÁRBOL, HABANERO, REAPER) and three short placeholder lines of rules. Colors and glow grow in intensity from left to right: card 0 calm green, card 1 green-yellow, card 2 orange, card 3 red-orange, card 4 deep red with small flames, card 5 black-and-red with strong fire and a skull shape in the flames. Card 0 is selected (raised, gold glow), the others slightly dimmer. Below the row, a wide framed panel for the selected level with its description. Bottom buttons: "ATRÁS" on the left and a large gold "EMPEZAR" on the right. Same style as defined.
 ```
 
 ### Piezas nuevas (adjunta la maqueta de la pantalla que corresponda)
@@ -589,10 +589,10 @@ Adjunta `como_jugar.png`.
 Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 6 round icons for a how-to-play screen, arranged in a 3x2 grid on a 1536x1024 image (each cell 512x512), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, one clear symbol per icon readable at 64x64. Order left to right, top to bottom: 1 four keyboard keys W A S D in a cross, 2 a crosshair over a zombie silhouette with small slash marks (auto attack), 3 a glowing gold token with sparkles (pickup), 4 a star with an upward arrow (level up), 5 a market stall with an awning (shop), 6 a large cream skull with a crown (final boss). Accent colors: gold, red, teal.
 ```
 
-#### 9. Emblemas del nivel de dificultad → `referencias/ui/piezas/peligro_emblemas.png`
-Adjunta `peligro.png`. (Si elijes otro nombre en la sección 10, cambia los dibujos; el archivo se queda igual.)
+#### 9. Emblemas de los 6 niveles de picante → `referencias/ui/piezas/peligro_emblemas.png`
+Adjunta `peligro.png`.
 ```
-Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 3 emblems for difficulty levels, arranged in a 3x1 row on a 2304x768 image (each cell 768x768), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, each emblem readable at 96x96, growing in intensity from left to right: 1 a single green chili pepper with a small leaf, calm and clean; 2 a red chili pepper with small flames at the tip; 3 a burning orange habanero engulfed in flames with a small skull shape in the fire. Same style in all three.
+Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 6 chili emblems for difficulty levels, arranged in a 3x2 grid on a 2304x1536 image (each cell 768x768), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, each emblem readable at 96x96, growing in intensity in reading order (left to right, top to bottom): 1 a pale green sweet bell-pepper style chili, calm and clean (SUAVE); 2 a green jalapeño with a small leaf (JALAPEÑO); 3 a bright orange-green serrano chili (SERRANO); 4 a thin red chile de árbol with tiny sparks (DE ÁRBOL); 5 a deep red habanero with small flames at the tip (HABANERO); 6 a black-and-red Carolina Reaper style pepper engulfed in fire with a small skull shape in the flames (REAPER). Same style in all six.
 ```
 
 ### Lista de control
@@ -625,4 +625,4 @@ La pantalla tiene 3 niveles (0, 1 y 2) que suben la vida y el daño de los zombi
 | 6 | **NIVEL DE INFESTACIÓN** | Brote · Plaga · Apocalipsis | Más directo y oscuro, centrado en los zombis. |
 | 7 | **ELIGE TU HORDA** | Manada · Horda · Marabunta | Habla de lo que te va a perseguir. |
 
-**Qué cambiaría en el juego al elegir uno:** el título de esta pantalla, los nombres de los tres niveles, el texto «Peligro N» del HUD y del menú de pausa (por ejemplo «Picante 1»), y la documentación. Las reglas de cada nivel no cambian.
+**Decisión tomada: «ELIGE TU PICANTE», ahora con 6 niveles (0 a 5): Suave · Jalapeño · Serrano · De árbol · Habanero · Reaper.** Qué cambia en el juego: el título de esta pantalla, los nombres de los tres niveles, el texto «Peligro N» del HUD y del menú de pausa (por ejemplo «Picante 1»), y la documentación. Las reglas de cada nivel no cambian.
