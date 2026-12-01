@@ -626,3 +626,64 @@ La pantalla tiene 3 niveles (0, 1 y 2) que suben la vida y el daño de los zombi
 | 7 | **ELIGE TU HORDA** | Manada · Horda · Marabunta | Habla de lo que te va a perseguir. |
 
 **Decisión tomada: «ELIGE TU PICANTE», ahora con 6 niveles (0 a 5): Suave · Jalapeño · Serrano · De árbol · Habanero · Reaper.** Qué cambia en el juego: el título de esta pantalla, los nombres de los tres niveles, el texto «Peligro N» del HUD y del menú de pausa (por ejemplo «Picante 1»), y la documentación. Las reglas de cada nivel no cambian.
+
+---
+
+## 11. Ilustraciones de los héroes para las cartas de lotería
+
+**Por qué:** las cartas de la selección de personaje (y la del menú de inicio) hoy usan el sprite del juego recortado. Ese sprite está pensado para verse chico y desde arriba, y en una carta alta de lotería no luce. Para que quede mejor, cada héroe necesita **su propia ilustración de carta**: más grande, con una pose heroica y encuadre vertical.
+
+**Carpeta y nombres** (PNG con fondo transparente, 1024×1536, vertical 2:3):
+
+| Héroe | Archivo | Adjunta como referencia de identidad |
+|---|---|---|
+| Taco al Pastor | `referencias/ui/piezas/heroe_pastor.png` | `assets/sprites/Taco al Pastor.png` |
+| Burrito Tanque | `referencias/ui/piezas/heroe_burrito.png` | `assets/sprites/Burrito Tanque.png` |
+| Churro Veloz | `referencias/ui/piezas/heroe_churro.png` | `assets/sprites/Churro Veloz.png` |
+| Elote Francotirador | `referencias/ui/piezas/heroe_elote.png` | `assets/sprites/Elote Francotirador.png` |
+| Quesadilla Curativa | `referencias/ui/piezas/heroe_quesadilla.png` | `assets/sprites/Quesadilla Curativa.png` |
+
+**Cómo usarlo:** abre una conversación nueva, adjunta `referencias/ui/inicio_var1.png` (para el estilo de la carta) y pega el prompt de estilo. Luego, para cada héroe, adjunta su sprite de la tabla y pega su prompt.
+
+**Prompt de estilo (pégalo primero):**
+```
+I'm illustrating the 5 heroes of "Brochacho", a dark top-down survival shooter with Mexican street-food warriors. I attached the main menu mockup: each hero will appear on a tall lotería-style card. For every hero I'll attach the hero's existing game sprite: keep EXACTLY the same character design, colors, gear and face, and only redraw it as a large heroic card illustration: dark graphic-novel look, bold black ink outlines, hard cel shading, dramatic rim lighting, gritty and serious (not cute). Vertical 1024x1536, PNG with a fully transparent background, a single character, nothing else, no text, no frame, no floor shadow. Composition rules for the card: the character fills most of the height, standing in a dynamic three-quarter pose facing slightly toward the viewer, feet at about 85% of the height; keep the top-left corner area and the bottom 15% of the image empty of important details (a number badge and a name ribbon will cover them).
+Confirm and wait for the first hero.
+```
+
+**Taco al Pastor → `heroe_pastor.png`**
+```
+Hero 1: "Taco al Pastor". Attach the Taco al Pastor sprite. Pose: confident wide stance, one scarred fist clenched, the other hand holding a long trompo knife low at his side, the red bandana flowing, glowing orange eyes. Same style as defined.
+```
+
+**Burrito Tanque → `heroe_burrito.png`**
+```
+Hero 2: "Burrito Tanque". Attach the Burrito Tanque sprite. Pose: heavy planted stance leaning forward, a dented cast-iron pan held as a shield in front of one arm, the other fist ready, riveted foil armor and pot-lid helmet with a narrow visor slit. Same style as defined.
+```
+
+**Churro Veloz → `heroe_churro.png`**
+```
+Hero 3: "Churro Veloz". Attach the Churro Veloz sprite. Pose: low crouched lunge, weight forward, a short serrated blade in each hand, cinnamon-sugar sparks trailing like smoke, black face wrap with sharp amber eyes. Same style as defined.
+```
+
+**Elote Francotirador → `heroe_elote.png`**
+```
+Hero 4: "Elote Francotirador". Attach the Elote Francotirador sprite. Pose: steady standing three-quarter stance aiming a long improvised corn-cob rifle toward the right side of the image, one eye behind a cracked tactical goggle, the husk hood and cloak swaying. Same style as defined.
+```
+
+**Quesadilla Curativa → `heroe_quesadilla.png`**
+```
+Hero 5: "Quesadilla Curativa". Attach the Quesadilla Curativa sprite. Pose: calm protective stance, one hand holding a sizzling cast-iron spatula up like a weapon and the other hand open and offering a glowing vial from the bandolier, melted cheese dripping like a golden beard, cracked respirator mask, medic cross on the breastplate. Same style as defined.
+```
+
+**Si algo sale mal:** si cambia el diseño del héroe, escribe *«Redo it keeping exactly the same design as the attached sprite.»* Si trae fondo, *«Regenerate it with a fully transparent background (PNG with alpha channel).»* Si queda demasiado caricaturesco, *«Less cute, more gritty and serious, realistic proportions.»*
+
+**Qué hago cuando los tengas:** los recorto y los escalo con una herramienta (`tools/prepare_ui.py --heroes`) y los pongo en las cartas de la selección de personaje y en la carta rotativa del menú. Mientras no existan, siguen los recortes actuales.
+
+| Pieza | Hecho |
+|---|---|
+| `heroe_pastor.png` | ⏳ |
+| `heroe_burrito.png` | ⏳ |
+| `heroe_churro.png` | ⏳ |
+| `heroe_elote.png` | ⏳ |
+| `heroe_quesadilla.png` | ⏳ |
