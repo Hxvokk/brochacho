@@ -1,8 +1,9 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py
+Run: python tools/prepare_ui.py (UI and legacy icons) or --new-upgrades
 """
 from pathlib import Path
+import sys
 
 from PIL import Image, ImageDraw
 
@@ -47,6 +48,13 @@ def title_plaque():
     save(plaque, "title_plaque", (900, round(900 * plaque.height / plaque.width)))
 
 
+def prepare_new_upgrades():
+    for name in ("salsa", "monedero", "paso_ligero"):
+        with Image.open(ROOT / "assets/icons" / f"{name}.png") as im:
+            icon = im.convert("RGBA").resize((256, 256), RESAMPLE)
+        icon.save(ROOT / "assets/upgrades" / f"{name}.png", optimize=True)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save(trim(source("panel")), "panel", (384, 384))
@@ -74,4 +82,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--new-upgrades"]:
+        prepare_new_upgrades()
+    else:
+        main()

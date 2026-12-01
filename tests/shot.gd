@@ -3,7 +3,7 @@ const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --ui captures only menu and options at 1920x1080 and 1280x720.
-# --levelup-cards captures the level-up screen at both sizes.
+# --levelup-cards captures cards, shop and pause stats at both sizes.
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
@@ -39,9 +39,12 @@ func _initialize() -> void:
 	await process_frame
 	if "--levelup-cards" in args:
 		await snap_levelup_cards(m)
+		await snap_stat_panels(m)
 	elif "--ui" in args:
 		await snap_ui(m)
 	elif "--weapon-anim" in args:
+		if "--before" in args:
+			m.fx_art.clear()
 		await snap_weapon_anim(m, "before" if "--before" in args else "after")
 	elif "--loot-orbs" in args:
 		await snap_loot_orbs(m)
@@ -86,6 +89,7 @@ func _initialize() -> void:
 
 func snap_weapon_anim(m, label: String) -> void:
 	m.set_process(false)
+	var draw_calls: Array[int] = []
 	var cell := Vector2i(220, 164)
 	var sheet := Image.create(cell.x * 6, cell.y * 6, false, Image.FORMAT_RGB8)
 	var ids := ["cuchillo", "hacha_carnicero", "trompo_giratorio", "dardos_cilantro", "escopeta_tortillas", "bomba_salsa_roja"]
@@ -115,12 +119,19 @@ func snap_weapon_anim(m, label: String) -> void:
 			m.queue_redraw()
 			await process_frame
 			await process_frame
+			draw_calls.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 			var frame := root.get_viewport().get_texture().get_image()
+			if label == "after" and ((row == 1 and col == 3) or (row == 5 and col == 5)):
+				var full_path := "res://shots/weapon_fx_%s.png" % ("slash" if row == 1 else "explosion")
+				if frame.get_size() != Vector2i(1920, 1080) or frame.save_png(full_path) != OK:
+					failures += 1
+					push_error("Could not capture a 1920×1080 frame at " + full_path)
 			var anchor: Vector2 = m.world_transform() * center
 			anchor *= Vector2(frame.get_size()) / Vector2(Data.W, Data.H)
 			var crop := frame.get_region(Rect2i(Vector2i(anchor) - Vector2i(78, 82), cell))
 			crop.convert(Image.FORMAT_RGB8)
 			sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, cell), Vector2i(col, row) * cell)
+	print("Weapon capture draw calls (%s, min–max, %d samples): %d–%d" % [label, draw_calls.size(), draw_calls.min(), draw_calls.max()])
 	var path := "res://shots/weapon_anim_%s.png" % label
 	if sheet.save_png(path) != OK:
 		failures += 1
@@ -152,7 +163,7 @@ func snap_levelup_cards(m) -> void:
 	m.advance_banner(3.0)
 	var offers := []
 	for i in 4:
-		var offer: Dictionary = Data.UPGRADES[[6, 4, 7, 8][i]].duplicate(true)
+		var offer: Dictionary = Data.UPGRADES[[6, 8, 9, 10][i]].duplicate(true)
 		offer["tier"] = i + 1
 		for key in offer["mods"]:
 			offer["mods"][key] *= i + 1
@@ -162,6 +173,22 @@ func snap_levelup_cards(m) -> void:
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
 		root.size = target
 		await snap("levelup_cards_%d" % target.y, target)
+
+
+func snap_stat_panels(m) -> void:
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		m.new_run("pastor")
+		m.end_wave()
+		m.advance_banner(3.0)
+		m.stats_tab = 0
+		m.show_shop()
+		await snap("stat_icons_shop_%d" % target.y, target)
+		m.start_wave()
+		m.stats_tab = 1
+		m.set_run_paused(true)
+		await snap("stat_icons_pause_%d" % target.y, target)
+		m.set_run_paused(false)
 
 
 func snap_menus(m) -> void:

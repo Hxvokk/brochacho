@@ -115,7 +115,13 @@ const WEAPON_SIZE := 48.0
 const MUZZLE_DISTANCE := 25.0
 const SHOT_ALIGN_TIME := 0.10
 const TAMAL_ICON_SIZE := 36.0
+const TRAIL_DRAW_CAP := 48
+const FX_FILES := {"slash": "slash_6f.png", "muzzle": "muzzle_4f.png",
+	"impact": "impact_5f.png", "explosion": "explosion_6f.png", "trail": "trail.png"}
 var slash_points := PackedVector2Array()
+var fx_art := {}
+var fx_rng := RandomNumberGenerator.new()
+var stat_icon_dir := "res://assets/icons/stats"
 
 
 func _ready() -> void:
@@ -146,10 +152,34 @@ func _ready() -> void:
 	if cfg.load("user://best.cfg") == OK:
 		best = cfg.get_value("score", "best", 0)
 	load_art()
+	load_fx_art()
 	prepare_arena()
 	setup_audio()
 	load_settings()
 	show_menu()
+
+
+func fx_sheet_cell(filename: String, size: Vector2i) -> int:
+	var suffix := RegEx.create_from_string("^.+_([1-9][0-9]*)f\\.png$").search(filename)
+	if suffix == null or size.y <= 0 or size.x % size.y != 0:
+		return 0
+	return size.y if size.x / size.y == suffix.get_string(1).to_int() else 0
+
+
+func load_fx_art(folder := "res://assets/fx_game") -> void:
+	fx_art.clear()
+	for key in FX_FILES:
+		var filename: String = FX_FILES[key]
+		var path := folder.path_join(filename)
+		if not ResourceLoader.exists(path, "Texture2D"):
+			continue
+		var texture := load(path) as Texture2D
+		if texture == null:
+			continue
+		var size := Vector2i(texture.get_size())
+		var cell := fx_sheet_cell(filename, size)
+		if key == "trail" or cell > 0:
+			fx_art[key] = {"texture": texture, "cell": cell, "frames": size.x / cell if cell > 0 else 1}
 
 
 func optional_font(path: String) -> Font:
@@ -584,7 +614,7 @@ func spawn_props() -> void:
 			break
 
 
-func damage_prop(p: Dictionary, dmg: float, crit := false) -> void:
+func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.INF) -> void:
 	if p["hp"] <= 0.0:
 		return
 	p["hp"] -= dmg
@@ -593,6 +623,7 @@ func damage_prop(p: Dictionary, dmg: float, crit := false) -> void:
 	var t: Dictionary = p["t"]
 	play_sfx("hit")
 	emit_hit_sparks(pos, p["id"])
+	emit_impact_sprite(pos if contact == Vector2.INF else contact, crit)
 	add_floater(pos - Vector2(0, t["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
 	if p["hp"] > 0.0:
 		return
@@ -768,7 +799,7 @@ func cache_flash_texture(texture: Texture2D) -> void:
 	flash_textures[texture] = ImageTexture.create_from_image(mask)
 
 
-func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void:
+func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact := Vector2.INF) -> void:
 	if e["hp"] <= 0:
 		return
 	e["hp"] -= dmg
@@ -784,6 +815,7 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void
 	e["flash"] = HIT_FLASH_TIME
 	e["squash"] = HIT_SQUASH_TIME
 	emit_hit_sparks(e["pos"], e["id"])
+	emit_impact_sprite(e["pos"] if contact == Vector2.INF else contact, crit)
 	if crit:
 		emit_hit_sparks(e["pos"], e["id"], 6, Color("ffcf53"), true)
 	play_sfx("zombie_die" if e["hp"] <= 0 else "hit")
@@ -836,16 +868,16 @@ func roll_chance(chance: float) -> bool:
 	return chance > 0.0 and (chance >= 1.0 or combat_rng.randf() < chance)
 
 
-func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary) -> void:
+func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary, contact := Vector2.INF) -> void:
 	if e["hp"] <= 0:
 		return
 	var bonus: Dictionary = run["bonus"]
 	var crit := roll_chance(effective_stat("crit"))
 	dmg *= 2.0 if crit else 1.0
 	if e["id"] < 0:
-		damage_prop(e, dmg, crit)
+		damage_prop(e, dmg, crit, contact)
 		return
-	damage_enemy(e, dmg, kb, crit)
+	damage_enemy(e, dmg, kb, crit, contact)
 	if roll_chance(bonus["lifesteal"]):
 		heal_player(1.0)
 	if e["hp"] <= 0:
@@ -950,8 +982,6 @@ func fire_weapons(dt: float) -> void:
 func explode_at(b: Dictionary) -> void:
 	play_sfx("explosion")
 	var w: Dictionary = b["weapon"]
-	add_combat_fx({"kind": "boom", "pos": b["pos"], "r": b["explode"], "life": 0.22, "max": 0.22,
-		"color": projectile_color(w), "dark": true})
 	if DisplayServer.get_name() != "headless":
 		run["shake"] = SHAKE_TIME
 	var hit := false
@@ -961,6 +991,8 @@ func explode_at(b: Dictionary) -> void:
 			hit = hit or e["id"] > 0
 	if hit and w.has("heal_on_hit"):
 		heal_player(w["heal_on_hit"])
+	add_combat_fx({"kind": "boom", "pos": b["pos"], "r": b["explode"], "life": 0.22, "max": 0.22,
+		"color": projectile_color(w), "dark": true})
 
 
 func update_bullets(dt: float) -> void:
@@ -999,7 +1031,7 @@ func update_bullets(dt: float) -> void:
 				explode_at(b)
 				dead = true
 			else:
-				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w)
+				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w, p)
 				emit_hit_sparks(p, e["id"], 5, Color("fff3c4"), true)
 				if not returns:
 					b["pierce"] -= 1
@@ -1068,6 +1100,13 @@ func add_combat_fx(effect: Dictionary) -> void:
 	if fx.size() >= FX_CAP:
 		fx.pop_front()
 	fx.append(effect)
+
+
+func emit_impact_sprite(pos: Vector2, crit: bool) -> void:
+	if fx_art.has("impact"):
+		add_combat_fx({"kind": "impact", "pos": pos, "life": IMPACT_TIME, "max": IMPACT_TIME,
+			"angle": fx_rng.randf_range(0.0, TAU), "size": fx_rng.randf_range(25.0, 34.0) * (1.5 if crit else 1.0),
+			"color": Color("ffdc72") if crit else Color.WHITE})
 
 
 func emit_hit_sparks(pos: Vector2, enemy_id: int, count := 4, color := HIT_GREEN, bright := false) -> void:
@@ -2801,34 +2840,73 @@ func upgrade_value(key: String, value: float) -> String:
 	return Data.stat_value(key, value).replace(".0 %", "%").replace(" %", "%").replace(".0/s", "/s").trim_suffix(".0")
 
 
-func upgrade_effects(button: Button, card: Dictionary, index: int) -> void:
+func stat_icon(key: String) -> Texture2D:
+	var path := stat_icon_dir.path_join(key + ".png")
+	return load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+
+
+func add_stat_icon(row: HBoxContainer, key: String, points: float) -> TextureRect:
+	var texture := stat_icon(key)
+	if texture == null:
+		return null
+	var icon := TextureRect.new()
+	icon.name = "StatIcon_" + key
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2.ONE * points
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+	return icon
+
+
+func upgrade_effect_line(row: HBoxContainer, label_text: String, delta: String,
+		preview: String, tint: Color, points: int) -> RichTextLabel:
 	var effects := RichTextLabel.new()
-	effects.name = "UpgradeEffects%d" % index
 	effects.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	effects.bbcode_enabled = true
 	effects.scroll_active = false
 	effects.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	effects.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	effects.add_theme_color_override("default_color", MARKET_CREAM)
+	effects.fit_content = true
+	effects.autowrap_mode = TextServer.AUTOWRAP_OFF
+	effects.text = "%s [color=#%s]%s[/color]" % [label_text, tint.to_html(false), delta]
+	if not preview.is_empty():
+		effects.text += "\n[color=#dcc496]%s[/color]" % preview
+	row.add_child(effects)
+	for font_size in range(points, 15, -1):
+		effects.add_theme_font_size_override("normal_font_size", font_size)
+		if effects.get_content_width() <= 219:
+			break
+	return effects
+
+
+func upgrade_effects(button: Button, card: Dictionary, index: int) -> void:
 	var mods: Dictionary = card["mods"]
 	var box := Rect2(25, 322, 260, 84)
 	upgrade_plate(button, box, Color("28221e"), Color("8c704e"), 2)
-	market_place(button, effects, box.grow(-4))
-	effects.add_theme_font_size_override("normal_font_size", 21 if mods.size() == 1 else 17)
-	var lines := PackedStringArray()
-	var previews := PackedStringArray()
+	var rows := VBoxContainer.new()
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.alignment = BoxContainer.ALIGNMENT_CENTER
+	market_place(button, rows, box.grow(-4))
 	for key in mods:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		rows.add_child(row)
+		add_stat_icon(row, key, 28.0 if mods.size() == 1 else 23.0)
+		var preview := ""
 		var delta: float = mods[key]
-		var before := max_hp() if key == "hp" else effective_stat(key)
-		var after := max_hp(delta) if key == "hp" else before + delta
-		var line := "%s [color=#%s]%s[/color]" % [
-			Data.STATS[key][0], stat_color(delta).to_html(false), upgrade_value(key, delta)]
-		lines.append(line)
-		previews.append(line + "\n[color=#dcc496]%s -> %s[/color]" % [
-			upgrade_value(key, before).trim_prefix("+"), upgrade_value(key, after).trim_prefix("+")])
-	effects.text = "\n".join(previews)
-	if effects.get_content_height() > effects.size.y:
-		effects.text = "\n".join(lines)
+		if mods.size() == 1:
+			var before := max_hp() if key == "hp" else effective_stat(key)
+			var after := max_hp(delta) if key == "hp" else before + delta
+			preview = "%s -> %s" % [upgrade_value(key, before).trim_prefix("+"), upgrade_value(key, after).trim_prefix("+")]
+		var effects := upgrade_effect_line(row, Data.STATS[key][0], upgrade_value(key, delta),
+			preview, stat_color(delta), 21 if mods.size() == 1 else 17)
+		if key == mods.keys()[0]:
+			effects.name = "UpgradeEffects%d" % index
 
 
 func make_upgrade_card(card: Dictionary, index: int) -> Button:
@@ -3331,6 +3409,9 @@ func build_stats(panel: Control, width: float) -> void:
 		for key in groups[i]:
 			var line := HBoxContainer.new()
 			entries.add_child(line)
+			var icon := add_stat_icon(line, key, 13.0) # 22 px at the 1080p UI scale.
+			if icon != null:
+				icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var value: float = harvest_income() if key == "harvest" else effective_stat(key)
 			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], 13, HUD_MUTED)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3861,7 +3942,27 @@ func draw_weapon_icon(w: Dictionary, pos: Vector2, facing: float, size: float, f
 	draw_world_local()
 
 
-func draw_projectile(b: Dictionary, offset: Vector2) -> void:
+func draw_fx_frame(key: String, pos: Vector2, angle: float, rect: Rect2,
+		progress: float, tint := Color.WHITE) -> bool:
+	if not fx_art.has(key):
+		return false
+	var sheet: Dictionary = fx_art[key]
+	var cell: int = sheet["cell"]
+	var frame := clampi(floori(progress * sheet["frames"]), 0, sheet["frames"] - 1)
+	draw_world_local(pos, angle)
+	draw_texture_rect_region(sheet["texture"], rect, Rect2(frame * cell, 0, cell, cell), tint)
+	draw_world_local()
+	return true
+
+
+func projectile_trail_rect(vel: Vector2, age: float, width: float, index: int) -> Rect2:
+	if index >= TRAIL_DRAW_CAP:
+		return Rect2()
+	var length := minf(60.0, vel.length() * minf(age, 0.065))
+	return Rect2(-length, -width, length, 2.0 * width)
+
+
+func draw_projectile(b: Dictionary, offset: Vector2, index: int) -> void:
 	var w: Dictionary = b["weapon"]
 	var age: float = b["age"]
 	# Blend the visual origin from the muzzle into the unchanged gameplay trajectory.
@@ -3871,8 +3972,18 @@ func draw_projectile(b: Dictionary, offset: Vector2) -> void:
 	var color: Color = b["color"]
 	var width := 6.0 if b["explode"] > 0.0 else 3.0
 	var length := 16.0 if w["pierce"] > 0 or b["explode"] > 0.0 else 11.0
-	var trail := dir * minf(length, vel.length() * minf(age, 0.025))
-	draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38), width, true)
+	if fx_art.has("trail"):
+		var rect := projectile_trail_rect(vel, age, width, index)
+		if rect.has_area():
+			var fade := minf(1.0, age / 0.025)
+			if not w.get("returns", false):
+				fade *= clampf(b["left"] / 55.0, 0.0, 1.0)
+			draw_world_local(pos, vel.angle())
+			draw_texture_rect(fx_art["trail"]["texture"], rect, false, Color(color.lerp(Color.WHITE, 0.65), 0.68 * fade))
+			draw_world_local()
+	else:
+		var trail := dir * minf(length, vel.length() * minf(age, 0.025))
+		draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38), width, true)
 	if w.get("returns", false):
 		draw_weapon_icon(w, pos, age * 21.0, 34.0)
 		return
@@ -3886,13 +3997,18 @@ func draw_projectile(b: Dictionary, offset: Vector2) -> void:
 
 
 func draw_slash(w: Dictionary, pos: Vector2, aim: float, progress: float) -> void:
+	var reach: float = w["range"]
+	var facing := aim + swing_angle(w, progress)
+	var size := reach * 1.05
+	if draw_fx_frame("slash", pos + Vector2.from_angle(facing) * reach * 0.60, facing,
+			Rect2(Vector2.ONE * -size * 0.5, Vector2.ONE * size), progress, Color(1.0, 0.97, 0.86, 0.82)):
+		return
 	if progress <= 0.22 or progress >= 0.93:
 		return
 	var head := swing_angle(w, minf(0.68, progress))
 	var tail := swing_angle(w, maxf(0.18, minf(0.68, progress) - 0.23))
 	if head - tail < 0.005:
 		return
-	var reach: float = w["range"]
 	var color := slash_color(w)
 	var alpha := (1.0 - smoothstep(0.55, 0.93, progress)) * 0.66
 	for i in 13:
@@ -3921,7 +4037,12 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 			aim = slot["aim"]
 			facing = aim
 			if w["anim"] == "thrust":
-				pos += Vector2.from_angle(aim) * thrust_extension(w, THRUST_TIME - swing)
+				var elapsed := THRUST_TIME - swing
+				var dir := Vector2.from_angle(aim)
+				pos += dir * thrust_extension(w, elapsed)
+				if elapsed >= 0.055 and elapsed < 0.125:
+					draw_fx_frame("slash", pos + dir * MUZZLE_DISTANCE, aim,
+						Rect2(-16, -16, 32, 32), (elapsed - 0.055) / 0.07, Color(1, 1, 0.87, 0.8))
 			else:
 				var progress := 1.0 - swing / SWING_TIME
 				var angle := swing_angle(w, progress)
@@ -3944,6 +4065,9 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 			var dir := Vector2.from_angle(facing)
 			var tip := pos + dir * MUZZLE_DISTANCE
 			var power := muzzle / MUZZLE_TIME
+			var size := 50.0 if w["pellets"] > 1 else 38.0
+			if draw_fx_frame("muzzle", tip, facing, Rect2(-size * 0.28, -size * 0.5, size, size), 1.0 - power):
+				continue
 			var color := Color(projectile_color(w).lerp(Color.WHEAT, 0.65), power)
 			var flash_size := (1.3 if w["pellets"] > 1 else 1.0) * (0.4 + 0.6 * power)
 			draw_line(tip - dir * 3.0, tip + dir * 16.0 * flash_size, color, 3.0, true)
@@ -4164,6 +4288,14 @@ func _draw() -> void:
 			draw_tamal(at)
 		else:
 			draw_orb(at, d.get("v", 0), d.get("xp", 0) > 0)
+	# Keep enemy silhouettes and their white hit flash above the fireball.
+	var textured_boom := fx_art.has("explosion")
+	if textured_boom:
+		for f in run["fx"]:
+			if f["kind"] == "boom":
+				var size: Vector2 = Vector2.ONE * f["r"] * 2.0
+				draw_fx_frame("explosion", f["pos"] + offset, 0.0, Rect2(-size / 2.0, size),
+					1.0 - f["life"] / f["max"], Color(1, 1, 1, 0.80))
 	var pp: Vector2 = run["p"]["pos"]
 	for e in run["enemies"]:
 		if e.has("ai"):
@@ -4182,13 +4314,19 @@ func _draw() -> void:
 			draw_sprite(et, pos, eh, pp.x < e["pos"].x, anim_t + e["ph"], tint, true)
 		else:
 			txt(pos, "🧟", roundi(eh / 1.7), tint)
-	for b in run["bullets"]:
-		draw_projectile(b, offset)
+	for i in run["bullets"].size():
+		draw_projectile(run["bullets"][i], offset, i)
 	for b in run["enemy_bullets"]:
 		draw_enemy_bullet(b, offset)
 	for f in run["fx"]:
 		var al: float = maxf(0.0, f["life"] / f["max"])
 		var pos: Vector2 = f["pos"] + offset
+		if f["kind"] == "impact":
+			var size: Vector2 = Vector2.ONE * f["size"]
+			draw_fx_frame("impact", pos, f["angle"], Rect2(-size / 2.0, size), 1.0 - al, f["color"])
+			continue
+		if f["kind"] == "boom" and textured_boom:
+			continue
 		if f["kind"] == "puff":
 			draw_circle(pos, f["r"] * (1.4 - al * 0.6), Color(f.get("color", Color(0.5, 0.8, 0.3)), 0.5 * al))
 		else:
@@ -4215,9 +4353,10 @@ func _draw() -> void:
 	for spark in run["particles"]:
 		var tip: Vector2 = spark["pos"] + offset
 		var bright: bool = spark["bright"]
+		var long_spark := bright and not fx_art.has("impact")
 		var alpha := minf(1.0, spark["life"] / (IMPACT_TIME if bright else 0.15))
-		draw_line(tip - spark["vel"] * (0.095 if bright else 0.035), tip,
-			Color(spark["color"], alpha), 2.0 if bright else 1.7, true)
+		draw_line(tip - spark["vel"] * (0.095 if long_spark else 0.035), tip,
+			Color(spark["color"], alpha), 2.0 if long_spark else 1.7, true)
 	for f in run["floaters"]:
 		var at: Vector2 = f["pos"] + offset
 		var kind: String = f["kind"]

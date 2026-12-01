@@ -656,6 +656,7 @@ func _initialize() -> void:
 	test_weapon_tiers(m)
 	test_leveling(m)
 	await test_levelup_cards(m)
+	await test_art_rules(m)
 	test_level_balance(m)
 	# shop rules
 	m.new_run("pastor")
@@ -1920,6 +1921,87 @@ func test_leveling(m) -> void:
 	m.restart_from_pause()
 	check(m.run["level"] == 1 and m.run["xp"] == 0 and m.run["upgrades"].is_empty() and m.run["pending_upgrades"].is_empty(), "restart clears level, XP and upgrades")
 
+func test_art_rules(m) -> void:
+	m.new_run("pastor")
+	m.gain_xp(Data.xp_to_next(1))
+	m.end_wave()
+	var offers: Array = []
+	for upgrade in Data.UPGRADES:
+		if upgrade["id"] in ["salsa", "monedero", "paso_ligero"]:
+			var offer: Dictionary = upgrade.duplicate(true)
+			offer["tier"] = 1
+			offers.append(offer)
+	m.run["upgrade_offers"] = offers
+	m.show_levelup()
+	var upgrades_ok := offers.size() == 3
+	var effects_ok := upgrades_ok
+	for i in offers.size():
+		var art := m.ui.find_child("UpgradeIcon%d" % i, true, false) as TextureRect
+		upgrades_ok = upgrades_ok and art != null and art.texture != null \
+			and art.texture.resource_path == "res://assets/upgrades/%s.png" % offers[i]["id"] \
+			and art.texture.get_size() == Vector2(256, 256)
+		var button: Node = m.ui.find_child("ChooseUpgrade%d" % i, true, false)
+		var key: String = offers[i]["mods"].keys()[0]
+		effects_ok = effects_ok and button != null and button.find_child("StatIcon_" + key, true, false) is TextureRect
+	check(upgrades_ok, "three new upgrades show their 256px textures on cards")
+	check(effects_ok, "level-up effects have stat icon nodes")
+	await process_frame
+	await process_frame
+	var fit := true
+	for i in offers.size():
+		var effects := m.ui.find_child("UpgradeEffects%d" % i, true, false) as RichTextLabel
+		fit = fit and effects != null and effects.get_line_count() == 2 \
+			and effects.get_global_rect().end.y <= effects.get_parent().get_parent().get_global_rect().end.y + 1.0
+	check(fit, "new upgrades fit one signed stat line and one preview line")
+	var stat_art_ok := Data.STATS.size() == 16
+	for key in Data.STATS:
+		var path := "res://assets/icons/stats/%s.png" % key
+		var icon := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		stat_art_ok = stat_art_ok and icon != null and icon.get_size() == Vector2(64, 64)
+	check(stat_art_ok, "all 16 stat ids have 64px textures")
+	m.show_shop()
+	var rows_ok: bool = not m.ui.find_child("StatIcon_level", true, false)
+	for key in Data.STATS:
+		rows_ok = rows_ok and m.ui.find_child("StatIcon_" + key, true, false) is TextureRect
+	check(rows_ok, "shop stat rows show art except the level row")
+	m.start_wave()
+	m.set_run_paused(true)
+	check(m.ui.find_child("StatIcon_hp", true, false) is TextureRect, "pause stat rows show art")
+	m.set_run_paused(false)
+	var missing_ok: bool = m.has_method("stat_icon")
+	if missing_ok:
+		m.stat_icon_dir = "user://smoke_missing_stat_art"
+		m.show_levelup()
+		missing_ok = m.ui.find_children("StatIcon_*", "TextureRect", true, false).is_empty()
+		m.show_shop()
+		missing_ok = missing_ok and m.ui.find_children("StatIcon_*", "TextureRect", true, false).is_empty()
+		m.stat_icon_dir = "res://assets/icons/stats"
+	check(missing_ok, "missing stat art creates no icon nodes on cards or rows")
+
+	var sheets_ok: bool = m.has_method("fx_sheet_cell")
+	if sheets_ok:
+		sheets_ok = m.fx_sheet_cell("slash_6f.png", Vector2i(1536, 256)) == 256 \
+			and m.fx_sheet_cell("slash_12f.png", Vector2i(3072, 256)) == 256 \
+			and m.fx_sheet_cell("slash_6f.png", Vector2i(1535, 256)) == 0 \
+			and m.fx_sheet_cell("trail.png", Vector2i(512, 128)) == 0
+	check(sheets_ok, "effect sheet name determines square cell size and rejects malformed sheets")
+	var loader_ok: bool = m.has_method("load_fx_art")
+	if loader_ok:
+		m.load_fx_art("user://smoke_missing_fx_art")
+		loader_ok = m.fx_art.is_empty()
+		m.load_fx_art()
+		loader_ok = loader_ok and m.fx_art.size() == 5
+	check(loader_ok, "effect textures load and a missing folder selects drawn fallbacks")
+	var trail_ok: bool = m.has_method("projectile_trail_rect")
+	if trail_ok:
+		var eligible := 0
+		for i in 120:
+			if m.projectile_trail_rect(Vector2(800, 0), 0.05, 3.0, i).has_area():
+				eligible += 1
+		trail_ok = eligible == 48
+	check(trail_ok, "120 projectiles schedule at most 48 trail sprites")
+
+
 func test_levelup_cards(m) -> void:
 	m.new_run("pastor")
 	m.gain_xp(Data.xp_to_next(1) + Data.xp_to_next(2))
@@ -1930,6 +2012,7 @@ func test_levelup_cards(m) -> void:
 		offer["tier"] = i + 1
 		fixture.append(offer)
 	fixture[2]["mods"]["armor"] = -2
+	fixture[3]["id"] = "smoke_missing_upgrade"
 	m.run["upgrade_offers"] = fixture
 	m.run["coins"] = 20
 	m.show_levelup()
@@ -2462,15 +2545,24 @@ func test_weapon_animation_rules(m) -> void:
 	slot["t"] = 0.0
 	m.fire_weapons(0.0)
 	var life: float = m.run["particles"][0]["life"]
+	var impact: Dictionary = {}
+	for f in m.run["fx"]:
+		if f["kind"] == "impact":
+			impact = f
+	var impact_life: float = impact.get("life", 0.0)
 	var frozen_recoil: float = slot["recoil"]
 	m.set_run_paused(true)
 	m.step(0.01, Vector2.ZERO)
 	check(slot["recoil"] == frozen_recoil and is_equal_approx(e.get("squash", 0.0), 0.1)
 		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "pause freezes weapon and impact state")
+	var impact_paused: bool = impact.get("life") == impact_life
 	m.set_run_paused(false)
 	m.step(0.01, Vector2.ZERO)
 	check(slot["recoil"] == frozen_recoil and is_equal_approx(e.get("squash", 0.0), 0.1)
 		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "hitstop freezes weapon and impact state")
+	var frozen: bool = impact_paused and impact_life > 0.0 and impact.get("life") == impact_life
+	m.step(Data.HITSTOP_CRIT + 0.03, Vector2.ZERO)
+	check(frozen and impact.get("life", 0.0) < impact_life, "impact sprite state freezes during pause and hitstop and advances after")
 	m.start_wave()
 	check(slot["recoil"] == 0.0 and slot["muzzle"] == 0.0 and m.run["enemies"].is_empty()
 		and m.run["particles"].is_empty(), "new round clears weapon and hit effects")

@@ -13,10 +13,10 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | Maquetas de pantalla (inicio x2, opciones, HUD, tienda, subida de nivel) | ✅ hechas, en `referencias/ui/` |
 | Texturas de UI (panel, botón, banderín, marco de lotería) | ✅ hechas, en `referencias/ui/` |
 | Íconos de mejora: guantes, pulmones, mirilla, delantal, botas, canasto, caldo, batidor | ✅ hechos, en `assets/upgrades/` |
-| Íconos de mejora: salsa colmillo, mandil con bolsillo, paso ligero | ⏳ pendientes |
-| Marcos de tarjeta por nivel de mejora (I a IV) | ⏳ pendientes |
-| Íconos pequeños de estadística (hoja de 16) | ⏳ pendientes |
-| Hojas de efectos de armas en `assets/fx/` (`slash_6f`, `muzzle_4f`, `impact_5f`, `trail`, `explosion_6f`) | ⏳ pendientes (opcional; ya hay efectos por código) |
+| ~~Íconos de mejora: salsa colmillo, mandil con bolsillo, paso ligero~~ | ✅ integrados en `assets/upgrades/` |
+| Marcos de tarjeta por nivel de mejora (I a IV) | ⏳ integración pendiente |
+| ~~Íconos pequeños de estadística (hoja de 16)~~ | ✅ integrados en cartas de mejora, tienda y pausa |
+| ~~Hojas de efectos de armas (`slash_6f`, `muzzle_4f`, `impact_5f`, `trail`, `explosion_6f`)~~ | ✅ integradas desde `assets/fx_game/` |
 
 Lo tachado más abajo ya está hecho.
 
