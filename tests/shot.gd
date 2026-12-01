@@ -9,6 +9,7 @@ var failures := 0
 # --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 # --weapon-classes captures only the class shop, weapon detail and pause panel.
+# --weapon-anim saves six weapons x six frames; --before names the baseline sheet.
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -29,7 +30,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--loot-orbs" in args:
+	if "--weapon-anim" in args:
+		await snap_weapon_anim(m, "before" if "--before" in args else "after")
+	elif "--loot-orbs" in args:
 		await snap_loot_orbs(m)
 	elif "--props" in args:
 		await snap_props(m)
@@ -68,6 +71,49 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	quit.call_deferred(failures)
+
+
+func snap_weapon_anim(m, label: String) -> void:
+	m.set_process(false)
+	var cell := Vector2i(220, 164)
+	var sheet := Image.create(cell.x * 6, cell.y * 6, false, Image.FORMAT_RGB8)
+	var ids := ["cuchillo", "hacha_carnicero", "trompo_giratorio", "dardos_cilantro", "escopeta_tortillas", "bomba_salsa_roja"]
+	for row in ids.size():
+		seed(712 + row)
+		m.new_run("pastor", ids[row])
+		m.set_ground_variant(0)
+		m.advance_banner(6.0)
+		m.run["props"].clear()
+		m.run["spawn_t"] = 99.0
+		var center: Vector2 = m.run["p"]["pos"]
+		m.spawn_enemy("zombie", "", center + Vector2(72 if row < 3 else 104, -8))
+		var enemy: Dictionary = m.run["enemies"][0]
+		enemy["hp"] = 1000.0
+		enemy["stun_left"] = 5.0
+		for col in 6:
+			if col == 1:
+				m.run["weapons"][0]["t"] = 0.0
+				m.fire_weapons(0.0)
+				m.run["weapons"][0]["t"] = 9.0
+			elif col > 1:
+				# Fixed fine projectile steps; sample at 0, 40, 80, 160 and 260 ms.
+				for tick in [0, 0, 4, 4, 8, 10][col]:
+					m.step(0.01, Vector2.ZERO)
+			if m.paused:
+				m.set_run_paused(false)
+			m.queue_redraw()
+			await process_frame
+			await process_frame
+			var frame := root.get_viewport().get_texture().get_image()
+			var anchor: Vector2 = m.world_transform() * center
+			anchor *= Vector2(frame.get_size()) / Vector2(Data.W, Data.H)
+			var crop := frame.get_region(Rect2i(Vector2i(anchor) - Vector2i(78, 82), cell))
+			crop.convert(Image.FORMAT_RGB8)
+			sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, cell), Vector2i(col, row) * cell)
+	var path := "res://shots/weapon_anim_%s.png" % label
+	if sheet.save_png(path) != OK:
+		failures += 1
+		push_error("Could not save " + path)
 
 
 func snap_menus(m) -> void:

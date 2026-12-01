@@ -640,6 +640,7 @@ func _initialize() -> void:
 	test_effects(m)
 	await test_arena_and_rounds(m)
 	test_weapon_visuals(m)
+	test_weapon_animation_rules(m)
 
 	# defeat condition
 	m.new_run("pastor")
@@ -2198,20 +2199,22 @@ func test_weapon_visuals(m) -> void:
 		check(m.has_method("projectile_color") and m.projectile_color(w) is Color, id + ": projectile palette")
 		var melee: bool = w["type"] == "melee"
 		var key := "swing" if melee else "recoil"
-		var duration := 0.18 if melee else 0.12
+		var duration := 0.12
+		if melee:
+			duration = 0.08 + 1.0 / 60.0 + 0.12 if w["anim"] == "thrust" else 0.18
 		check(is_equal_approx(slot.get(key, 0.0), duration), id + ": attack animation starts")
 		if not melee:
-			check(is_equal_approx(slot.get("muzzle", 0.0), 0.08) and not m.run["bullets"].is_empty(), id + ": muzzle flash and projectile start")
+			check(is_equal_approx(slot.get("muzzle", 0.0), 0.045) and not m.run["bullets"].is_empty(), id + ": muzzle flash and projectile start")
 		m.step(0.05, Vector2.ZERO)
 		check(is_equal_approx(slot.get(key, -1.0), duration - 0.05), id + ": attack animation advances")
 		if not melee:
-			check(is_equal_approx(slot.get("muzzle", -1.0), 0.03), id + ": muzzle flash advances")
+			check(slot.get("muzzle", -1.0) == 0.0, id + ": muzzle flash expires before 50ms")
 		# Keep the faster weapons from firing again during the expiry check.
 		slot["t"] = 1.0
 		m.step(0.04, Vector2.ZERO)
 		if not melee:
 			check(slot.get("muzzle", -1.0) == 0.0 and slot.get("recoil", 0.0) > 0.0, id + ": flash ends before recoil")
-		m.step(0.10, Vector2.ZERO)
+		m.step(0.14, Vector2.ZERO)
 		check(slot.get(key, -1.0) == 0.0, id + ": attack animation ends")
 		if id == "trompo_giratorio":
 			check(m.has_method("swing_angle") and is_equal_approx(m.swing_angle(w, 1.0) - m.swing_angle(w, 0.0), TAU), "trompo visual makes one full turn")
@@ -2234,6 +2237,88 @@ func test_weapon_visuals(m) -> void:
 	check(m.run.get("shake", -1.0) == 0.0, "screen shake is disabled headless")
 	m.step(0.35, Vector2.ZERO)
 	check(m.run.get("particles", []).is_empty() and m.run["fx"].is_empty(), "sparks and shockwave expire")
+
+
+func test_weapon_animation_rules(m) -> void:
+	var valid := true
+	for w in Data.WEAPONS.values():
+		var anim: String = w.get("anim", "")
+		valid = valid and (anim == "" if w["type"] == "ranged" else (
+			anim == "spin" if w["arc"] == 360.0 else anim in ["thrust", "swing"]))
+	check(valid, "melee animation families are valid; only 360-degree weapons spin")
+	var knife: Dictionary = Data.WEAPONS["cuchillo"]
+	check(m.has_method("thrust_extension") and m.thrust_extension(knife, 0.0) == 0.0
+		and m.thrust_extension(knife, 0.04) < m.thrust_extension(knife, 0.08)
+		and is_equal_approx(m.thrust_extension(knife, 0.08), knife["range"] * 0.45)
+		and is_equal_approx(m.thrust_extension(knife, 0.09), m.thrust_extension(knife, 0.08))
+		and m.thrust_extension(knife, 0.22) == 0.0, "thrust peaks at visual contact, holds briefly, and retracts")
+	var axe: Dictionary = Data.WEAPONS["hacha_carnicero"]
+	check(is_zero_approx(m.swing_angle(axe, 0.0)) and m.swing_angle(axe, 0.18) < 0.0
+		and is_zero_approx(m.swing_angle(axe, 0.40))
+		and is_equal_approx(m.swing_angle(axe, 0.68) - m.swing_angle(axe, 0.18), deg_to_rad(axe["arc"]))
+		and is_zero_approx(m.swing_angle(axe, 1.0)), "heavy arc winds up, crosses aim and recovers")
+	var spin: Dictionary = Data.WEAPONS["trompo_giratorio"]
+	check(is_zero_approx(m.swing_angle(spin, 0.0)) and is_equal_approx(m.swing_angle(spin, 0.5), PI)
+		and is_equal_approx(m.swing_angle(spin, 1.0), TAU), "spin travels one full turn from rest")
+
+	m.new_run("pastor", "dardos_cilantro")
+	m.run["spawn_t"] = 99.0
+	m.spawn_enemy("boss", "", m.run["p"]["pos"] + Vector2(110, 0))
+	var e: Dictionary = m.run["enemies"][0]
+	var slot: Dictionary = m.run["weapons"][0]
+	slot["t"] = 0.0
+	m.fire_weapons(0.0)
+	slot["t"] = 99.0
+	check(m.has_method("recoil_distance") and m.recoil_distance(slot["recoil"]) > m.recoil_distance(0.06)
+		and m.recoil_distance(0.0) == 0.0, "recoil moves backward at fire and settles at zero")
+	check(slot["muzzle"] <= 0.05, "muzzle flash lasts at most 50ms")
+	m.run["bullets"].clear()
+	m.damage_enemy(e, 1.0, Vector2.ZERO)
+	check(m.has_method("enemy_flash_color") and m.enemy_flash_color(e, Color.RED) == Color.WHITE
+		and is_equal_approx(e["flash"], 0.08), "hit is solid white for 80ms")
+	check(m.run["particles"].size() == 4 and not m.run["particles"][0].get("bright", false), "ordinary hit emits four muted flecks")
+	m.step(0.025, Vector2.ZERO)
+	check(m.has_method("enemy_hit_scale") and is_equal_approx(m.enemy_hit_scale(e), 1.15), "hit scale peaks at 1.15")
+	m.step(0.056, Vector2.ZERO)
+	check(m.has_method("enemy_flash_color") and m.enemy_flash_color(e, Color.RED) == Color.RED, "white flash expires to original color")
+	m.step(0.020, Vector2.ZERO)
+	check(m.has_method("enemy_hit_scale") and is_equal_approx(m.enemy_hit_scale(e), 1.0), "squash expires after 100ms")
+	m.run["particles"].clear()
+	m.damage_enemy(e, 1.0, Vector2.ZERO, true)
+	check(m.run["particles"].size() == 10 and m.run["particles"].back().get("bright", false)
+		and m.run["floaters"].back()["kind"] == "crit", "crit adds six bright sparks and a crit number")
+	slot["t"] = 0.0
+	m.fire_weapons(0.0)
+	var life: float = m.run["particles"][0]["life"]
+	var frozen_recoil: float = slot["recoil"]
+	m.set_run_paused(true)
+	m.step(0.01, Vector2.ZERO)
+	check(slot["recoil"] == frozen_recoil and is_equal_approx(e.get("squash", 0.0), 0.1)
+		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "pause freezes weapon and impact state")
+	m.set_run_paused(false)
+	m.step(0.01, Vector2.ZERO)
+	check(slot["recoil"] == frozen_recoil and is_equal_approx(e.get("squash", 0.0), 0.1)
+		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "hitstop freezes weapon and impact state")
+	m.start_wave()
+	check(slot["recoil"] == 0.0 and slot["muzzle"] == 0.0 and m.run["enemies"].is_empty()
+		and m.run["particles"].is_empty(), "new round clears weapon and hit effects")
+	m.new_run("pastor", "cuchillo")
+	check(m.run["weapons"][0].get("swing", -1.0) == 0.0 and m.run["particles"].is_empty(), "restart has clean animation state")
+
+	for id in ["dardos_cilantro", "bomba_salsa_roja"]:
+		e = effect_target(m, "pastor", id, 110.0)
+		m.fire_weapons(0.0)
+		for tick in 30:
+			m.update_bullets(0.01)
+		var found := false
+		for f in m.run["fx"]:
+			found = found or (f["kind"] == "boom" and f.get("dark", false))
+		if id == "dardos_cilantro":
+			found = m.run["particles"].size() == 9 and is_equal_approx(m.run["particles"].back()["life"], 0.12)
+		check(found, id + ": projectile hit adds a brief star or a smoky ring")
+		for i in 250:
+			m.damage_enemy(e, 0.01, Vector2.ZERO)
+		check(m.run["particles"].size() == 200, id + ": projectile effects share the 200-particle cap")
 
 
 # Use a durable enemy at a controlled distance, without interference from spawns.

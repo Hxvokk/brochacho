@@ -62,7 +62,7 @@ const FLOATER_CAP := 64
 var tamal_drop_chance := Data.TAMAL_CHANCE
 var tamal_rng := RandomNumberGenerator.new()
 var prop_rng := RandomNumberGenerator.new()
-var prop_flash_tex := {}
+var flash_textures := {}
 var tamal_icon: Texture2D
 var shop_rng := RandomNumberGenerator.new()
 var upgrade_rng := RandomNumberGenerator.new()
@@ -96,8 +96,18 @@ var arena_stones: Array[Rect2] = []
 const HUD_GOLD := Color("f1c878")
 const HUD_MUTED := Color("a2b4aa")
 const SWING_TIME := 0.18
+const THRUST_OUT := 0.08
+const THRUST_HOLD := 1.0 / 60.0
+const THRUST_BACK := 0.12
+const THRUST_TIME := THRUST_OUT + THRUST_HOLD + THRUST_BACK
 const RECOIL_TIME := 0.12
-const MUZZLE_TIME := 0.08
+const RECOIL_DISTANCE := 12.0
+const MUZZLE_TIME := 0.045
+const HIT_FLASH_TIME := 0.08
+const HIT_SQUASH_TIME := 0.10
+const IMPACT_TIME := 0.12
+const HIT_GREEN := Color("999a60")
+const HIT_RED := Color("98574d")
 const SHAKE_TIME := 0.20
 const PARTICLE_CAP := 200
 const FX_CAP := 64
@@ -171,28 +181,14 @@ func load_art() -> void:
 	for kind in Data.PROPS:
 		names.append("prop_" + kind)
 	names.append_array(["proj_note", "proj_star"])
-	for n in names:
+	for n: String in names:
 		var path := "res://assets/art/%s.png" % n
 		if ResourceLoader.exists(path):
-			tex[n] = load(path)
-
-	for kind in Data.PROPS:
-		var t: Texture2D = tex.get("prop_" + kind)
-		if t == null:
-			continue
-		# A white silhouette preserves the cutout alpha during the hit flash.
-		var image := t.get_image()
-		if image.is_compressed() and image.decompress() != OK:
-			continue
-		image.clear_mipmaps()
-		image.convert(Image.FORMAT_RGBA8)
-		var pixels := image.get_data()
-		for i in range(0, pixels.size(), 4):
-			pixels[i] = 255
-			pixels[i + 1] = 255
-			pixels[i + 2] = 255
-		var mask := Image.create_from_data(image.get_width(), image.get_height(), false, Image.FORMAT_RGBA8, pixels)
-		prop_flash_tex[kind] = ImageTexture.create_from_image(mask)
+			var texture: Texture2D = load(path)
+			tex[n] = texture
+			var family := n.get_slice("_walk", 0).get_slice("_attack", 0)
+			if Data.ENEMIES.has(family) or Data.BOSSES.has(family) or n.begins_with("prop_"):
+				cache_flash_texture(texture)
 
 	for id in Data.WEAPONS:
 		var fallback := "res://assets/icons/%s.png" % id
@@ -690,7 +686,7 @@ func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, ow
 		damage *= Data.ELITE["damage"]
 	var enemy := {"id": next_id, "type": type, "t": t, "pos": pos, "hp": hp, "max_hp": hp,
 		"elite": elite, "dmg": damage,
-		"kb": Vector2.ZERO, "ph": randf() * TAU, "flash": 0.0}
+		"kb": Vector2.ZERO, "ph": randf() * TAU, "flash": 0.0, "squash": 0.0}
 	if not boss_id.is_empty():
 		enemy["boss_id"] = boss_id
 		enemy["ai"] = {"phase": "idle", "move": "", "elapsed": 0.0, "index": 0, "clock": 0.0, "rush_left": 0,
@@ -756,6 +752,22 @@ func pick_type() -> String:
 	return pool[randi() % pool.size()]
 
 
+func cache_flash_texture(texture: Texture2D) -> void:
+	# Cache alpha-preserving white masks once, never during combat drawing.
+	var image := texture.get_image()
+	if image.is_compressed() and image.decompress() != OK:
+		return
+	image.clear_mipmaps()
+	image.convert(Image.FORMAT_RGBA8)
+	var pixels := image.get_data()
+	for i in range(0, pixels.size(), 4):
+		pixels[i] = 255
+		pixels[i + 1] = 255
+		pixels[i + 2] = 255
+	var mask := Image.create_from_data(image.get_width(), image.get_height(), false, Image.FORMAT_RGBA8, pixels)
+	flash_textures[texture] = ImageTexture.create_from_image(mask)
+
+
 func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void:
 	if e["hp"] <= 0:
 		return
@@ -769,8 +781,11 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void
 	if impact > 0.0 and state == "wave" and not paused:
 		run["hitstop"] = minf(0.06, run["hitstop"] + impact)
 	e["kb"] += kb * e["t"].get("kb_scale", 1.0)
-	e["flash"] = 0.12
+	e["flash"] = HIT_FLASH_TIME
+	e["squash"] = HIT_SQUASH_TIME
 	emit_hit_sparks(e["pos"], e["id"])
+	if crit:
+		emit_hit_sparks(e["pos"], e["id"], 6, Color("ffcf53"), true)
 	play_sfx("zombie_die" if e["hp"] <= 0 else "hit")
 	add_floater(e["pos"] + Vector2(0, -e["t"]["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
 	if e["hp"] <= 0:
@@ -900,6 +915,7 @@ func fire_weapons(dt: float) -> void:
 		if melee:
 			slot["t"] = w["cd"] / aspd
 			var half := deg_to_rad(w["arc"] / 2.0)
+			var contact := false
 			for e in run["enemies"] + run["props"]:
 				if e["hp"] <= 0:
 					continue
@@ -910,16 +926,20 @@ func fire_weapons(dt: float) -> void:
 				if half < PI and d > e["t"]["size"] + 15.0 and absf(angle_difference(aim, ang)) > half:
 					continue
 				hit_with_weapon(e, weapon_damage(w), Vector2.from_angle(ang) * w["kb"], w)
-			play_sfx("swing")
+				contact = true
+			if contact and w["anim"] == "swing":
+				play_sfx("swing")
+				if DisplayServer.get_name() != "headless":
+					run["shake"] = maxf(run["shake"], SHAKE_TIME * 0.45)
 			slot["aim"] = aim
-			slot["swing"] = SWING_TIME
+			slot["swing"] = THRUST_TIME if w["anim"] == "thrust" else SWING_TIME
 		else:
 			slot["t"] = w["cd"] / aspd
 			play_sfx("shoot")
 			slot["aim"] = aim
 			slot["recoil"] = RECOIL_TIME
 			slot["muzzle"] = MUZZLE_TIME
-			var offset := weapon_slot_offset(i, slots.size()) + Vector2.from_angle(aim) * (MUZZLE_DISTANCE - 8.0)
+			var offset := weapon_slot_offset(i, slots.size()) + Vector2.from_angle(aim) * (MUZZLE_DISTANCE - RECOIL_DISTANCE)
 			for pellet in w["pellets"]:
 				var a: float = aim + deg_to_rad(randf_range(-w["spread"], w["spread"]))
 				run["bullets"].append({"pos": pp, "vel": Vector2.from_angle(a) * w["speed"], "dmg": weapon_damage(w),
@@ -930,8 +950,8 @@ func fire_weapons(dt: float) -> void:
 func explode_at(b: Dictionary) -> void:
 	play_sfx("explosion")
 	var w: Dictionary = b["weapon"]
-	add_combat_fx({"kind": "boom", "pos": b["pos"], "r": b["explode"], "life": 0.25, "max": 0.25,
-		"color": projectile_color(w)})
+	add_combat_fx({"kind": "boom", "pos": b["pos"], "r": b["explode"], "life": 0.22, "max": 0.22,
+		"color": projectile_color(w), "dark": true})
 	if DisplayServer.get_name() != "headless":
 		run["shake"] = SHAKE_TIME
 	var hit := false
@@ -980,6 +1000,7 @@ func update_bullets(dt: float) -> void:
 				dead = true
 			else:
 				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w)
+				emit_hit_sparks(p, e["id"], 5, Color("fff3c4"), true)
 				if not returns:
 					b["pierce"] -= 1
 					if b["pierce"] < 0:
@@ -1002,8 +1023,39 @@ func slash_color(w: Dictionary) -> Color:
 	return projectile_color(w).lerp(Color.WHITE, 0.45)
 
 
+func thrust_extension(w: Dictionary, elapsed: float) -> float:
+	var extension := smoothstep(0.0, THRUST_OUT, elapsed)
+	if elapsed >= THRUST_OUT:
+		extension = 1.0 - smoothstep(THRUST_OUT + THRUST_HOLD, THRUST_TIME, elapsed)
+	return w["range"] * 0.45 * extension
+
+
 func swing_angle(w: Dictionary, progress: float) -> float:
-	return deg_to_rad(w["arc"]) * (progress - 0.5)
+	if w["anim"] == "spin":
+		return TAU * progress
+	var half := deg_to_rad(w["arc"] * 0.5)
+	if progress < 0.18:
+		return -half * smoothstep(0.0, 0.18, progress)
+	if progress < 0.40:
+		return lerpf(-half, 0.0, inverse_lerp(0.18, 0.40, progress))
+	if progress < 0.68:
+		return half * inverse_lerp(0.40, 0.68, progress)
+	return half * (1.0 - smoothstep(0.68, 1.0, progress))
+
+
+func recoil_distance(remaining: float) -> float:
+	var kick := clampf(remaining / RECOIL_TIME, 0.0, 1.0)
+	return RECOIL_DISTANCE * kick * kick
+
+
+func enemy_hit_scale(e: Dictionary) -> float:
+	var elapsed := HIT_SQUASH_TIME - float(e.get("squash", 0.0))
+	var pop := smoothstep(0.0, 0.025, elapsed) * (1.0 - smoothstep(0.025, HIT_SQUASH_TIME, elapsed))
+	return 1.0 + 0.15 * pop
+
+
+func enemy_flash_color(e: Dictionary, base: Color) -> Color:
+	return Color.WHITE if e["flash"] > 0.0 else base
 
 
 func weapon_slot_offset(i: int, count: int) -> Vector2:
@@ -1018,12 +1070,15 @@ func add_combat_fx(effect: Dictionary) -> void:
 	fx.append(effect)
 
 
-func emit_hit_sparks(pos: Vector2, enemy_id: int) -> void:
+func emit_hit_sparks(pos: Vector2, enemy_id: int, count := 4, color := HIT_GREEN, bright := false) -> void:
 	var particles: Array = run["particles"]
 	var phase: float = enemy_id * 2.4 + run["visual_t"] * 13.0
-	for i in mini(4, PARTICLE_CAP - particles.size()):
-		var vel := Vector2.from_angle(phase + i * TAU / 4.0) * (45.0 + i * 18.0)
-		particles.append({"pos": pos + vel * 0.07, "vel": vel, "life": 0.17 + i * 0.025})
+	for i in mini(count, PARTICLE_CAP - particles.size()):
+		var vel := Vector2.from_angle(phase + i * TAU / count) * (45.0 + i * 11.0)
+		var life := IMPACT_TIME if bright else 0.15
+		var tint := HIT_RED if not bright and i % 2 == 1 else color
+		particles.append({"pos": pos + vel * (0.09 if bright else 0.05), "vel": vel,
+			"life": life, "color": tint, "bright": bright})
 
 
 func advance_combat_visuals(dt: float) -> void:
@@ -1411,6 +1466,7 @@ func step(dt: float, dir: Vector2) -> void:
 			run["enemies"].remove_at(j)
 			continue
 		e["flash"] = maxf(0.0, e["flash"] - dt)
+		e["squash"] = maxf(0.0, e.get("squash", 0.0) - dt)
 		var burn: float = e.get("burn_left", 0.0)
 		if burn > 0.0:
 			e["burn_left"] = maxf(0.0, burn - dt)
@@ -3460,32 +3516,35 @@ func draw_projectile(b: Dictionary, offset: Vector2) -> void:
 	var color: Color = b["color"]
 	var width := 6.0 if b["explode"] > 0.0 else 3.0
 	var length := 16.0 if w["pierce"] > 0 or b["explode"] > 0.0 else 11.0
-	var trail := dir * minf(length * 2.0, vel.length() * age)
-	draw_line(pos - trail, pos - trail * 0.45, Color(color, 0.24), width, true)
-	draw_line(pos - trail * 0.45, pos, Color(color, 0.55), width, true)
+	var trail := dir * minf(length, vel.length() * minf(age, 0.025))
+	draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38), width, true)
 	if w.get("returns", false):
 		draw_weapon_icon(w, pos, age * 21.0, 34.0)
 		return
-	draw_world_local(pos, dir.angle(), Vector2(length / width, 1))
-	draw_circle(Vector2.ZERO, width + 1.8, Color(color, 0.22), true, -1.0, true)
-	draw_circle(Vector2.ZERO, width, color, true, -1.0, true)
-	draw_circle(Vector2.ZERO, width * 0.48, color.lerp(Color.WHITE, 0.72), true, -1.0, true)
-	draw_world_local()
+	if b["explode"] > 0.0:
+		draw_circle(pos, width + 1.0, Color("431c19"), true, -1.0, true)
+		draw_circle(pos, width - 1.0, color, true, -1.0, true)
+		draw_circle(pos - dir * 2.0, 2.0, Color.WHEAT, true, -1.0, true)
+	else:
+		draw_line(pos - dir * length, pos, color, width + 1.5, true)
+		draw_line(pos - dir * length * 0.65, pos, color.lerp(Color.WHITE, 0.70), 2.0, true)
 
 
 func draw_slash(w: Dictionary, pos: Vector2, aim: float, progress: float) -> void:
-	var head := swing_angle(w, progress)
-	var tail := swing_angle(w, maxf(0.0, progress - 0.42))
+	if progress <= 0.22 or progress >= 0.93:
+		return
+	var head := swing_angle(w, minf(0.68, progress))
+	var tail := swing_angle(w, maxf(0.18, minf(0.68, progress) - 0.23))
 	if head - tail < 0.005:
 		return
 	var reach: float = w["range"]
 	var color := slash_color(w)
-	var alpha := 1.0 - progress
+	var alpha := (1.0 - smoothstep(0.55, 0.93, progress)) * 0.66
 	for i in 13:
 		var t := i / 12.0
 		var dir := Vector2.from_angle(aim + lerpf(tail, head, t))
 		slash_points[i] = pos + dir * reach
-		slash_points[25 - i] = pos + dir * (reach - lerpf(1.0, 19.0, t))
+		slash_points[25 - i] = pos + dir * (reach - lerpf(1.0, 12.0, t))
 		if i > 0:
 			draw_line(slash_points[i - 1], slash_points[i], Color(color, alpha * t), 2.0, true)
 	draw_colored_polygon(slash_points, Color(color, 0.74 * alpha))
@@ -3496,7 +3555,8 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot.get("tier", 1))
-		var pos := pp + weapon_slot_offset(i, slots.size())
+		var orbit := weapon_slot_offset(i, slots.size())
+		var pos := pp + orbit
 		var aim: float = run["aim"]
 		var swing: float = slot.get("swing", 0.0)
 		var recoil: float = slot.get("recoil", 0.0)
@@ -3504,13 +3564,24 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 		var facing := aim
 		if swing > 0.0:
 			aim = slot["aim"]
-			var progress := 1.0 - swing / SWING_TIME
-			facing = aim + swing_angle(w, progress)
-			draw_slash(w, pp, aim, progress)
-			pos = pp + Vector2.from_angle(facing) * maxf(40.0, w["range"] - WEAPON_SIZE * 0.43)
+			facing = aim
+			if w["anim"] == "thrust":
+				pos += Vector2.from_angle(aim) * thrust_extension(w, THRUST_TIME - swing)
+			else:
+				var progress := 1.0 - swing / SWING_TIME
+				var angle := swing_angle(w, progress)
+				facing += angle
+				if w["anim"] == "spin":
+					pos = pp + orbit.rotated(angle)
+					draw_circle(pp, orbit.length(), Color(slash_color(w), 0.34 * sin(PI * progress)), false, 2.0, true)
+				else:
+					var reach: float = w["range"] - WEAPON_SIZE * 0.34
+					var attack := smoothstep(0.0, 0.32, progress) * (1.0 - smoothstep(0.68, 1.0, progress))
+					pos = pos.lerp(pp + Vector2.from_angle(facing) * reach, attack)
+					draw_slash(w, pp, aim, progress)
 		elif recoil > 0.0:
 			facing = slot["aim"]
-			pos -= Vector2.from_angle(facing) * (8.0 * recoil / RECOIL_TIME)
+			pos -= Vector2.from_angle(facing) * recoil_distance(recoil)
 		# Keep the handedness fixed through a swing so a full turn doesn't snap midway.
 		var flip := cos(aim if swing > 0.0 else facing) < 0.0
 		draw_weapon_icon(w, pos, facing, WEAPON_SIZE, flip)
@@ -3518,11 +3589,11 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 			var dir := Vector2.from_angle(facing)
 			var tip := pos + dir * MUZZLE_DISTANCE
 			var power := muzzle / MUZZLE_TIME
-			var color := projectile_color(w).lerp(Color.WHEAT, 0.45)
-			draw_circle(tip, 8.0 * power + 2.0, Color(color, power * 0.48), true, -1.0, true)
-			draw_circle(tip, 3.0, Color(Color.WHITE, power), true, -1.0, true)
-			draw_line(tip - dir * 3.0, tip + dir * (6.0 + power * 8.0), Color(color, power), 2.5, true)
-			draw_line(tip - dir.orthogonal() * (power * 6.0), tip + dir.orthogonal() * (power * 6.0), Color(color, power), 1.5, true)
+			var color := Color(projectile_color(w).lerp(Color.WHEAT, 0.65), power)
+			var flash_size := (1.3 if w["pellets"] > 1 else 1.0) * (0.4 + 0.6 * power)
+			draw_line(tip - dir * 3.0, tip + dir * 16.0 * flash_size, color, 3.0, true)
+			draw_line(tip - dir.orthogonal() * 7.0 * flash_size, tip + dir.orthogonal() * 7.0 * flash_size, color, 2.0, true)
+			draw_circle(tip, 4.0 * flash_size, Color(Color.WHITE, power), true, -1.0, true)
 
 
 func draw_orb(at: Vector2, value: int, has_xp: bool) -> void:
@@ -3623,9 +3694,10 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 		tint = Color("9766ce") if id == "mariachi" else Color("7299d9")
 	if phase == "telegraph":
 		tint = tint.lerp(Color("ff806b"), 0.30 + 0.25 * sin(ai["elapsed"] * 21.0))
+	tint = enemy_flash_color(e, tint)
 	if e["flash"] > 0.0:
-		tint = tint.lerp(Color("ff6161"), 0.60)
-	var h: float = e["t"]["size"] * 3.4
+		et = flash_textures.get(et, et)
+	var h: float = e["t"]["size"] * 3.4 * enemy_hit_scale(e)
 	var pos: Vector2 = e["pos"] + offset
 	if phase == "attack" and ai["move"] == "jump":
 		var progress := clampf(ai["elapsed"] / Data.BOSS_MOVES["jump"]["duration"], 0.0, 1.0)
@@ -3688,9 +3760,9 @@ func draw_prop(p: Dictionary, offset: Vector2) -> void:
 	var at := pos + Vector2(sin(flash * 15.0) * flash * 6.0, 0.0)
 	var height := texture.get_height() * (1.0 + 0.07 * flash)
 	draw_sprite(texture, at, height, false, 0.0, Color.WHITE, false)
-	if flash > 0.0 and prop_flash_tex.has(p["type"]):
+	if flash > 0.0 and flash_textures.has(texture):
 		var size := texture.get_size() * (height / texture.get_height())
-		draw_texture_rect(prop_flash_tex[p["type"]], Rect2(at - size * 0.5, size), false, Color(1, 1, 1, flash * 0.85))
+		draw_texture_rect(flash_textures[texture], Rect2(at - size * 0.5, size), false, Color(1, 1, 1, flash * 0.85))
 	if p["hp"] < p["t"]["hp"]:
 		hud_bar(Rect2(pos + Vector2(-25, -texture.get_height() * 0.5 - 11), Vector2(50, 6)), p["hp"] / p["t"]["hp"], Color("ffc477"))
 
@@ -3745,14 +3817,16 @@ func _draw() -> void:
 		var fps: float = e["t"].get("walk_fps", 10.0 if e["type"] in ["runner", "swarm"] else 6.0)
 		var et: Texture2D = tex.get(e["type"]) if e.get("charge_phase") in ["telegraph", "recover"] else (
 			walk_frame(e["type"], (anim_t + e["ph"]) * fps))
-		var eh: float = e["t"]["size"] * 3.4 * Data.ENTITY_VISUAL_SCALE
+		var eh: float = e["t"]["size"] * 3.4 * Data.ENTITY_VISUAL_SCALE * enemy_hit_scale(e)
 		var pos: Vector2 = e["pos"] + offset
 		var base_tint: Color = Data.ELITE["tint"] if e["elite"] else Color.WHITE
-		var tint := Color(1, 0.35, 0.35) if e["flash"] > 0.0 else base_tint
+		var tint := enemy_flash_color(e, base_tint)
 		if et != null:
+			if e["flash"] > 0.0:
+				et = flash_textures.get(et, et)
 			draw_sprite(et, pos, eh, pp.x < e["pos"].x, anim_t + e["ph"], tint, true)
 		else:
-			txt(pos, "🧟", roundi(e["t"]["size"] * 2 * Data.ENTITY_VISUAL_SCALE), tint)
+			txt(pos, "🧟", roundi(eh / 1.7), tint)
 	for b in run["bullets"]:
 		draw_projectile(b, offset)
 	for b in run["enemy_bullets"]:
@@ -3765,7 +3839,10 @@ func _draw() -> void:
 		else:
 			var radius: float = f["r"] * lerpf(0.22, 1.0, 1.0 - al * al)
 			var color: Color = f["color"]
-			draw_circle(pos, radius, Color(color, al * 0.16), true, -1.0, true)
+			if f.get("dark", false):
+				for i in 3:
+					var drift := Vector2.from_angle(i * TAU / 3.0) * radius * 0.27
+					draw_circle(pos + drift, radius * (0.37 + 0.04 * i), Color(0.14, 0.10, 0.10, al * 0.50), true, -1.0, true)
 			draw_circle(pos, radius, Color(color, al * 0.85), false, 3.0 * al + 1.0, true)
 			draw_circle(pos, radius * 0.80, Color(color.lerp(Color.WHITE, 0.6), al * 0.30), false, 2.0, true)
 
@@ -3782,8 +3859,10 @@ func _draw() -> void:
 	draw_equipped_weapons(pp + offset)
 	for spark in run["particles"]:
 		var tip: Vector2 = spark["pos"] + offset
-		var alpha := minf(1.0, spark["life"] * 6.0)
-		draw_line(tip - spark["vel"] * 0.045, tip, Color(0.91, 0.71, 0.46, alpha), 2.0, true)
+		var bright: bool = spark["bright"]
+		var alpha := minf(1.0, spark["life"] / (IMPACT_TIME if bright else 0.15))
+		draw_line(tip - spark["vel"] * (0.095 if bright else 0.035), tip,
+			Color(spark["color"], alpha), 2.0 if bright else 1.7, true)
 	for f in run["floaters"]:
 		var at: Vector2 = f["pos"] + offset
 		var kind: String = f["kind"]
