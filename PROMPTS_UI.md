@@ -1,0 +1,169 @@
+# Referencias y prompts: UI, habilidades y efectos de armas
+
+Las instrucciones están en español y los prompts en inglés, porque los generadores de imágenes lo entienden mejor.
+
+**Para qué sirve este documento.** Una imagen generada o una captura de otro juego sirve de **referencia visual**. Yo la implemento después en Godot con estilos y texturas propias. No copies pantallas de otros juegos tal cual: úsalas para elegir composición, jerarquía y ritmo. Si quieres usar arte ajeno dentro del juego, que sea de paquetes con licencia libre (CC0), citados en la documentación.
+
+---
+
+## 1. Dónde sacar referencias de UI
+
+| Fuente | Qué buscar | Nota |
+|---|---|---|
+| [Game UI Database](https://www.gameuidatabase.com/) | Filtra por pantalla: *Main Menu*, *Options*, *HUD*, *Shop*, *Level Up*. | La mejor para ver cientos de juegos por tipo de pantalla. |
+| [Interface In Game](https://interfaceingame.com/) | Capturas ordenadas por juego y por pantalla. | Buena para menús y tiendas. |
+| Steam (capturas del juego) | Brotato, Vampire Survivors, Halls of Torment, Hades, Dead Cells, Loop Hero, Cult of the Lamb. | Son del mismo género o del mismo tono oscuro. Mira sobre todo la tienda de Brotato y el HUD de Vampire Survivors. |
+| [Wiki de Brotato](https://brotato.wiki.spellsandguns.com/) | Capturas de tienda, personajes, estadísticas. | Para la distribución de la tienda y del panel de estadísticas. |
+| Pinterest / Dribbble / Behance | Busca: `dark game UI`, `lotería card UI`, `Mexican folk art UI`, `lucha libre poster UI`, `papel picado game banner`. | Para el estilo mexicano que nos diferencia de Brotato. |
+| [Kenney.nl](https://kenney.nl/assets) | *UI Pack*, *Game Icons*, *Particle Pack*. | Todo CC0: se puede usar en el juego sin pedir permiso. |
+| [itch.io, assets gratuitos](https://itch.io/game-assets/free) | `UI`, `9-slice`, `skill icons`, `slash effects`. | Revisa la licencia de cada paquete. |
+| [Lospec](https://lospec.com/palette-list) | Paletas pequeñas. | Para elegir 5 o 6 colores y no salirnos de ellos. |
+
+**Qué mirar en cada referencia (checklist):**
+1. ¿Se entiende en un segundo qué es lo principal de la pantalla?
+2. ¿Cuántos colores usa y cuál es el de acento?
+3. ¿Los botones tienen estados claros (normal, enfocado, presionado, desactivado)?
+4. ¿El texto se lee sobre el fondo a 1280×720?
+5. ¿Qué elemento decorativo le da identidad (marcos, texturas, tipografía)?
+
+---
+
+## 2. Dirección de arte propuesta para la UI de Brochacho
+
+- **Base:** cómic oscuro de mercado nocturno. Fondos verde-azulado muy oscuro, acento dorado (ya lo usamos en el HUD).
+- **Identidad mexicana, sin recargar:** marcos tipo carta de **lotería**, banderines de **papel picado** en la parte superior de los menús, etiquetas tipo **cartel de lucha libre** para los títulos y botones tipo **boleto/ficha**.
+- **Tipografía:** título con la fuente de cómic que ya tenemos, texto con una fuente limpia. Evita más de dos fuentes.
+- **Qué no hacer:** degradados brillantes, sombras suaves de aplicación móvil, bordes redondos de plantilla web.
+
+---
+
+## 3. Prompts de maquetas de pantalla
+
+Pégalos en ChatGPT (o Midjourney/Gemini). Genera 3 variantes de cada uno y guarda las que más te gusten en una carpeta `referencias/ui/`. Sirven para decidir, no para el juego final.
+
+**Prompt de estilo (pégalo primero):**
+```
+I'm designing the UI of "Brochacho", a dark top-down survival shooter (like Brotato) with Mexican street-food heroes fighting zombies. All UI mockups must share this style: dark graphic-novel look, deep teal-black backgrounds, gold accent color, hard-edged panels with thick dark outlines, subtle paper texture, small decorative touches inspired by lotería cards, papel picado banners and lucha libre posters. Readable at 1280x720. No photorealism, no glossy gradients, no mobile-app look, no real brand logos. 16:9 image, 1920x1080, UI only, no text other than the labels I give you.
+Confirm and wait for the first screen.
+```
+
+**Pantalla de inicio**
+```
+Screen 1: Main menu of Brochacho. Left side: a large framed lotería-card style panel with the hero "Taco al Pastor" illustration area (leave it as a placeholder silhouette). Right side: the game title "BROCHACHO" in a bold comic lettering on a lucha-libre-poster banner, and below it a vertical stack of 5 buttons labeled "Jugar", "Cómo jugar", "Opciones", "Créditos", "Salir". The first button is focused (gold outline, slightly larger). A thin papel picado banner runs along the top edge. A small "Mejor puntuación" label at the bottom. Dark market-at-night background, subtle vignette. Same style as defined.
+```
+
+**Pantalla de opciones**
+```
+Screen 2: Options screen of Brochacho. A centered panel with a title banner "OPCIONES". Inside, grouped sections with small headers: "Audio" (two sliders: "Música" and "Efectos" with percentage readouts), "Pantalla" (a toggle "Pantalla completa (F11)", a dropdown "Resolución de ventana" showing 1280x720, a dropdown "Vista de la arena"), and a wide "Atrás" button at the bottom. Sliders and toggles have clear filled/empty states in gold. Same style as defined.
+```
+
+**HUD en partida**
+```
+Screen 3: In-game HUD of Brochacho over a dark dirt arena with a few zombie silhouettes. Top-left: a compact stack with a red health bar (52/52), a teal XP bar ("LV.3"), and a coin counter with a gold coin icon. Top-center or top-right: round label "RONDA 5" and a large countdown "51". A slim vertical progress strip of 10 dots on the right edge with a skull on the last dot. Everything semi-transparent dark panels with thin gold borders so the arena stays visible. Same style as defined.
+```
+
+**Tienda**
+```
+Screen 4: Shop screen between rounds. Four item cards in a row (weapon icon on top, name, class tag, three stat lines, price button at the bottom), each with a "Bloquear" lock button under it. Right column: a statistics panel with tabs "Principal" and "Secundaria". Bottom: two panels "Objetos" and "Armas (4/6)" with small icon slots, and a "Clases" strip. Header with "TIENDA (RONDA 3)", coins and a "REPETIR - 4" reroll button. Rarity is shown by border color (gray, blue, purple, red). Same style as defined.
+```
+
+**Subida de nivel**
+```
+Screen 5: Level-up screen with four vertical upgrade cards side by side (icon, title, one-line effect), the title "¡SUBISTE DE NIVEL!" on top, a small "Repetir" reroll button and a hint line at the bottom. Same style as defined.
+```
+
+---
+
+## 4. Texturas de UI para implementar en Godot (9-slice)
+
+Estas sí pueden usarse en el juego. Pídelas aparte, en PNG con fondo transparente.
+
+**Panel**
+```
+A 9-slice friendly UI panel texture, 256x256, PNG with transparent background: dark teal-black filled rectangle with a thick dark outline, a thin inner gold line, subtle paper grain, and small ornate lotería-style corners. The center area must be a flat or very subtle texture so it can stretch. Corners and edges must be symmetric. No text, no shadow outside the shape.
+```
+
+**Botón (4 estados en una hoja)**
+```
+A sprite sheet of one UI button in 4 states stacked vertically on one 512x512 image, PNG with transparent background: normal, focused (gold outline, slightly brighter), pressed (darker, inset), disabled (desaturated). Ticket-stub / boleto shape with a small notch on each side, dark fill, thin gold border, flat center so it can stretch horizontally. No text.
+```
+
+**Banderín de papel picado (decoración superior)**
+```
+A tileable horizontal papel picado banner strip, 1024x96, PNG with transparent background: a line of cut-paper flags in muted red, green, gold and teal with simple cut-out patterns, hanging from a thin string, dark outlines, graphic-novel style. The left and right edges must connect seamlessly. No text.
+```
+
+**Marco de carta tipo lotería (para el retrato del héroe y las cartas de la tienda)**
+```
+A lotería card frame, 512x768, PNG with transparent background: a rounded rectangular border in dark teal and gold with a numbered label area at the top-left (leave blank), a name banner area at the bottom (leave blank), and an empty transparent center. Decorative cut-corners, thin double outline, graphic-novel style. No text.
+```
+
+---
+
+## 5. Habilidades de los personajes
+
+**Estado actual:** los personajes solo tienen estadísticas distintas; **no hay habilidades**. El GDD de referencia pide que cada personaje cambie las reglas, no solo los números (sección 14). Propuesta de una habilidad pasiva por personaje, simple y con ícono:
+
+| Personaje | Habilidad | Efecto propuesto |
+|---|---|---|
+| Taco al Pastor | **Furia del Trompo** | Cada quinto ataque cuerpo a cuerpo genera un barrido de 360° con el 60 % del daño. |
+| Burrito Tanque | **Envoltura Blindada** | Al recibir daño, reduce el siguiente golpe un 30 % durante 1,5 s (enfriamiento de 8 s). |
+| Churro Veloz | **Azúcar Fugaz** | Cada baja da +12 % de velocidad de movimiento durante 2 s (acumula hasta 3 veces). |
+| Elote Francotirador | **Granos Perforantes** | Cada sexto disparo a distancia atraviesa 2 enemigos más y tiene crítico asegurado. |
+| Quesadilla Curativa | **Queso Fundido** | Cada 10 s deja un charco de queso que cura un poco y ralentiza a los zombis que lo pisan. |
+
+Cada habilidad necesita: un **ícono** (128×128), un **indicador en el HUD** (barra de carga o contador) y un **efecto visual y sonido breves** al activarse.
+
+**Prompt de íconos (pega primero el de estilo de la sección 3, o este):**
+```
+I'm making skill icons for "Brochacho", a dark top-down survival shooter with Mexican street-food heroes. All icons share this style: dark graphic-novel look, bold black outlines, hard cel shading, a thick circular dark frame with a thin gold rim, one clear central symbol readable at 48x48, desaturated colors with one strong accent color per icon. Square 512x512, PNG with transparent background, no text.
+Icon 1 "Furia del Trompo": a spinning al pastor spit (trompo) with a swirl of knife slashes around it, accent color orange-red.
+Icon 2 "Envoltura Blindada": a burrito wrapped in a foil shield, accent color steel gray and gold.
+Icon 3 "Azúcar Fugaz": a churro leaving a speed trail of cinnamon sugar sparks, accent color amber.
+Icon 4 "Granos Perforantes": a corn kernel bullet piercing through three targets, accent color yellow.
+Icon 5 "Queso Fundido": a puddle of melted cheese dripping from a quesadilla, accent color golden yellow.
+```
+
+---
+
+## 6. Efectos y animaciones de armas
+
+**Estado actual:** las armas ya tienen animación de golpe (cuerpo a cuerpo), retroceso y fogonazo (a distancia) hechas por código, pero son discretas y no tienen estela ni chispas de impacto propias. Opciones, de menos a más trabajo:
+
+1. **Mínimo (solo sonido):** un sonido corto y bajo por arma, sin efectos visuales nuevos. Ya tenemos variación de tono y límite de voces.
+2. **Medio (recomendado):** una **estela de golpe** para las armas cuerpo a cuerpo, un **fogonazo** y una **estela del proyectil** para las de distancia, y **chispas de impacto** comunes. Son 4 o 5 hojas de sprites reutilizables, no una por arma.
+3. **Completo:** efecto propio por clase de arma (por ejemplo, gotas de queso para las Curativas, brasas para las Picantes).
+
+**Dónde sacar efectos hechos:**
+- [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) (CC0): humo, chispas, estrellas.
+- [itch.io, efectos de golpe y estelas](https://itch.io/game-assets/free/tag-vfx): busca `slash`, `hit effect`, `muzzle flash`, `impact`.
+- Charla de referencia sobre "game feel": *Juice it or lose it* (Jan Willem Nijman) y *The art of screenshake* (Vlambeer), en YouTube.
+
+**Prompts para generar hojas de efectos (fondo transparente):**
+```
+A sprite sheet of a melee weapon slash effect for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, a bright white-and-pale-gold curved slash arc that appears, sweeps and fades, thin dark outline on the arc edges, no character, no weapon, transparent background (PNG with alpha), no text, no frame borders. Facing right.
+```
+```
+A sprite sheet of a muzzle flash for a 2D top-down shooter: 4 frames in one horizontal row on a 2048x512 image, each frame 512x512, a short orange-yellow burst with a white core pointing right, hard-edged cel shading, transparent background (PNG with alpha), no text, no frame borders.
+```
+```
+A sprite sheet of a hit impact effect: 5 frames in one horizontal row on a 2560x512 image, each frame 512x512, a small star-shaped burst of white and yellow sparks that expands and fades, a few dark outlined shards, transparent background (PNG with alpha), no text, no frame borders.
+```
+```
+A tileable projectile trail strip for a 2D game: 256x64 PNG with transparent background, a fading streak from solid warm white-yellow on the right to transparent on the left, slightly jagged edges, graphic-novel style, no text.
+```
+```
+A sprite sheet of a small explosion for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, an orange-and-red fireball with dark smoke edges that expands then dissipates, hard cel shading, transparent background (PNG with alpha), no text, no frame borders.
+```
+
+**Dónde sacar sonidos de armas:**
+- [Freesound](https://freesound.org/) (filtra por licencia CC0), [Kenney Audio](https://kenney.nl/assets?q=audio) y los paquetes gratuitos de [Sonniss GDC](https://sonniss.com/gameaudiogdc).
+- [jsfxr](https://sfxr.me/) para sonidos retro cortos (es lo que usamos hoy).
+
+---
+
+## 7. Qué necesito que decidas
+
+1. **Habilidades:** ¿las cinco de la tabla de arriba o quieres cambiar alguna? ¿Una pasiva por personaje o también una activa con botón?
+2. **Efectos de armas:** ¿mínimo, medio o completo? (Ver sección 6.)
+3. **Rediseño de UI:** cuando tengas 2 o 3 maquetas que te gusten, pásalas a la carpeta `referencias/ui/` y dime cuál es tu favorita. Yo la adapto a Godot: paneles de 9 cortes, botones con estados, banderín superior y reorganización del menú y de las opciones.
