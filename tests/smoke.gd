@@ -655,6 +655,7 @@ func _initialize() -> void:
 	test_market(m)
 	test_weapon_tiers(m)
 	test_leveling(m)
+	await test_levelup_cards(m)
 	test_level_balance(m)
 	# shop rules
 	m.new_run("pastor")
@@ -1910,13 +1911,112 @@ func test_leveling(m) -> void:
 	if button != null:
 		button.pressed.emit()
 	check(button != null and m.run["bonus"] == expected and m.run["pending_upgrades"] == [3, 4] and m.run["upgrades"].size() == 1 and cost.call() > price, "choosing applies exact stats and queues the next higher-cost screen")
-	check(m.ui.find_child("UpgradeTitle", true, false).text == "¡Más nivel! (2 de 3 pendientes)", "next screen shows ordered choice counter")
+	var pending := m.ui.find_child("UpgradePending", true, false) as Label
+	check(pending != null and pending.text == "2 DE 3", "next screen shows ordered choice counter")
 	check(choose.call(0) and m.state == "levelup" and m.run["pending_upgrades"] == [4], "second choice advances to the third screen")
 	check(choose.call(0) and m.state == "shop" and m.run["pending_upgrades"].is_empty() and m.run["upgrades"].size() == 3 and not choose.call(0), "last choice opens shop and cannot be consumed twice")
 	m.start_wave()
 	check(m.run["level"] == 4 and m.run["xp"] == bar["xp"], "level and overflow XP persist across rounds")
 	m.restart_from_pause()
 	check(m.run["level"] == 1 and m.run["xp"] == 0 and m.run["upgrades"].is_empty() and m.run["pending_upgrades"].is_empty(), "restart clears level, XP and upgrades")
+
+func test_levelup_cards(m) -> void:
+	m.new_run("pastor")
+	m.gain_xp(Data.xp_to_next(1) + Data.xp_to_next(2))
+	m.end_wave()
+	var fixture: Array = []
+	for i in 4:
+		var offer: Dictionary = Data.UPGRADES[[6, 4, 3, 8][i]].duplicate(true)
+		offer["tier"] = i + 1
+		fixture.append(offer)
+	fixture[2]["mods"]["armor"] = -2
+	m.run["upgrade_offers"] = fixture
+	m.run["coins"] = 20
+	m.show_levelup()
+
+	var row := m.ui.find_child("UpgradeCards", true, false) as Control
+	var styled := row != null and row.get_child_count() == 4
+	var palette := [Color("dee4e1"), Color("8bc4ff"), Color("d2a9ff"), Color("ff7770")]
+	for i in 4:
+		var button := m.ui.find_child("ChooseUpgrade%d" % i, true, false) as Button
+		var style := button.get_theme_stylebox("normal") as StyleBoxFlat if button else null
+		var badge := m.ui.find_child("UpgradeBadge%d" % i, true, false) as Label
+		var title := m.ui.find_child("UpgradeName%d" % i, true, false) as Label
+		var tier := m.ui.find_child("UpgradeTier%d" % i, true, false) as Label
+		styled = styled and style != null and style.border_color == palette[i] and badge != null and badge.text == str(i + 1) \
+			and title != null and title.text == fixture[i]["name"].to_upper() and tier != null and tier.text == "MEJORAR " + Data.UPGRADE_TIERS[i]
+	check(styled, "level-up offers show four numbered, named cards with tier borders")
+	var positive := m.ui.find_child("UpgradeEffects0", true, false) as RichTextLabel
+	var negative := m.ui.find_child("UpgradeEffects2", true, false) as RichTextLabel
+	var hp: int = roundi(m.max_hp())
+	check(positive != null and negative != null and positive.get_parsed_text() == "PS máximos +6\n%d -> %d" % [hp, hp + 6]
+		and negative.get_parsed_text().begins_with("Armadura -2") and "[color=#a7e6ae]+6" in positive.text
+		and "[color=#ff9d98]-2" in negative.text, "effects preview totals and only tint the signed deltas")
+	var icon := m.ui.find_child("UpgradeIcon0", true, false) as TextureRect
+	var fallback := m.ui.find_child("UpgradeIcon3", true, false) as Label
+	check(icon != null and icon.texture != null and icon.texture.resource_path == "res://assets/upgrades/caldo.png"
+		and fallback != null and fallback.text == fixture[3]["emoji"] and fallback.size == icon.size, "PNG and emoji share the level-up icon slot")
+
+	var title := m.ui.find_child("UpgradeTitle", true, false) as Label
+	var pending := m.ui.find_child("UpgradePending", true, false) as Label
+	var repeat := m.ui.find_child("RepeatUpgrade", true, false) as Button
+	var price: int = m.upgrade_reroll_cost()
+	check(title != null and title.text == "¡SUBISTE DE NIVEL!" and pending != null and pending.text == "1 DE 2"
+		and repeat != null and repeat.text == "REPETIR  ·  %d MONEDAS" % price
+		and m.ui.find_child("PapelPicado", true, false) != null, "the level-up frame shows its title, pending counter, paper strip and reroll price")
+
+	var original := root.size
+	for extent in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = extent
+		await process_frame
+		await process_frame
+		var contained := row != null and row.size.x > 1200
+		if row:
+			var pixel_scale := Vector2(extent) / root.get_visible_rect().size
+			var bounds := Rect2(Vector2.ZERO, Vector2(extent)).grow(1.0)
+			for node in row.get_parent().find_children("*", "Control", true, false):
+				var rect: Rect2 = node.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, node.size)
+				contained = contained and bounds.encloses(Rect2(rect.position * pixel_scale, rect.size * pixel_scale))
+				if node is RichTextLabel:
+					contained = contained and node.get_content_height() <= node.size.y
+		check(contained, "level-up card content fits at %s" % extent)
+	root.size = original
+
+	var first := m.ui.find_child("ChooseUpgrade0", true, false) as Button
+	first.grab_focus()
+	await create_timer(0.16, true, false, true).timeout
+	var focus := first.get_theme_stylebox("focus") as StyleBoxFlat
+	var pressed := first.get_theme_stylebox("pressed") as StyleBoxFlat
+	check(first.has_focus() and first.scale.is_equal_approx(Vector2(1.03, 1.03)) and focus != null
+		and focus.border_color == Color("edbd64") and pressed != null and pressed.bg_color != (first.get_theme_stylebox("normal") as StyleBoxFlat).bg_color,
+		"focused card grows in place with a gold outline and has a distinct pressed state")
+
+	if repeat:
+		repeat.pressed.emit()
+	check(m.run["coins"] == 20 - price and m.run["upgrade_offers"] != fixture and m.run["pending_upgrades"] == [2, 3],
+		"the level-up reroll button charges and refreshes without consuming a choice")
+	var keys_work := true
+	for i in 4:
+		m.new_run("pastor")
+		m.gain_xp(Data.xp_to_next(1) + Data.xp_to_next(2))
+		m.end_wave()
+		var expected: String = m.run["upgrade_offers"][i]["id"]
+		var key := InputEventKey.new()
+		key.keycode = KEY_1 + i
+		key.pressed = true
+		root.push_input(key)
+		key.echo = true
+		root.push_input(key)
+		keys_work = keys_work and m.run["upgrades"].size() == 1 and m.run["upgrades"][0]["id"] == expected \
+			and m.run["pending_upgrades"] == [3]
+	check(keys_work, "keys 1–4 choose their offers once even when held")
+	m.run["upgrade_offers"] = [m.run["upgrade_offers"][0]]
+	m.show_levelup()
+	var single := m.ui.find_child("ChooseUpgrade0", true, false) as Button
+	var center := (single.get_global_transform() * Rect2(Vector2.ZERO, single.size)).get_center().x
+	check(is_equal_approx(center, Data.W / 2.0) and m.ui.find_child("ChooseUpgrade1", true, false) == null,
+		"a single offer is centered without empty cards")
+
 
 func test_level_balance(m) -> void:
 	seed(7328)

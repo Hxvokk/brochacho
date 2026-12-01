@@ -3,6 +3,7 @@ const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --ui captures only menu and options at 1920x1080 and 1280x720.
+# --levelup-cards captures the level-up screen at both sizes.
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
@@ -36,7 +37,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--ui" in args:
+	if "--levelup-cards" in args:
+		await snap_levelup_cards(m)
+	elif "--ui" in args:
 		await snap_ui(m)
 	elif "--weapon-anim" in args:
 		await snap_weapon_anim(m, "before" if "--before" in args else "after")
@@ -137,6 +140,28 @@ func snap_ui(m) -> void:
 		await snap("ui_menu_%d" % target.y, target)
 		m.ui.find_child("Options", true, false).pressed.emit()
 		await snap("ui_options_%d" % target.y, target)
+
+
+func snap_levelup_cards(m) -> void:
+	m.set_process(false)
+	m.new_run("pastor")
+	m.run["wave"] = 5
+	m.run["coins"] = 38
+	m.gain_xp(Data.xp_to_next(1) + Data.xp_to_next(2))
+	m.end_wave()
+	m.advance_banner(3.0)
+	var offers := []
+	for i in 4:
+		var offer: Dictionary = Data.UPGRADES[[6, 4, 7, 8][i]].duplicate(true)
+		offer["tier"] = i + 1
+		for key in offer["mods"]:
+			offer["mods"][key] *= i + 1
+		offers.append(offer)
+	m.run["upgrade_offers"] = offers
+	m.show_levelup()
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		await snap("levelup_cards_%d" % target.y, target)
 
 
 func snap_menus(m) -> void:

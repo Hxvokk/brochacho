@@ -504,8 +504,8 @@ func set_run_boss(id: String) -> bool:
 	return true
 
 
-func max_hp() -> float:
-	return maxf(10.0, Data.BASE_HP + run["bonus"]["hp"]) + int(run["level"]) - 1
+func max_hp(delta := 0.0) -> float:
+	return maxf(10.0, Data.BASE_HP + run["bonus"]["hp"] + delta) + int(run["level"]) - 1
 
 
 func start_wave() -> void:
@@ -2729,9 +2729,9 @@ func stat_color(value: float) -> Color:
 func roll_upgrades(previous_first := "") -> void:
 	var pool := Data.UPGRADES.duplicate()
 	var offers := []
-	for i in 4:
+	for i in mini(4, pool.size()):
 		var index := upgrade_rng.randi_range(0, pool.size() - 1)
-		if i == 0 and pool[index]["id"] == previous_first:
+		if i == 0 and pool.size() > 1 and pool[index]["id"] == previous_first:
 			index = (index + upgrade_rng.randi_range(1, pool.size() - 1)) % pool.size()
 		var card: Dictionary = pool.pop_at(index).duplicate(true)
 		var tier := Data.upgrade_tier(run["pending_upgrades"][0], run["bonus"]["luck"], upgrade_rng.randf())
@@ -2786,42 +2786,142 @@ func reroll_upgrade() -> bool:
 	return true
 
 
+const UPGRADE_CARD_SIZE := Vector2(310, 468)
+const UPGRADE_CARD_GAP := 32.0
+
+
+func upgrade_plate(parent: Control, rect: Rect2, fill: Color, edge: Color, width := 3) -> void:
+	var panel := Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", market_flat(fill, edge, width))
+	market_place(parent, panel, rect)
+
+
+func upgrade_value(key: String, value: float) -> String:
+	return Data.stat_value(key, value).replace(".0 %", "%").replace(" %", "%").replace(".0/s", "/s").trim_suffix(".0")
+
+
+func upgrade_effects(button: Button, card: Dictionary, index: int) -> void:
+	var effects := RichTextLabel.new()
+	effects.name = "UpgradeEffects%d" % index
+	effects.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	effects.bbcode_enabled = true
+	effects.scroll_active = false
+	effects.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	effects.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	effects.add_theme_color_override("default_color", MARKET_CREAM)
+	var mods: Dictionary = card["mods"]
+	var box := Rect2(25, 322, 260, 84)
+	upgrade_plate(button, box, Color("28221e"), Color("8c704e"), 2)
+	market_place(button, effects, box.grow(-4))
+	effects.add_theme_font_size_override("normal_font_size", 21 if mods.size() == 1 else 17)
+	var lines := PackedStringArray()
+	var previews := PackedStringArray()
+	for key in mods:
+		var delta: float = mods[key]
+		var before := max_hp() if key == "hp" else effective_stat(key)
+		var after := max_hp(delta) if key == "hp" else before + delta
+		var line := "%s [color=#%s]%s[/color]" % [
+			Data.STATS[key][0], stat_color(delta).to_html(false), upgrade_value(key, delta)]
+		lines.append(line)
+		previews.append(line + "\n[color=#dcc496]%s -> %s[/color]" % [
+			upgrade_value(key, before).trim_prefix("+"), upgrade_value(key, after).trim_prefix("+")])
+	effects.text = "\n".join(previews)
+	if effects.get_content_height() > effects.size.y:
+		effects.text = "\n".join(lines)
+
+
+func make_upgrade_card(card: Dictionary, index: int) -> Button:
+	var tier: int = card["tier"] - 1
+	# IV is red in the level-up mockup; the shop palette remains unchanged.
+	var accent: Color = Color("ff7770") if tier == 3 else Data.RARITY_COLORS[tier]
+	var fill := accent.darkened(0.66)
+	var button := Button.new()
+	button.name = "ChooseUpgrade%d" % index
+	button.tooltip_text = "Elegir: " + card["name"]
+	button.pivot_offset = UPGRADE_CARD_SIZE / 2.0
+	button.pressed.connect(choose_upgrade.bind(index))
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var down: bool = mode in ["pressed", "hover_pressed"]
+		var style := market_flat(fill.darkened(0.38) if down else fill, accent if mode == "normal" else MARKET_GOLD, 5)
+		style.set_corner_radius_all(21)
+		style.shadow_color = Color(0, 0, 0, 0.48)
+		style.shadow_size = 6 if mode != "focus" else 0
+		style.shadow_offset = Vector2(0, 5)
+		style.draw_center = mode != "focus"
+		button.add_theme_stylebox_override(mode, style)
+	var refresh := func():
+		if button.has_meta("lift"):
+			(button.get_meta("lift") as Tween).kill()
+		var target := 1.03 if button.is_hovered() or button.has_focus() else 1.0
+		var lift := button.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		button.set_meta("lift", lift)
+		lift.tween_property(button, "scale", Vector2.ONE * target, 0.11)
+	button.mouse_entered.connect(refresh)
+	button.mouse_exited.connect(refresh)
+	button.focus_entered.connect(refresh)
+	button.focus_exited.connect(refresh)
+	return button
+
+
+func decorate_upgrade_card(button: Button, card: Dictionary, index: int) -> void:
+	var frame := market_art(button, "LoteriaFrame", market_texture("marco_loteria"), Rect2(8, 8, 294, 452))
+	frame.stretch_mode = TextureRect.STRETCH_SCALE
+	market_label(button, str(index + 1), Rect2(20, 24, 60, 50), 41, MARKET_INK, true).name = "UpgradeBadge%d" % index
+	var slot := Rect2(48, 53, 214, 214)
+	var path := "res://assets/upgrades/%s.png" % card["id"]
+	var icon_id := "UpgradeIcon%d" % index
+	if ResourceLoader.exists(path, "Texture2D"):
+		market_art(button, icon_id, load(path), slot)
+	else:
+		market_label(button, card["emoji"], slot, 133, Color.WHITE).name = icon_id
+	var ribbon := Rect2(23, 271, 264, 46)
+	upgrade_plate(button, ribbon, Color("ead19b"), Color("9d7542"))
+	market_label(button, card["name"].to_upper(), ribbon.grow(-6), 30, MARKET_INK, true).name = "UpgradeName%d" % index
+	var level := "MEJORAR " + str(Data.UPGRADE_TIERS[card["tier"] - 1])
+	market_label(button, level, Rect2(62, 409, 186, 32), 25, MARKET_INK, true).name = "UpgradeTier%d" % index
+	upgrade_effects(button, card, index)
+
+
 func show_levelup() -> void:
-	var page := make_overlay(Color("111b1a"))
-	page.add_theme_constant_override("separation", 16)
+	var page := market_root()
 	var level: int = run["pending_upgrades"][0]
 	var total: int = run["upgrade_total"]
 	var index: int = total - run["pending_upgrades"].size() + 1
-	add_label(page, "RONDA %d  /  BONO LV.%d" % [run["wave"], level], 16, HUD_MUTED)
-	add_label(page, "¡Más nivel! (%d de %d pendientes)" % [index, total], 33, HUD_GOLD).name = "UpgradeTitle"
-	add_label(page, "+1 PS máximo por nivel  ·  %d monedas" % run["coins"], 17, Color.WHITE)
-	var cards := HBoxContainer.new()
-	cards.name = "UpgradeCards"
-	cards.add_theme_constant_override("separation", 12)
-	page.add_child(cards)
-	for i in run["upgrade_offers"].size():
-		var card: Dictionary = run["upgrade_offers"][i]
-		var accent: Color = Data.RARITY_COLORS[card["tier"] - 1]
-		var panel := pause_box(cards, Color("202f2d"), 12)
-		panel.custom_minimum_size = Vector2(195, 220)
-		var body := VBoxContainer.new()
-		body.add_theme_constant_override("separation", 5)
-		panel.add_child(body)
-		add_label(body, card["emoji"], 38, accent)
-		add_label(body, card["name"], 17)
-		add_label(body, "Mejorar " + Data.UPGRADE_TIERS[card["tier"] - 1], 14, accent)
-		for key in card["mods"]:
-			var line := add_label(body, Data.mod_text(key, card["mods"][key]), 15, stat_color(card["mods"][key]))
-			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var spacer := Control.new()
-		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		body.add_child(spacer)
-		pregame_button(body, "ChooseUpgrade%d" % i, "Elegir", choose_upgrade.bind(i), true)
-	var repeat := pregame_button(page, "RepeatUpgrade", "REPETIR - %d" % upgrade_reroll_cost(), reroll_upgrade)
-	repeat.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	repeat.custom_minimum_size.x = 216
+	upgrade_plate(page, Rect2(485, 137, 950, 100), Color("531d23"), Color("a57b48"), 5)
+	var plaque := Rect2(524, 111, 872, 136)
+	upgrade_plate(page, plaque, Color("902e2d"), MARKET_GOLD, 6)
+	var title := market_label(page, "¡SUBISTE DE NIVEL!", plaque, 93, MARKET_GOLD, true)
+	title.name = "UpgradeTitle"
+	title.add_theme_constant_override("outline_size", 8)
+	title.add_theme_color_override("font_outline_color", Color("481a1c"))
+	var subtitle := Rect2(754, 259, 412, 53)
+	upgrade_plate(page, subtitle, Color("ead19b"), Color("9d7542"))
+	market_label(page, "✦   ELIGE UNA MEJORA   ✦", subtitle, 34, MARKET_INK, true)
+	if total > 1:
+		var pending := Rect2(1190, 265, 125, 41)
+		upgrade_plate(page, pending, Color("302820"), Color("9d7542"))
+		market_label(page, "%d DE %d" % [index, total], pending, 25).name = "UpgradePending"
+	market_label(page, "RONDA %d  /  BONO LV.%d   ·   +1 PS máximo por nivel   ·   %d monedas" %
+		[run["wave"], level, run["coins"]], Rect2(520, 318, 880, 40), 26)
+
+	var offers: Array = run["upgrade_offers"]
+	var row := Control.new()
+	row.name = "UpgradeCards"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var width := UPGRADE_CARD_SIZE.x * offers.size() + UPGRADE_CARD_GAP * maxi(0, offers.size() - 1)
+	market_place(page, row, Rect2((Data.W - width) / 2.0, 382, width, UPGRADE_CARD_SIZE.y))
+	for i in offers.size():
+		var button := make_upgrade_card(offers[i], i)
+		market_place(row, button, Rect2(Vector2(i * (UPGRADE_CARD_SIZE.x + UPGRADE_CARD_GAP), 0), UPGRADE_CARD_SIZE))
+		decorate_upgrade_card(button, offers[i], i)
+	var repeat := make_button("RepeatUpgrade", "REPETIR  ·  %d MONEDAS" % upgrade_reroll_cost(), reroll_upgrade)
+	market_place(page, repeat, Rect2(736, 881, 448, 82))
+	var footer := Rect2(630, 987, 660, 46)
 	var message: String = run["msg"]
-	add_label(page, message if not message.is_empty() else "Elige una mejora permanente para esta partida.", 16, HUD_GOLD)
+	upgrade_plate(page, footer, Color("ead19b"), Color("9d7542"))
+	market_label(page, message if not message.is_empty() else "Pulsa 1–4 o selecciona una mejora para continuar.",
+		footer, 25, MARKET_INK)
 
 
 func show_shop() -> void:
@@ -3391,7 +3491,10 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if options_from_pause and event.keycode == KEY_ESCAPE:
+		if state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
+			if choose_upgrade(event.keycode - KEY_1):
+				get_viewport().set_input_as_handled()
+		elif options_from_pause and event.keycode == KEY_ESCAPE:
 			close_options()
 			get_viewport().set_input_as_handled()
 		elif not options_from_pause and (event.keycode == KEY_P or event.keycode == KEY_ESCAPE) and state == "wave":
