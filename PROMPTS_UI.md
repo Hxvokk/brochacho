@@ -543,13 +543,13 @@ I'm designing the remaining UI screens of "Brochacho", a dark top-down survival 
 
 ### Maquetas de pantalla (cada una en la misma conversación, después del prompt de estilo)
 
-#### 1. Créditos → `referencias/ui/creditos.png`
+#### ~~1. Créditos → `referencias/ui/creditos.png`~~
 Solo se mostrará la sección de integrantes.
 ```
 Screen 1: Credits screen. A red-and-gold title banner "CRÉDITOS" at the top, the papel picado strip above it. In the center, one large framed parchment panel titled "INTEGRANTES" with a ribbon, containing a vertical list of 4 identical team member name plates (small lotería-style ticket plates with a number badge on the left and the placeholder text "NOMBRE DEL INTEGRANTE" and a small line "ROL" under it). A wide "ATRÁS" button at the bottom center. Dark night-market backdrop with string lights, vignette. Same style as defined.
 ```
 
-#### 2. Cómo jugar → `referencias/ui/como_jugar.png`
+#### ~~2. Cómo jugar → `referencias/ui/como_jugar.png`~~
 ```
 Screen 2: How-to-play screen. Red-and-gold title banner "CÓMO JUGAR", papel picado strip on top. A large cream parchment panel in the center with six numbered rows, each row with a round icon on the left and one short line of text: 1 "MUÉVETE CON WASD O LAS FLECHAS", 2 "TUS ARMAS ATACAN SOLAS", 3 "RECOGE LAS FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", 4 "SUBE DE NIVEL Y ELIGE UNA MEJORA", 5 "COMPRA ARMAS Y OBJETOS EN LA TIENDA", 6 "SOBREVIVE 10 RONDAS Y VENCE AL JEFE". A wide "ATRÁS" button at the bottom center. Same style as defined.
 ```
@@ -564,7 +564,7 @@ Screen 3: Character select. Red-and-gold title banner "ELIGE TU PERSONAJE", pape
 Screen 4: Starting weapon select. Red-and-gold title banner "ELIGE TU ARMA INICIAL", papel picado strip on top. Left two thirds: a grid of 8 weapon cards (2 rows of 4) in the gray common-rarity card style with a weapon icon in a square area, the weapon name on a parchment strip and a small type tag ("CUERPO A CUERPO" or "A DISTANCIA"); one card is selected with a gold glow. Right third: a framed panel titled with the selected weapon name, a larger icon, and four stat lines (damage, reload, range, class) with small icons. Bottom buttons: "ATRÁS" on the left and a large gold "COMENZAR" on the right. Same style as defined.
 ```
 
-#### 5. Pausa → `referencias/ui/pausa.png`
+#### ~~5. Pausa → `referencias/ui/pausa.png`~~
 ```
 Screen 5: Pause menu over a dimmed dark arena (zombie silhouettes barely visible behind). A centered large framed panel with a ribbon banner "PAUSA". Left column: four stacked buttons "CONTINUAR" (focused, gold), "REINICIAR", "OPCIONES", "MENÚ PRINCIPAL", and below them a small label "VELOCIDAD DE JUEGO" with three chips "1x", "1.5x", "2x". Middle: a panel "ARMAS (4/6)" listing four weapons with small icons and names, and under it a strip "CLASES ACTIVAS". Right: a statistics panel with tabs "Principal" and "Secundaria" and rows with small icons. Footer text "P / ESC PARA CONTINUAR". Same style as defined.
 ```
@@ -577,13 +577,13 @@ Screen 6: Difficulty select. Red-and-gold title banner "ELIGE TU PICANTE", papel
 
 ### Piezas nuevas (adjunta la maqueta de la pantalla que corresponda)
 
-#### 7. Placa de integrante → `referencias/ui/piezas/creditos_placa_integrante.png`
+#### ~~7. Placa de integrante → `referencias/ui/piezas/creditos_placa_integrante.png`~~
 Adjunta `creditos.png`.
 ```
 Using the attached mockup as the exact style reference, create ONLY this isolated UI piece: an empty wide name plate shaped like a small lotería ticket: cream parchment center, dark outline, thin gold border, a round numbered-badge area on the left (empty) and a flat stretchable center. Image size 1536x384 pixels. PNG with a fully transparent background, no text, nothing else in the image.
 ```
 
-#### 8. Íconos de «cómo jugar» → `referencias/ui/piezas/ayuda_iconos.png`
+#### ~~8. Íconos de «cómo jugar» → `referencias/ui/piezas/ayuda_iconos.png`~~
 Adjunta `como_jugar.png`.
 ```
 Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 6 round icons for a how-to-play screen, arranged in a 3x2 grid on a 1536x1024 image (each cell 512x512), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, one clear symbol per icon readable at 64x64. Order left to right, top to bottom: 1 four keyboard keys W A S D in a cross, 2 a crosshair over a zombie silhouette with small slash marks (auto attack), 3 a glowing gold token with sparkles (pickup), 4 a star with an upward arrow (level up), 5 a market stall with an awning (shop), 6 a large cream skull with a crown (final boss). Accent colors: gold, red, teal.
@@ -599,14 +599,14 @@ Using the attached mockup as the exact style reference, create ONLY a sprite she
 
 | Pieza | Archivo | Hecho |
 |---|---|---|
-| Maqueta de créditos | `referencias/ui/creditos.png` | ⏳ |
-| Maqueta de cómo jugar | `referencias/ui/como_jugar.png` | ⏳ |
+| Maqueta de créditos | `referencias/ui/creditos.png` | ✅ |
+| Maqueta de cómo jugar | `referencias/ui/como_jugar.png` | ✅ |
 | Maqueta de elige personaje | `referencias/ui/elige_personaje.png` | ⏳ |
 | Maqueta de elige arma | `referencias/ui/elige_arma.png` | ⏳ |
-| Maqueta de pausa | `referencias/ui/pausa.png` | ⏳ |
+| Maqueta de pausa | `referencias/ui/pausa.png` | ✅ |
 | Maqueta de picante (antes peligro) | `referencias/ui/peligro.png` | ⏳ (la pantalla ya funciona con el estilo actual: 6 niveles) |
-| Placa de integrante | `referencias/ui/piezas/creditos_placa_integrante.png` | ⏳ |
-| Íconos de cómo jugar | `referencias/ui/piezas/ayuda_iconos.png` | ⏳ |
+| Placa de integrante | `referencias/ui/piezas/creditos_placa_integrante.png` | ✅ |
+| Íconos de cómo jugar | `referencias/ui/piezas/ayuda_iconos.png` | ✅ |
 | Emblemas de los 6 niveles de picante | `referencias/ui/piezas/peligro_emblemas.png` | ⏳ |
 
 ---

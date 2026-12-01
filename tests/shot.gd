@@ -3,7 +3,7 @@ const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
-# --ui captures the menu, hero 3, options and credits; checks all five badges at both sizes.
+# --ui captures menu, hero 3, options, credits, help and pause; checks all five badges at both sizes.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
 # --shop captures the full shop on the secondary tab at both sizes.
 # BROCHACHO_SHOP_CAPTURES_ONLY=1 refreshes only shop images in the legacy modes.
@@ -199,6 +199,23 @@ func snap_ui(m) -> void:
 		m.ui.find_child("CloseOptions", true, false).pressed.emit()
 		m.ui.find_child("Credits", true, false).pressed.emit()
 		await snap("ui_credits_%d" % target.y, target)
+		m.ui.find_child("CloseCredits", true, false).pressed.emit()
+		m.ui.find_child("HowTo", true, false).pressed.emit()
+		await snap("ui_help_%d" % target.y, target)
+		m.ui.find_child("CloseHelp", true, false).pressed.emit()
+		m.new_run("pastor", "cuchillo", 2)
+		m.end_wave()
+		m.run["coins"] = 500
+		for id in ["trompo_giratorio", "pinas", "escopeta_tortillas"]:
+			var weapon: Dictionary = Data.WEAPONS[id]
+			m.run["offers"][0] = m.make_offer("weapon", weapon, weapon["price"])
+			if not m.buy(0):
+				failures += 1
+				push_error("Could not equip pause capture weapon %s" % id)
+		m.start_wave()
+		m.queue_redraw()
+		m.set_run_paused(true)
+		await snap("ui_pause_%d" % target.y, target)
 
 
 func snap_levelup_cards(m) -> void:

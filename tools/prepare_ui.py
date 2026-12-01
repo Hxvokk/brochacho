@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop or --portraits
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits or --screens
 """
 from collections import deque
 from pathlib import Path
@@ -121,6 +121,38 @@ def darken_transparent_fringe(texture):
                 pixels[x, y] = (r * a // 24, g * a // 24, b * a // 24, a)
 
 
+def prepare_screens():
+    folder = OUT / "screens"
+    folder.mkdir(parents=True, exist_ok=True)
+    plate = trim(source("piezas/creditos_placa_integrante")).resize((640, 160), RESAMPLE)
+    darken_transparent_fringe(plate)
+    plate.save(folder / "placa_integrante.png", optimize=True)
+
+    sheet = source("piezas/ayuda_iconos")
+    solid = sheet.getchannel("A").point(lambda a: 255 if a >= 192 else 0)
+
+    def bands(mask):
+        # The discs leave empty projection bands between rows and columns.
+        active = [mask.crop((x, 0, x + 1, mask.height)).getbbox() is not None
+                  for x in range(mask.width)]
+        edges = [i for i, (left, right) in enumerate(zip([False] + active, active + [False]))
+                 if left != right]
+        return list(zip(edges[::2], edges[1::2]))
+
+    columns = bands(solid)
+    rows = bands(solid.transpose(Image.Transpose.TRANSPOSE))
+    if len(columns) != 3 or len(rows) != 2:
+        raise ValueError(f"Expected 3×2 help icon grid, found {len(columns)}×{len(rows)}")
+    for i, (x0, y0, x1, y1) in enumerate((x0, y0, x1, y1)
+            for y0, y1 in rows for x0, x1 in columns):
+        art = sheet.crop((x0 - 3, y0 - 3, x1 + 3, y1 + 3))
+        art.thumbnail((126, 126), RESAMPLE)
+        texture = Image.new("RGBA", (128, 128))
+        texture.paste(art, ((128 - art.width) // 2, (128 - art.height) // 2))
+        darken_transparent_fringe(texture)
+        texture.save(folder / f"ayuda_{i + 1}.png", optimize=True)
+
+
 def prepare_shop():
     folder = OUT / "shop"
     folder.mkdir(parents=True, exist_ok=True)
@@ -219,5 +251,7 @@ if __name__ == "__main__":
         prepare_shop()
     elif sys.argv[1:] == ["--portraits"]:
         prepare_portraits()
+    elif sys.argv[1:] == ["--screens"]:
+        prepare_screens()
     else:
         main()

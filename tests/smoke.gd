@@ -699,6 +699,7 @@ func _initialize() -> void:
 		next.pressed.emit()
 	check(next != null and m.state == "wave" and m.run["wave"] == 2, "shop button starts the next wave")
 	await test_screen_layouts(m)
+	await test_market_screens(m)
 	test_coin_reserve(m)
 	test_timed_enemy_cap(m)
 	await test_t24(m)
@@ -1401,6 +1402,99 @@ func check_screen_layout(m, caption: String) -> void:
 	check(screen != null and screen.get_child_count() > 0 and outside.is_empty(), caption + " fits the base viewport: " + ", ".join(outside))
 
 
+func test_market_screens(m) -> void:
+	var folder := "res://assets/ui/screens/"
+	var sizes_ok := true
+	for i in 7:
+		var stem := "placa_integrante" if i == 0 else "ayuda_%d" % i
+		var image := Image.load_from_file(folder + stem + ".png") if FileAccess.file_exists(folder + stem + ".png") else null
+		sizes_ok = sizes_ok and image != null and image.get_size() == (Vector2i(640, 160) if i == 0 else Vector2i(128, 128))
+	check(sizes_ok, "screen art exports one plate and six 128px icons")
+	var constants: Dictionary = Data.new().get_script().get_script_constant_map()
+	var margins: Vector4i = constants.get("CREDIT_PLATE_MARGINS", Vector4i.ZERO)
+	var areas: Dictionary = constants.get("CREDIT_PLATE_AREAS", {})
+	var safe := Rect2(0, 0, 640, 160)
+	check(margins.x > 0 and margins.y > 0 and margins.z > 0 and margins.w > 0
+		and margins.x + margins.z < 640 and margins.y + margins.w < 160
+		and areas.size() == 2 and areas.values().all(func(area): return area.has_area() and safe.encloses(area)),
+		"member plate has valid nine-slice margins and safe badge/text areas")
+	var members: Array = constants.get("CREDITS_MEMBERS", [])
+	check(members.size() == 4 and members.all(func(person):
+		return person == {"name": "NOMBRE DEL INTEGRANTE", "role": "ROL"}), "credits data has four placeholders")
+	var original_size := root.size
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		for count in [1, 4, 6]:
+			if count == 4:
+				m.show_menu()
+				m.ui.find_child("Credits", true, false).pressed.emit()
+			elif not members.is_empty():
+				var sample := []
+				for i in count:
+					sample.append(members[i % members.size()])
+				m.call("show_credits", sample)
+			await check_screen_layout(m, "credits (%d) at %s" % [count, target])
+			var details: Control = m.ui.find_child("CreditDetails", true, false)
+			var plates: Array = details.find_children("MemberPlate*", "Control", false, false) if details != null else []
+			var back: Button = m.ui.find_child("CloseCredits", true, false)
+			var valid: bool = plates.size() == count and m.ui.find_children("CreditSection*", "Label", true, false).size() == 1
+			var bottom := 0.0
+			for i in plates.size():
+				var plate := plates[i] as Control
+				valid = valid and plate.position.y >= bottom and plate.get_rect().end.y <= details.size.y
+				bottom = plate.get_rect().end.y
+				valid = valid and plate.get_node("Badge").text == str(i + 1) and plate.get_node("MemberName").text == members[i % members.size()]["name"] and plate.get_node("Role").text == members[i % members.size()]["role"]
+			check(valid and back.has_focus(), "credits has one section, %d ordered member plates and focused back" % count)
+		m.show_menu()
+		m.ui.find_child("HowTo", true, false).pressed.emit()
+		await check_screen_layout(m, "help at %s" % target)
+		var help: Control = m.ui.find_child("HelpPanel", true, false)
+		var rows := help.find_children("HelpRow*", "Panel", false, false)
+		var lessons := ["MUÉVETE CON WASD O LAS FLECHAS", "TUS ARMAS APUNTAN Y ATACAN SOLAS",
+			"RECOGE FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", "SUBE DE NIVEL Y ELIGE UNA MEJORA",
+			"COMPRA ARMAS Y OBJETOS EN LA TIENDA", "SOBREVIVE 10 RONDAS Y VENCE AL JEFE FINAL"]
+		var ordered := rows.size() == 6
+		for i in rows.size():
+			ordered = ordered and rows[i].get_node("Icon").texture.get_image().get_size() == Vector2i(128, 128) \
+				and rows[i].get_node("Icon").texture.get_image().get_pixel(64, 64).is_equal_approx(Image.load_from_file(folder + "ayuda_%d.png" % (i + 1)).get_pixel(64, 64)) \
+				and rows[i].get_node("Number").text == str(i + 1) and rows[i].get_node("Lesson").text == lessons[i]
+		check(ordered and m.ui.find_child("CloseHelp", true, false).has_focus(), "help displays six numbered lessons with ordered icons and focused back")
+		m.new_run("pastor")
+		m.set_run_paused(true)
+		await check_screen_layout(m, "pause at %s" % target)
+		var pause: PanelContainer = m.ui.find_child("PausePanel", true, false)
+		var resume: Button = pause.find_child("Continue", true, false)
+		check(pause.get_theme_stylebox("panel") is StyleBoxTexture and resume.has_focus()
+			and pause.find_child("StatsTabs", true, false).get_tab_title(1) == "Secundaria"
+			and pause.find_child("WeaponHeading", true, false).text == "ARMAS (1/6)", "pause has a framed loadout, stat tabs and focused continue")
+		for item in [["Speed1_5", 1.5], ["Speed2", 2.0], ["Speed1", 1.0]]:
+			pause.find_child(item[0], true, false).pressed.emit()
+			check(Engine.time_scale == item[1] and pause.find_child(item[0], true, false).button_pressed, "pause selects %sx" % item[1])
+		pause.find_child("PauseOptions", true, false).pressed.emit()
+		m.ui.find_child("CloseOptions", true, false).pressed.emit()
+		m.ui.find_child("Continue", true, false).pressed.emit()
+		check(not m.paused and m.state == "wave", "pause options returns to a working continue button")
+	root.size = original_size
+	var restored: Dictionary = m.market_textures.duplicate()
+	m.market_textures["screens/placa_integrante"] = null
+	m.market_textures["screens/ayuda_6"] = null
+	m.load_shop_art("res://unavailable")
+	m.show_menu()
+	m.show_credits()
+	var flat_credits: bool = m.ui.find_child("CreditDetails", true, false) is Label
+	m.show_menu()
+	m.show_how_to()
+	var flat_help: bool = m.ui.find_child("HelpPanel", true, false) is PanelContainer
+	m.show_menu()
+	m.new_run("pastor")
+	m.set_run_paused(true)
+	check(flat_credits and flat_help and m.ui.find_child("PausePanel", true, false).get_theme_stylebox("panel") is StyleBoxFlat,
+		"missing art keeps all three flat screens usable")
+	m.set_run_paused(false)
+	m.market_textures = restored
+	m.load_shop_art()
+
+
 func test_screen_layouts(m) -> void:
 	m.set_process(false)
 	m.set_run_paused(true)
@@ -1708,7 +1802,11 @@ func test_polish(m) -> void:
 	var credit_lines: Array[String] = []
 	for label in m.screen_ui.find_children("*", "Label", true, false):
 		credit_lines.append(label.text)
-	check(credit_lines == ["Créditos", "Integrantes", "[...]"], "credits display only the team section")
+	var expected_credits: Array[String] = ["CRÉDITOS", "INTEGRANTES"]
+	for i in Data.CREDITS_MEMBERS.size():
+		var member: Dictionary = Data.CREDITS_MEMBERS[i]
+		expected_credits.append_array([str(i + 1), member["name"], member["role"]])
+	check(credit_lines == expected_credits, "credits display only the team section")
 	check(m.ui.find_child("CloseCredits", true, false).has_focus(), "credits back button keeps keyboard focus")
 	m.ui.find_child("CloseCredits", true, false).pressed.emit()
 	check(m.state == "menu", "credits return to the menu")

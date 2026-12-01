@@ -7,6 +7,15 @@ const H := 1080
 # Night-market texture margins in source pixels (left, top, right, bottom).
 const UI_PANEL_MARGINS := Vector4i(66, 66, 66, 66)
 const UI_BUTTON_MARGINS := Vector4i(44, 19, 44, 19)
+# Member plate nine-slice and safe text/badge rectangles in source pixels.
+const CREDIT_PLATE_MARGINS := Vector4i(126, 20, 44, 20)
+const CREDIT_PLATE_AREAS := {"badge": Rect2(28, 36, 65, 88), "text": Rect2(131, 28, 463, 104)}
+const CREDITS_MEMBERS := [
+	{"name": "NOMBRE DEL INTEGRANTE", "role": "ROL"},
+	{"name": "NOMBRE DEL INTEGRANTE", "role": "ROL"},
+	{"name": "NOMBRE DEL INTEGRANTE", "role": "ROL"},
+	{"name": "NOMBRE DEL INTEGRANTE", "role": "ROL"},
+]
 # Straight inner opening, normalized to the trimmed lotería frame.
 const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
 # Measured on the trimmed HUD exports (source pixels, left/top/right/bottom).

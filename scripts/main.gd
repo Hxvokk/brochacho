@@ -2614,7 +2614,96 @@ func close_options() -> void:
 		show_menu()
 
 
-func show_credits() -> void:
+func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, red := false) -> Label:
+	var art := market_art(parent, "Ribbon", market_texture("hud/liston_ronda"), area)
+	art.stretch_mode = TextureRect.STRETCH_SCALE
+	if red:
+		# Recolor the blue fabric without tinting the gold trim or the black outline.
+		var shader := Shader.new()
+		shader.code = """
+			shader_type canvas_item;
+			void fragment() {
+				vec4 ink = texture(TEXTURE, UV);
+				float cloth = smoothstep(0.0, 0.055, ink.b - ink.r);
+				COLOR = vec4(mix(ink.rgb, ink.rgb * vec3(2.6, 0.67, 0.59), cloth), ink.a);
+			}"""
+		var material := ShaderMaterial.new()
+		material.shader = shader
+		art.material = material
+	var label := market_label(parent, caption, Rect2(area.position, area.size * Vector2(1, 0.66)), points, MARKET_GOLD, red)
+	label.add_theme_color_override("font_outline_color", MARKET_INK)
+	label.add_theme_constant_override("outline_size", 8 if red else 4)
+	return label
+
+
+func screen_parchment(page: Control, area: Rect2) -> Panel:
+	var frame := make_panel()
+	var border := frame.get_theme_stylebox("panel") as StyleBoxTexture
+	border.draw_center = false
+	var paper := AtlasTexture.new()
+	paper.atlas = market_texture("shop/titulo_pergamino")
+	paper.region = Rect2(66, 4, 498, 86)
+	paper.filter_clip = true
+	market_place(page, frame, area)
+	var backing := market_art(frame, "Parchment", paper, Rect2(Vector2.ZERO, area.size).grow(-32))
+	backing.stretch_mode = TextureRect.STRETCH_SCALE
+	return frame
+
+
+func screen_back(page: Control, id: String) -> void:
+	var back := make_button(id, "Atrás", show_menu)
+	if not shop_art.is_empty():
+		shop_button_skin(back, "boton_dorado", 41, MARKET_INK)
+		screen_gold_focus(back)
+	market_place(page, back, Rect2(790, 956, 340, 96))
+	back.grab_focus()
+
+
+func screen_gold_focus(button: Button) -> void:
+	var ring := market_flat(Color.TRANSPARENT, MARKET_GOLD, 3)
+	ring.draw_center = false
+	for side in 4:
+		ring.set_expand_margin(side, 3)
+	button.add_theme_stylebox_override("focus", ring)
+
+
+func screen_has_frame() -> bool:
+	return market_texture("panel") != null and market_texture("hud/liston_ronda") != null \
+		and market_texture("shop/titulo_pergamino") != null
+
+
+func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
+	if screen_has_frame() and market_texture("screens/placa_integrante") != null:
+		var page := market_root()
+		screen_ribbon(page, "CRÉDITOS", Rect2(638, 46, 644, 226), 100, true)
+		var panel := screen_parchment(page, Rect2(596, 306, 728, 632))
+		screen_ribbon(panel, "INTEGRANTES", Rect2(124, -21, 480, 110), 43).name = "CreditSectionMembers"
+		var details := Control.new()
+		details.name = "CreditDetails"
+		market_place(panel, details, Rect2(84, 88, 560, 504))
+		var count := members.size()
+		var gap := 10 if count > 4 else 18
+		var height := minf(99, (details.size.y - (count - 1) * gap) / maxi(1, count))
+		var top := (details.size.y - count * height - (count - 1) * gap) / 2.0
+		for i in count:
+			var plate := Panel.new()
+			plate.name = "MemberPlate%d" % (i + 1)
+			plate.add_theme_stylebox_override("panel", market_slice("screens/placa_integrante", Data.CREDIT_PLATE_MARGINS, MARKET_CREAM))
+			market_place(details, plate, Rect2(0, top + i * (height + gap), details.size.x, height))
+			var badge: Rect2 = Data.CREDIT_PLATE_AREAS["badge"]
+			var text: Rect2 = Data.CREDIT_PLATE_AREAS["text"]
+			var writing_width := text.size.x - (640 - plate.size.x)
+			market_label(plate, str(i + 1), Rect2(badge.position.x, 0, badge.size.x, height), 40, MARKET_INK).name = "Badge"
+			var member := market_label(plate, members[i]["name"], Rect2(text.position.x, height * 0.12, writing_width - 12, height * 0.45), 27, MARKET_INK)
+			member.name = "MemberName"
+			member.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			member.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			var role := market_label(plate, members[i]["role"], Rect2(text.position.x, height * 0.53, writing_width, height * 0.35), 21, MARKET_INK)
+			role.name = "Role"
+			role.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			role.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		screen_back(page, "CloseCredits")
+		return
 	var body := pregame_column(make_overlay(Color("0d1716")), 480)
 	body.add_theme_constant_override("separation", 20)
 	add_label(body, "Créditos", 46, HUD_GOLD)
@@ -2627,6 +2716,32 @@ func show_credits() -> void:
 
 
 func show_how_to() -> void:
+	var icons: Array[Texture2D] = []
+	for i in range(1, 7):
+		icons.append(market_texture("screens/ayuda_%d" % i))
+	if screen_has_frame() and not icons.has(null):
+		var page := market_root()
+		var panel := screen_parchment(page, Rect2(346, 218, 1228, 724))
+		panel.name = "HelpPanel"
+		screen_ribbon(page, "CÓMO JUGAR", Rect2(582, 38, 756, 235), 91, true)
+		var lessons := ["MUÉVETE CON WASD O LAS FLECHAS", "TUS ARMAS APUNTAN Y ATACAN SOLAS",
+			"RECOGE FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", "SUBE DE NIVEL Y ELIGE UNA MEJORA",
+			"COMPRA ARMAS Y OBJETOS EN LA TIENDA", "SOBREVIVE 10 RONDAS Y VENCE AL JEFE FINAL"]
+		for i in lessons.size():
+			var row := Panel.new()
+			row.name = "HelpRow%d" % (i + 1)
+			row.add_theme_stylebox_override("panel", market_flat(Color("e9d8ac"), Color("b69a6d"), 2))
+			market_place(panel, row, Rect2(97, 88 + i * 97, 1056, 74))
+			market_art(row, "Icon", icons[i], Rect2(-20, -10, 94, 94))
+			var badge := Panel.new()
+			badge.add_theme_stylebox_override("panel", market_flat(Color("dbc292"), Color("a68a60")))
+			market_place(row, badge, Rect2(83, 14, 48, 46))
+			market_label(row, str(i + 1), Rect2(83, 14, 48, 46), 29, MARKET_INK).name = "Number"
+			var lesson := market_label(row, lessons[i], Rect2(148, 0, 888, 74), 28, MARKET_INK)
+			lesson.name = "Lesson"
+			lesson.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		screen_back(page, "CloseHelp")
+		return
 	menu_card_host = null
 	for id in ["Play", "HowTo", "Options", "Credits", "Quit"]:
 		var button := ui.find_child(id, true, false) as Button
@@ -3979,6 +4094,9 @@ func show_pause() -> void:
 	bg.color = Color(0.015, 0.026, 0.026, 0.77)
 	screen_ui.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if screen_has_frame() and not shop_art.is_empty():
+		show_market_pause(bg)
+		return
 	var center := CenterContainer.new()
 	bg.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -3988,8 +4106,7 @@ func show_pause() -> void:
 	body.add_theme_constant_override("separation", 14)
 	panel.add_child(body)
 	add_label(body, "PAUSA", 32, HUD_GOLD)
-	add_label(body, "%s  /  RONDA %02d  /  %s" % [run["ch"]["name"], run["wave"],
-		danger_text(run["danger"])], 16, HUD_MUTED).name = "RunSummary"
+	add_label(body, pause_summary(), 16, HUD_MUTED).name = "RunSummary"
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
 	body.add_child(columns)
@@ -3997,22 +4114,15 @@ func show_pause() -> void:
 	actions.custom_minimum_size.x = 220
 	actions.add_theme_constant_override("separation", 8)
 	pause_box(columns, Color("202f2d"), 12).add_child(actions)
-	pause_button(actions, "Continue", "Continuar", set_run_paused.bind(false)).grab_focus()
-	pause_button(actions, "Restart", "Reiniciar", restart_from_pause)
-	pause_button(actions, "PauseOptions", "Opciones", show_options)
-	pause_button(actions, "MainMenu", "Volver al menú principal", leave_from_pause)
+	for item in pause_actions(false):
+		var button := pause_button(actions, item[0], item[1], item[2])
+		if item[0] == "Continue":
+			button.grab_focus()
 	add_label(actions, "Velocidad de juego", 14, HUD_MUTED)
 	var speeds := HBoxContainer.new()
 	speeds.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_child(speeds)
-	var rates := {"1": 1.0, "1.5": 1.5, "2": 2.0}
-	for rate in rates:
-		var speed: float = rates[rate]
-		var button := pause_button(speeds, "Speed" + rate.replace(".", "_"), rate + "x", set_game_speed.bind(speed, speeds))
-		button.custom_minimum_size.x = 60
-		button.toggle_mode = true
-		button.set_meta("rate", speed)
-		button.set_pressed_no_signal(Engine.time_scale == speed)
+	build_speed_buttons(speeds, false)
 
 	var weapons := VBoxContainer.new()
 	weapons.custom_minimum_size.x = 210
@@ -4028,6 +4138,102 @@ func show_pause() -> void:
 
 	build_stats(pause_box(columns, Color("202f2d"), 12), 220)
 	add_label(body, "P / Esc para continuar", 14, HUD_MUTED)
+
+
+func pause_summary() -> String:
+	return "%s  /  RONDA %02d  /  %s" % [run["ch"]["name"], run["wave"], danger_text(run["danger"])]
+
+
+func pause_actions(textured: bool) -> Array:
+	return [["Continue", "Continuar", set_run_paused.bind(false)], ["Restart", "Reiniciar", restart_from_pause],
+		["PauseOptions", "Opciones", show_options],
+		["MainMenu", "Menú principal" if textured else "Volver al menú principal", leave_from_pause]]
+
+
+func build_speed_buttons(speeds: HBoxContainer, textured: bool) -> void:
+	var rates := {"1": 1.0, "1.5": 1.5, "2": 2.0}
+	for rate in rates:
+		var speed: float = rates[rate]
+		var button := pause_button(speeds, "Speed" + rate.replace(".", "_"), rate + "x", set_game_speed.bind(speed, speeds))
+		if textured:
+			skin_button(button)
+			button.add_theme_font_size_override("font_size", 28)
+			var active := market_flat(Color("e8b95e"), Color("795c34"), 4)
+			button.add_theme_stylebox_override("pressed", active)
+			button.add_theme_stylebox_override("hover_pressed", active)
+			button.add_theme_color_override("font_pressed_color", MARKET_INK)
+			button.add_theme_color_override("font_hover_pressed_color", MARKET_INK)
+		button.custom_minimum_size = Vector2(121, 60) if textured else Vector2(60, 36)
+		button.toggle_mode = true
+		button.set_meta("rate", speed)
+		button.set_pressed_no_signal(Engine.time_scale == speed)
+
+
+func show_market_pause(bg: Control) -> void:
+	var page := Control.new()
+	page.scale = Vector2.ONE / UI_SCALE
+	market_place(bg, page, Rect2(0, 0, Data.W, Data.H))
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel := PanelContainer.new()
+	panel.name = "PausePanel"
+	var style := market_slice("panel", Data.UI_PANEL_MARGINS, MARKET_TEAL)
+	for side in 4:
+		style.set_content_margin(side, 0)
+	panel.add_theme_stylebox_override("panel", style)
+	market_place(page, panel, Rect2(127, 237, 1666, 763))
+	var body := Control.new()
+	panel.add_child(body)
+	screen_ribbon(page, "PAUSA", Rect2(655, 71, 610, 222), 104, true)
+	market_label(body, pause_summary(), Rect2(41, 36, 1584, 48), 29, MARKET_GOLD).name = "RunSummary"
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 18)
+	market_place(body, actions, Rect2(78, 126, 432, 0))
+	for item in pause_actions(true):
+		var button := make_button(item[0], item[1], item[2])
+		actions.add_child(button)
+		if item[0] == "Continue":
+			shop_button_skin(button, "boton_dorado", 38, MARKET_INK)
+			screen_gold_focus(button)
+			button.grab_focus()
+		button.custom_minimum_size.y = 82
+	var speed_panel := shop_panel(body, "tira_clases", Rect2(77, 576, 434, 130))
+	screen_ribbon(speed_panel, "VELOCIDAD DE JUEGO", Rect2(31, -21, 372, 60), 23)
+	var speeds := HBoxContainer.new()
+	speeds.alignment = BoxContainer.ALIGNMENT_CENTER
+	speeds.add_theme_constant_override("separation", 11)
+	market_place(speed_panel, speeds, Rect2(0, 43, 434, 60))
+	build_speed_buttons(speeds, true)
+
+	var weapons := shop_panel(body, "panel_inventario", Rect2(551, 125, 515, 426))
+	screen_ribbon(weapons, "ARMAS (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS],
+		Rect2(109, -24, 297, 65), 29).name = "WeaponHeading"
+	for i: int in run["weapons"].size():
+		var slot: Dictionary = run["weapons"][i]
+		var w: Dictionary = Data.WEAPONS[slot["id"]]
+		var pitch := mini(90, 371 / maxi(1, run["weapons"].size()))
+		var y := 42 + i * pitch
+		var tall := pitch - 8
+		var name_plate := market_art(weapons, "WeaponPlate", shop_art["titulo_pergamino"], Rect2(65, y, 424, tall))
+		name_plate.stretch_mode = TextureRect.STRETCH_SCALE
+		var tier: int = slot.get("tier", 1) - 1
+		var tile := Panel.new()
+		tile.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, Data.RARITY_COLORS[tier]))
+		market_place(weapons, tile, Rect2(24, y, tall, tall))
+		pregame_art(tile, weapon_icons.get(w["id"]), w["emoji"], Vector2.ONE * tall)
+		var caption := market_label(weapons, w["name"].to_upper(), Rect2(112, y, 303, tall), 23, MARKET_INK)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		market_label(weapons, Data.WEAPON_TIERS[tier], Rect2(421, y, 46, tall), 23, MARKET_INK).name = "TierBadge"
+	var class_panel := shop_panel(body, "tira_clases", Rect2(551, 576, 515, 130))
+	var classes := VBoxContainer.new()
+	market_place(class_panel, classes, Rect2(16, 23, 483, 105))
+	add_class_summary(classes, true, true)
+	var stats := shop_panel(body, "panel_stats", Rect2(1107, 111, 477, 595))
+	var stat_host := VBoxContainer.new()
+	market_place(stats, stat_host, Rect2(30, 20, 417, 551))
+	build_stats(stat_host, 417, true)
+	market_art(page, "PauseFooter", shop_art["titulo_pergamino"], Rect2(701, 956, 518, 84)).stretch_mode = TextureRect.STRETCH_SCALE
+	market_label(page, "P / ESC PARA CONTINUAR", Rect2(733, 956, 454, 84), 28, MARKET_INK)
 
 
 func bonus_percent(value: float) -> String:
