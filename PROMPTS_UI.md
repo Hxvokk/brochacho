@@ -515,3 +515,114 @@ Using the attached UI mockup as the exact style reference (same palette, outline
 | Chip de clase | `tienda_chip_clase.png` | ✅ |
 
 Cuando termines, avísame; las proceso con una herramienta (`tools/prepare_ui.py`) y las uso para armar el HUD y la tienda. Con las piezas ya hechas puedo avanzar por partes: el HUD completo necesita las 11 primeras y la tienda las 19 siguientes. Mientras tanto, el trabajo sigue con las texturas que ya tenemos.
+
+---
+
+## 9. Las 6 pantallas que faltan: créditos, cómo jugar, elige personaje, elige arma, pausa y peligro
+
+Estas pantallas todavía tienen el estilo viejo. El método es el mismo que usaste con el inicio, el HUD y la tienda: primero una **maqueta** de cada pantalla, y después solo las **piezas nuevas** que de verdad falten. Casi todo lo demás ya existe y se reutiliza.
+
+### Carpetas y nombres de archivo
+
+| Qué | Carpeta | Archivos |
+|---|---|---|
+| Maquetas (una por pantalla) | `referencias/ui/` | `creditos.png`, `como_jugar.png`, `elige_personaje.png`, `elige_arma.png`, `pausa.png`, `peligro.png` |
+| Piezas nuevas (pocas) | `referencias/ui/piezas/` | `creditos_placa_integrante.png`, `ayuda_iconos.png`, `peligro_emblemas.png` |
+
+Pon `peligro.png` aunque cambies el nombre de la pantalla (ver la sección 10): el archivo se llama como el código.
+
+### Lo que NO tienes que volver a generar (ya existe y lo reutilizo)
+
+Panel (`panel.png`), botón con 4 estados, banderín de papel picado, marco de lotería, cartel del título, los 4 marcos de carta por nivel, la placa de precio, las ranuras, las pestañas, los chips, los íconos de estadística, el corazón y la moneda, y los retratos de los héroes.
+
+### Prompt de estilo (adjunta `referencias/ui/inicio_var1.png` y `referencias/ui/tienda.png`, y pégalo primero)
+
+```
+I'm designing the remaining UI screens of "Brochacho", a dark top-down survival shooter with Mexican street-food heroes fighting zombies. I attached two finished mockups (main menu and shop). Every new screen must match them exactly in style: dark teal-black night-market backdrop, gold-and-dark-teal framed panels with riveted corners, cream parchment areas, red-and-gold title banners, a papel picado banner strip along the top, lotería-style cards, bold uppercase labels. 16:9 image, 1920x1080, UI only. Use only the Spanish labels I give you. Confirm and wait for the first screen.
+```
+
+### Maquetas de pantalla (cada una en la misma conversación, después del prompt de estilo)
+
+#### 1. Créditos → `referencias/ui/creditos.png`
+Solo se mostrará la sección de integrantes.
+```
+Screen 1: Credits screen. A red-and-gold title banner "CRÉDITOS" at the top, the papel picado strip above it. In the center, one large framed parchment panel titled "INTEGRANTES" with a ribbon, containing a vertical list of 4 identical team member name plates (small lotería-style ticket plates with a number badge on the left and the placeholder text "NOMBRE DEL INTEGRANTE" and a small line "ROL" under it). A wide "ATRÁS" button at the bottom center. Dark night-market backdrop with string lights, vignette. Same style as defined.
+```
+
+#### 2. Cómo jugar → `referencias/ui/como_jugar.png`
+```
+Screen 2: How-to-play screen. Red-and-gold title banner "CÓMO JUGAR", papel picado strip on top. A large cream parchment panel in the center with six numbered rows, each row with a round icon on the left and one short line of text: 1 "MUÉVETE CON WASD O LAS FLECHAS", 2 "TUS ARMAS ATACAN SOLAS", 3 "RECOGE LAS FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", 4 "SUBE DE NIVEL Y ELIGE UNA MEJORA", 5 "COMPRA ARMAS Y OBJETOS EN LA TIENDA", 6 "SOBREVIVE 10 RONDAS Y VENCE AL JEFE". A wide "ATRÁS" button at the bottom center. Same style as defined.
+```
+
+#### 3. Elige tu personaje → `referencias/ui/elige_personaje.png`
+```
+Screen 3: Character select. Red-and-gold title banner "ELIGE TU PERSONAJE", papel picado strip on top. In the middle, a row of 5 tall lotería-style hero cards numbered 1 to 5 with name ribbons (EL TACO AL PASTOR, EL BURRITO TANQUE, EL CHURRO VELOZ, EL ELOTE FRANCOTIRADOR, LA QUESADILLA CURATIVA); the first card is selected: slightly raised with a gold glow, the others dimmer. Hero illustrations are placeholder dark silhouettes. Below the cards, a framed panel for the selected hero with a short description line and a row of four stat chips with small icons (health, speed, damage, armor). Bottom buttons: "ATRÁS" on the left, "ALEATORIO" in the middle and a large gold "SIGUIENTE" on the right. Same style as defined.
+```
+
+#### 4. Elige tu arma → `referencias/ui/elige_arma.png`
+```
+Screen 4: Starting weapon select. Red-and-gold title banner "ELIGE TU ARMA INICIAL", papel picado strip on top. Left two thirds: a grid of 8 weapon cards (2 rows of 4) in the gray common-rarity card style with a weapon icon in a square area, the weapon name on a parchment strip and a small type tag ("CUERPO A CUERPO" or "A DISTANCIA"); one card is selected with a gold glow. Right third: a framed panel titled with the selected weapon name, a larger icon, and four stat lines (damage, reload, range, class) with small icons. Bottom buttons: "ATRÁS" on the left and a large gold "COMENZAR" on the right. Same style as defined.
+```
+
+#### 5. Pausa → `referencias/ui/pausa.png`
+```
+Screen 5: Pause menu over a dimmed dark arena (zombie silhouettes barely visible behind). A centered large framed panel with a ribbon banner "PAUSA". Left column: four stacked buttons "CONTINUAR" (focused, gold), "REINICIAR", "OPCIONES", "MENÚ PRINCIPAL", and below them a small label "VELOCIDAD DE JUEGO" with three chips "1x", "1.5x", "2x". Middle: a panel "ARMAS (4/6)" listing four weapons with small icons and names, and under it a strip "CLASES ACTIVAS". Right: a statistics panel with tabs "Principal" and "Secundaria" and rows with small icons. Footer text "P / ESC PARA CONTINUAR". Same style as defined.
+```
+
+#### 6. Peligro (nombre por decidir, ver la sección 10) → `referencias/ui/peligro.png`
+Usa abajo el nombre que elijas; el ejemplo usa «ELIGE TU PICANTE».
+```
+Screen 6: Difficulty select. Red-and-gold title banner "ELIGE TU PICANTE", papel picado strip on top. In the middle, three large tall cards side by side for the three levels, each with a big emblem on top, the level name on a ribbon and three short lines of rules: card 1 "SUAVE" (emblem: one green chili), card 2 "PICOSO" (emblem: one red chili with small flames), card 3 "MUY PICOSO" (emblem: a burning habanero with a skull shape in the flames). The three cards grow more intense in color and glow from left to right; the first is selected with a gold glow. Under each card a small line of text placeholder. Bottom buttons: "ATRÁS" on the left and a large gold "EMPEZAR" on the right. Same style as defined.
+```
+
+### Piezas nuevas (adjunta la maqueta de la pantalla que corresponda)
+
+#### 7. Placa de integrante → `referencias/ui/piezas/creditos_placa_integrante.png`
+Adjunta `creditos.png`.
+```
+Using the attached mockup as the exact style reference, create ONLY this isolated UI piece: an empty wide name plate shaped like a small lotería ticket: cream parchment center, dark outline, thin gold border, a round numbered-badge area on the left (empty) and a flat stretchable center. Image size 1536x384 pixels. PNG with a fully transparent background, no text, nothing else in the image.
+```
+
+#### 8. Íconos de «cómo jugar» → `referencias/ui/piezas/ayuda_iconos.png`
+Adjunta `como_jugar.png`.
+```
+Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 6 round icons for a how-to-play screen, arranged in a 3x2 grid on a 1536x1024 image (each cell 512x512), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, one clear symbol per icon readable at 64x64. Order left to right, top to bottom: 1 four keyboard keys W A S D in a cross, 2 a crosshair over a zombie silhouette with small slash marks (auto attack), 3 a glowing gold token with sparkles (pickup), 4 a star with an upward arrow (level up), 5 a market stall with an awning (shop), 6 a large cream skull with a crown (final boss). Accent colors: gold, red, teal.
+```
+
+#### 9. Emblemas del nivel de dificultad → `referencias/ui/piezas/peligro_emblemas.png`
+Adjunta `peligro.png`. (Si elijes otro nombre en la sección 10, cambia los dibujos; el archivo se queda igual.)
+```
+Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 3 emblems for difficulty levels, arranged in a 3x1 row on a 2304x768 image (each cell 768x768), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, each emblem readable at 96x96, growing in intensity from left to right: 1 a single green chili pepper with a small leaf, calm and clean; 2 a red chili pepper with small flames at the tip; 3 a burning orange habanero engulfed in flames with a small skull shape in the fire. Same style in all three.
+```
+
+### Lista de control
+
+| Pieza | Archivo | Hecho |
+|---|---|---|
+| Maqueta de créditos | `referencias/ui/creditos.png` | ⏳ |
+| Maqueta de cómo jugar | `referencias/ui/como_jugar.png` | ⏳ |
+| Maqueta de elige personaje | `referencias/ui/elige_personaje.png` | ⏳ |
+| Maqueta de elige arma | `referencias/ui/elige_arma.png` | ⏳ |
+| Maqueta de pausa | `referencias/ui/pausa.png` | ⏳ |
+| Maqueta de peligro | `referencias/ui/peligro.png` | ⏳ |
+| Placa de integrante | `referencias/ui/piezas/creditos_placa_integrante.png` | ⏳ |
+| Íconos de cómo jugar | `referencias/ui/piezas/ayuda_iconos.png` | ⏳ |
+| Emblemas de dificultad | `referencias/ui/piezas/peligro_emblemas.png` | ⏳ |
+
+---
+
+## 10. Ideas para renombrar «Elige el peligro»
+
+La pantalla tiene 3 niveles (0, 1 y 2) que suben la vida y el daño de los zombis, su cantidad y, en el más alto, activan los élites. Ideas que van con la temática de comida mexicana, zombis y lucha libre:
+
+| # | Nombre de la pantalla | Nombres de los 3 niveles | Por qué encaja |
+|---|---|---|---|
+| 1 | **ELIGE TU PICANTE** | Suave · Picoso · Muy picoso | Es comida, se entiende al instante, y ya hay chiles y salsas en armas, ítems y mejoras. **Mi recomendación.** |
+| 2 | **ELIGE TU SALSA** | Verde · Roja · Macha | Misma idea con salsas reales: de la más suave a la más fuerte. |
+| 3 | **ELIGE TU FUNCIÓN** | Preliminar · Estelar · Máscara contra cabellera | Lucha libre: la función va subiendo hasta la lucha final de apuestas. |
+| 4 | **ELIGE TU APUESTA** | Con suerte · Doble o nada · Todo o nada | Lotería y lucha de apuestas: más riesgo, más tensión. |
+| 5 | **¿QUÉ TAN BRAVO?** | Mansito · Bravo · Bravísimo | Modismo mexicano para algo feroz o picante; suena a barrio. |
+| 6 | **NIVEL DE INFESTACIÓN** | Brote · Plaga · Apocalipsis | Más directo y oscuro, centrado en los zombis. |
+| 7 | **ELIGE TU HORDA** | Manada · Horda · Marabunta | Habla de lo que te va a perseguir. |
+
+**Qué cambiaría en el juego al elegir uno:** el título de esta pantalla, los nombres de los tres niveles, el texto «Peligro N» del HUD y del menú de pausa (por ejemplo «Picante 1»), y la documentación. Las reglas de cada nivel no cambian.
