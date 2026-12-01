@@ -201,7 +201,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | 24 | Avisos y números flotantes | Se anuncian el inicio y el fin de la ronda y la llegada del jefe. Críticos amarillos con «!» y curaciones verdes con «+N». |
 | 25 | Tamales | Al recogerlos recuperas hasta el 15 % de los PS máximos. Como máximo hay tres simultáneamente. |
 | 26 | Pausa por pérdida de foco | Abre la pausa solo si hay una ronda en curso y no se reanuda automáticamente. |
-| 27 | Créditos y presentación | Créditos en español, tipografía con licencia OFL, título e icono de Brochacho y música en bucle. |
+| 27 | Créditos y presentación | Créditos en español (solo Integrantes), tipografía con licencia OFL, título e icono de Brochacho y música en bucle. |
 | 28 | Patrones y proyectiles del jefe | Embestidas, golpes de área, notas, estrellas y ondas de choque; el daño respeta Armadura e invulnerabilidad |
 
 ## 9. Documentación de Pruebas

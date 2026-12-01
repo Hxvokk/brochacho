@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud or --shop
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop or --portraits
 """
 from collections import deque
 from pathlib import Path
@@ -166,6 +166,23 @@ def prepare_new_upgrades():
         icon.save(ROOT / "assets/upgrades" / f"{name}.png", optimize=True)
 
 
+def hero_sprite(stem):
+    with Image.open(ROOT / "assets/sprites" / f"{stem}_sinarma.png") as im:
+        return trim(im.convert("RGBA"))
+
+
+def prepare_portraits():
+    with Image.open(OUT / "pastor_portrait.png") as pastor:
+        size = pastor.size
+    for stem in ("burrito", "churro", "elote", "quesadilla"):
+        portrait = hero_sprite(stem)
+        scale = min(size[0] / portrait.width, size[1] / portrait.height)
+        portrait = portrait.resize((round(portrait.width * scale), round(portrait.height * scale)), RESAMPLE)
+        canvas = Image.new("RGBA", size)
+        canvas.paste(portrait, ((size[0] - portrait.width) // 2, (size[1] - portrait.height) // 2))
+        canvas.save(OUT / f"{stem}_portrait.png", optimize=True)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save(trim(source("panel")), "panel", (384, 384))
@@ -180,9 +197,8 @@ def main():
     save(trim(source("marco_loteria")), "marco_loteria", (568, 880))
     title_plaque()
     # Same unarmed sprite as the gameplay asset, but sized for the tall menu card.
-    with Image.open(ROOT / "assets/sprites/pastor_sinarma.png") as im:
-        portrait = trim(im.convert("RGBA"))
-        save(portrait, "pastor_portrait", (round(600 * portrait.width / portrait.height), 600))
+    portrait = hero_sprite("pastor")
+    save(portrait, "pastor_portrait", (round(600 * portrait.width / portrait.height), 600))
     for name in UPGRADES:
         path = ROOT / "assets/upgrades" / f"{name}.png"
         with Image.open(path) as im:
@@ -201,5 +217,7 @@ if __name__ == "__main__":
         prepare_hud()
     elif sys.argv[1:] == ["--shop"]:
         prepare_shop()
+    elif sys.argv[1:] == ["--portraits"]:
+        prepare_portraits()
     else:
         main()

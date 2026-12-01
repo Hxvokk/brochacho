@@ -1162,6 +1162,7 @@ func shake_offset() -> Vector2:
 
 # ------------------------------------------------------------------ update
 func _process(dt: float) -> void:
+	advance_menu_card(dt)
 	dt = minf(dt, 0.05 * Engine.time_scale)
 	if not paused:
 		anim_t += dt
@@ -2012,6 +2013,7 @@ func make_screen_root(layer: CanvasLayer) -> Control:
 
 
 func clear_ui() -> void:
+	menu_card_host = null
 	clear_children(screen_ui)
 
 
@@ -2151,6 +2153,15 @@ const MARKET_GOLD := Color("edbd64")
 const MARKET_TEAL := Color("203b40")
 const MARKET_INK := Color("211b15")
 var market_textures := {}
+var badge_origins := {}
+const MENU_CARD_RECT := Rect2(166, 130, 568, 880)
+const MENU_CARD_FADE := 0.4
+var menu_card_index := 0
+var menu_card_elapsed := 0.0
+var menu_card_host: Control
+var menu_card_front: Control
+var menu_card_back: Control
+var menu_card_fading := false
 
 
 func market_texture(stem: String) -> Texture2D:
@@ -2326,6 +2337,99 @@ func market_background(page: Control) -> void:
 	twinkle.tween_property(lamps, "modulate:a", 1.0, 2.8)
 
 
+func market_number(parent: Control, digit: String, badge: Rect2, points: int, color: Color) -> Label:
+	var number := Label.new()
+	number.text = digit
+	# Keep the semantic label, but position its visible glyph using the rasterized ink.
+	number.add_theme_color_override("font_color", Color.TRANSPARENT)
+	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, number, badge)
+	var key := Vector2i(digit.unicode_at(0), points)
+	if not badge_origins.has(key):
+		var server := TextServerManager.get_primary_interface()
+		var font := display_font.get_rids()[0]
+		var glyph := server.font_get_glyph_index(font, points, key.x, 0)
+		var size_key := Vector2i(points, 0)
+		server.font_render_glyph(font, size_key, glyph)
+		var centroid := server.font_get_glyph_size(font, size_key, glyph) / 2
+		var atlas_index := server.font_get_glyph_texture_idx(font, size_key, glyph)
+		if atlas_index >= 0:
+			var atlas := server.font_get_texture_image(font, size_key, atlas_index)
+			var uv := Rect2i(server.font_get_glyph_uv_rect(font, size_key, glyph))
+			var sum := Vector2.ZERO
+			var mass := 0.0
+			for y in uv.size.y:
+				for x in uv.size.x:
+					var alpha := atlas.get_pixel(uv.position.x + x, uv.position.y + y).a
+					sum += (Vector2(x, y) + Vector2(0.5, 0.5)) * alpha
+					mass += alpha
+			if mass > 0.0:
+				centroid = sum / mass / Vector2(uv.size) * server.font_get_glyph_size(font, size_key, glyph)
+		badge_origins[key] = server.font_get_glyph_offset(font, size_key, glyph) + centroid
+	var baseline: Vector2 = badge.size / 2 - badge_origins[key]
+	number.draw.connect(func(): display_font.draw_char(number.get_canvas_item(), baseline, key.x, points, color))
+	return number
+
+
+func make_menu_hero(index: int, id: String) -> Control:
+	var layer := Control.new()
+	layer.name = id
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_card_host.add_child(layer)
+	var hero: Dictionary = Data.CHARACTERS[index]
+	var card := MENU_CARD_RECT
+	var opening := Rect2(card.position + Data.UI_CARD_OPENING.position * card.size, Data.UI_CARD_OPENING.size * card.size)
+	var portrait := market_texture(hero.id + "_portrait")
+	var art := market_art(layer, "HeroArt", portrait if portrait != null else tex.get(hero.id), opening.grow(-24))
+	if art.texture == null:
+		market_label(layer, hero.emoji, opening, 150)
+	var framed := market_texture("marco_loteria") != null
+	var number := market_number(layer, str(index + 1), Rect2(189, 176, 112, 76), 50,
+		MARKET_INK if framed else MARKET_CREAM)
+	number.name = "HeroNumber"
+	number.z_index = 2
+	var ribbon := Rect2(271, 903, 358, 64) if framed else Rect2(211, 916, 478, 64)
+	var points := 39 if framed else 42
+	while display_font.get_string_size(hero.card_title, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > ribbon.size.x:
+		points -= 1
+	var title := market_label(layer, hero.card_title, ribbon, points,
+		MARKET_INK if framed else MARKET_CREAM, framed)
+	title.name = "HeroTitle"
+	title.z_index = 2
+	return layer
+
+
+func refresh_menu_fade() -> void:
+	var progress := clampf(menu_card_elapsed / MENU_CARD_FADE, 0.0, 1.0)
+	menu_card_front.modulate.a = progress if is_instance_valid(menu_card_back) else 1.0
+	if is_instance_valid(menu_card_back):
+		if progress >= 1.0:
+			menu_card_host.remove_child(menu_card_back)
+			menu_card_back.queue_free()
+			menu_card_back = null
+			menu_card_fading = false
+		else:
+			menu_card_back.modulate.a = 1.0 - progress
+
+
+func advance_menu_card(dt: float) -> void:
+	if state != "menu" or not is_instance_valid(menu_card_host):
+		return
+	menu_card_elapsed += dt
+	var steps := floori((menu_card_elapsed + 0.000001) / Data.MENU_CARD_PERIOD)
+	if steps > 0:
+		menu_card_elapsed = maxf(0.0, menu_card_elapsed - steps * Data.MENU_CARD_PERIOD)
+		clear_children(menu_card_host)
+		menu_card_index = (menu_card_index + steps) % Data.CHARACTERS.size()
+		menu_card_fading = menu_card_elapsed < MENU_CARD_FADE
+		if menu_card_fading:
+			menu_card_back = make_menu_hero(posmod(menu_card_index - 1, Data.CHARACTERS.size()), "MenuHeroOutgoing")
+		else:
+			menu_card_back = null
+		menu_card_front = make_menu_hero(menu_card_index, "MenuHero")
+	refresh_menu_fade()
+
+
 func show_menu() -> void:
 	Engine.time_scale = 1.0
 	paused = false
@@ -2335,19 +2439,16 @@ func show_menu() -> void:
 	boss_banner_pending = false
 	banner_panel.hide()
 	var page := market_root()
-	var card := Rect2(166, 130, 568, 880)
-	var opening := Rect2(card.position + Data.UI_CARD_OPENING.position * card.size, Data.UI_CARD_OPENING.size * card.size)
-	market_place(page, make_panel(), card.grow(-8))
-	var portrait := market_texture("pastor_portrait")
-	var hero := market_art(page, "HeroArt", portrait if portrait != null else tex.get("pastor"), opening.grow(-24))
-	if hero.texture == null:
-		market_label(page, "🌮", opening, 150)
-	var frame := market_art(page, "LoteriaFrame", market_texture("marco_loteria"), card)
-	if frame.texture != null:
-		market_label(page, "1", Rect2(196, 174, 112, 76), 50, MARKET_INK, true)
-		market_label(page, "EL TACO AL PASTOR", Rect2(271, 903, 358, 64), 39, MARKET_INK, true)
-	else:
-		market_label(page, "EL TACO AL PASTOR", Rect2(211, 916, 478, 64), 42)
+	market_place(page, make_panel(), MENU_CARD_RECT.grow(-8))
+	menu_card_host = Control.new()
+	menu_card_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(menu_card_host)
+	menu_card_back = null
+	if menu_card_fading:
+		menu_card_back = make_menu_hero(posmod(menu_card_index - 1, Data.CHARACTERS.size()), "MenuHeroOutgoing")
+	menu_card_front = make_menu_hero(menu_card_index, "MenuHero")
+	refresh_menu_fade()
+	market_art(page, "LoteriaFrame", market_texture("marco_loteria"), MENU_CARD_RECT).z_index = 1
 	var title := market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(910, 121, 900, 312))
 	if title.texture == null:
 		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
@@ -2506,21 +2607,25 @@ func close_options() -> void:
 
 func show_credits() -> void:
 	var body := pregame_column(make_overlay(Color("0d1716")), 480)
-	body.add_theme_constant_override("separation", 14)
+	body.add_theme_constant_override("separation", 20)
 	add_label(body, "Créditos", 46, HUD_GOLD)
-	add_label(body, "BROCHACHO  /  PROYECTO UNIVERSITARIO", 15, HUD_MUTED)
 	var details := VBoxContainer.new()
-	pause_box(body, Color("202f2d"), 18).add_child(details)
-	add_label(details, "Integrantes: [...]\nMotor: Godot 4.7.2\nArte generado con IA (ChatGPT/Gemini)\nAudio generado por código\nInspiración: Brotato", 19).name = "CreditDetails"
-	pregame_button(body, "CloseCredits", "Atrás", show_menu, true)
+	details.add_theme_constant_override("separation", 8)
+	pause_box(body, Color("202f2d"), 24).add_child(details)
+	add_label(details, "Integrantes", 27, HUD_GOLD)
+	add_label(details, "[...]", 19).name = "CreditDetails"
+	pregame_button(body, "CloseCredits", "Atrás", show_menu, true).grab_focus()
 
 
 func show_how_to() -> void:
+	menu_card_host = null
 	for id in ["Play", "HowTo", "Options", "Credits", "Quit"]:
 		var button := ui.find_child(id, true, false) as Button
 		button.focus_mode = Control.FOCUS_NONE
 	var shade := ColorRect.new()
 	shade.theme = ui_theme
+	# The card's labels use z=2 so the reusable frame can sit between them and the art.
+	shade.z_index = 3
 	shade.color = Color(0.02, 0.035, 0.03, 0.88)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	screen_ui.add_child(shade)
@@ -3004,8 +3109,8 @@ func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed:
 		frame.stretch_mode = TextureRect.STRETCH_SCALE
 		upgrade_plate(button, ribbon, Color("ead19b"), Color("9d7542"))
 		ribbon = ribbon.grow(-6)
-	market_label(button, str(index + 1), badge, 27 if framed else 41,
-		MARKET_GOLD if framed else MARKET_INK, true).name = "UpgradeBadge%d" % index
+	market_number(button, str(index + 1), badge, 27 if framed else 41,
+		MARKET_GOLD if framed else MARKET_INK).name = "UpgradeBadge%d" % index
 	var path := "res://assets/upgrades/%s.png" % card["id"]
 	var icon_id := "UpgradeIcon%d" % index
 	if ResourceLoader.exists(path, "Texture2D"):

@@ -108,12 +108,14 @@ static func spawn_params(n: int) -> Dictionary:
 	}
 
 
+const MENU_CARD_PERIOD := 30.0
+
 const CHARACTERS := [
-	{"id": "pastor", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
-	{"id": "burrito", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
-	{"id": "churro", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
-	{"id": "elote", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
-	{"id": "quesadilla", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
+	{"id": "pastor", "card_title": "EL TACO AL PASTOR", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
+	{"id": "burrito", "card_title": "EL BURRITO TANQUE", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
+	{"id": "churro", "card_title": "EL CHURRO VELOZ", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
+	{"id": "elote", "card_title": "EL ELOTE FRANCOTIRADOR", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
+	{"id": "quesadilla", "card_title": "LA QUESADILLA CURATIVA", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
 ]
 
 const WEAPON_CLASSES := {

@@ -541,6 +541,8 @@ func _initialize() -> void:
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	await test_menu_skin(m)
+	await test_menu_rotation()
+	m.show_menu()
 	test_polish(m)
 	test_textured_hud(m)
 	await test_textured_shop(m)
@@ -1471,6 +1473,69 @@ func test_display_geometry(m) -> void:
 	m.show_menu()
 
 
+func test_menu_rotation() -> void:
+	var m = load("res://main.tscn").instantiate()
+	m.save_best = false
+	root.add_child(m)
+	var titles := ["EL TACO AL PASTOR", "EL BURRITO TANQUE", "EL CHURRO VELOZ",
+		"EL ELOTE FRANCOTIRADOR", "LA QUESADILLA CURATIVA"]
+	var period: float = Data.new().get_script().get_script_constant_map().get("MENU_CARD_PERIOD", 0.0)
+	check(period == 30.0 and m.has_method("advance_menu_card"), "menu cycles on a 30-second clock")
+	if not m.has_method("advance_menu_card"):
+		m.free()
+		return
+	m.set_process(false)
+	m.show_menu()
+	var focus := root.gui_get_focus_owner()
+	var pastor := Image.load_from_file("res://assets/ui/pastor_portrait.png").get_size()
+	for i in 6:
+		var hero: Dictionary = Data.CHARACTERS[i % 5]
+		var card: Node = m.ui.find_child("MenuHero", true, false)
+		var art := card.get_node("HeroArt") as TextureRect
+		check(card.get_node("HeroTitle").text == titles[i % 5] and card.get_node("HeroNumber").text == str(i % 5 + 1),
+			"menu hero %d shows the expected number and title" % i)
+		var path := "res://assets/ui/%s_portrait.png" % hero.id
+		check(FileAccess.file_exists(path) and art.texture != null and art.texture == m.market_texture(hero.id + "_portrait")
+			and art.texture.get_size() == Vector2(pastor), "menu uses the matching, same-size portrait")
+		if i == 5:
+			break
+		m.advance_menu_card(29.6 if i != 0 else 29.0)
+		if i == 0:
+			check(m.ui.find_child("MenuHero", true, false) == card and root.gui_get_focus_owner() == focus,
+				"card and focus stay put until the period elapses")
+			for screen in ["Options", "Credits", "HowTo"]:
+				m.ui.find_child(screen, true, false).pressed.emit()
+				m.advance_menu_card(90.0)
+				m.show_menu()
+				check(m.ui.find_child("MenuHero", true, false).get_node("HeroNumber").text == "1",
+					"rotation pauses on " + screen)
+			focus = root.gui_get_focus_owner()
+			m.advance_menu_card(1.0)
+		m.advance_menu_card(0.2)
+		var outgoing: Node = m.ui.find_child("MenuHeroOutgoing", true, false)
+		var incoming: Node = m.ui.find_child("MenuHero", true, false)
+		check(outgoing != null and incoming != null and is_equal_approx(outgoing.modulate.a, 0.5)
+			and is_equal_approx(incoming.modulate.a, 0.5), "both heroes are visible halfway through the fade")
+		if i == 0:
+			m.show_options()
+			m.advance_menu_card(60.0)
+			await process_frame
+			await process_frame
+			m.close_options()
+			focus = root.gui_get_focus_owner()
+			incoming = m.ui.find_child("MenuHero", true, false)
+			check(is_equal_approx(incoming.modulate.a, 0.5), "an interrupted fade resumes where it left off")
+		m.advance_menu_card(0.2)
+		check(m.ui.find_child("MenuHeroOutgoing", true, false) == null and incoming.modulate.a == 1.0
+			and root.gui_get_focus_owner() == focus, "fade finishes without disturbing keyboard focus")
+	var portrait: Texture2D = m.market_texture("pastor_portrait")
+	m.market_textures["pastor_portrait"] = null
+	m.show_menu()
+	check(m.ui.find_child("HeroArt", true, false).texture == m.tex["pastor"], "missing portrait uses existing hero art")
+	m.market_textures["pastor_portrait"] = portrait
+	m.free()
+
+
 func test_menu_skin(m) -> void:
 	var original_size := root.size
 	var original_best: int = m.best
@@ -1629,8 +1694,11 @@ func test_polish(m) -> void:
 		fallback = fallback and m.settings.get("view") == "follow"
 	check(fallback, "invalid or missing saved view falls back to follow")
 	m.ui.find_child("Credits", true, false).pressed.emit()
-	var credit_lines := str(m.ui.find_child("CreditDetails", true, false).text)
-	check("Integrantes: [...]" in credit_lines and "Godot 4.7.2" in credit_lines and "ChatGPT/Gemini" in credit_lines and "Audio generado por código" in credit_lines and "Brotato" in credit_lines, "credits display team, engine, art, audio and inspiration")
+	var credit_lines: Array[String] = []
+	for label in m.screen_ui.find_children("*", "Label", true, false):
+		credit_lines.append(label.text)
+	check(credit_lines == ["Créditos", "Integrantes", "[...]"], "credits display only the team section")
+	check(m.ui.find_child("CloseCredits", true, false).has_focus(), "credits back button keeps keyboard focus")
 	m.ui.find_child("CloseCredits", true, false).pressed.emit()
 	check(m.state == "menu", "credits return to the menu")
 	check(m.optional_font("res://not-a-font.ttf") == ThemeDB.fallback_font, "missing font falls back to the system theme font")
