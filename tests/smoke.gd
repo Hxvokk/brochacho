@@ -557,8 +557,10 @@ func _initialize() -> void:
 	var selection_dir := make_temp_dir("picante")
 	var original_settings_path: String = m.settings_path
 	m.settings_path = selection_dir.path_join("settings.cfg")
+	test_picante_emblems()
 	test_selection(m)
 	await test_picante_selection(m)
+	await test_selection_skin(m)
 	check(remove_temp_dir(selection_dir), "temporary Picante settings cleaned up")
 	m.settings_path = original_settings_path
 	var supports_danger: bool = m.get_method_list().any(func(method): return method["name"] == "new_run" and method["args"].size() == 3)
@@ -2656,6 +2658,143 @@ func test_market(m) -> void:
 		"Piñata rolls the same extra coins as coin-only orbs without increasing XP")
 
 
+func selection_bounds(grid: GridContainer, next: Button, target: Vector2i) -> bool:
+	var window := Rect2(Vector2.ZERO, Vector2(target))
+	var scale_to_window := root.get_stretch_transform()
+	var footer := scale_to_window * next.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, next.size)
+	if not window.grow(1).encloses(footer):
+		print("Selection footer outside %s: %s (%s)" % [target, footer, grid.name])
+		return false
+	for card: Button in grid.get_children():
+		var bounds := scale_to_window * card.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, card.size)
+		if not window.grow(1).encloses(bounds) or bounds.end.y >= footer.position.y:
+			print("Selection card outside %s: %s (%s), footer %s" % [target, bounds, card.name, footer])
+			return false
+	return true
+
+
+func click_selection(button: Button) -> bool:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = root.get_stretch_transform() * button.get_global_transform_with_canvas() * (button.size / 2)
+	click.pressed = true
+	root.push_input(click)
+	click.pressed = false
+	root.push_input(click)
+	return button.button_pressed
+
+
+func select_with_input(button: Button, direction: InputEvent, accept: InputEvent) -> bool:
+	root.push_input(direction)
+	var focused := root.gui_get_focus_owner() == button
+	accept.set("pressed", true)
+	root.push_input(accept)
+	accept.set("pressed", false)
+	root.push_input(accept)
+	return focused and button.button_pressed
+
+
+func test_selection_skin(m) -> void:
+	var right := InputEventKey.new()
+	right.keycode = KEY_RIGHT
+	right.pressed = true
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	var dpad := InputEventJoypadButton.new()
+	dpad.button_index = JOY_BUTTON_DPAD_RIGHT
+	dpad.pressed = true
+	var accept := InputEventJoypadButton.new()
+	accept.button_index = JOY_BUTTON_A
+	var original := root.size
+	var hero_ok := true
+	var weapon_ok := true
+	var picante_ok := true
+	var bounds_ok := true
+	var rules_fit := true
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		m.show_menu()
+		m.ui.find_child("Play", true, false).pressed.emit()
+		var heroes := m.ui.find_child("CharacterGrid", true, false) as GridContainer
+		var next := m.ui.find_child("Next", true, false) as Button
+		var details := m.ui.find_child("CharacterPreview", true, false) as VBoxContainer
+		await process_frame
+		var hero_click := click_selection(heroes.get_node("pastor"))
+		var badges := heroes.find_children("Number", "Label", true, false)
+		var keyboard := select_with_input(heroes.get_node("burrito"), right, enter)
+		var controller := select_with_input(heroes.get_node("churro"), dpad, accept)
+		hero_ok = hero_ok and heroes.columns == 5 and heroes.get_child_count() == 5 \
+			and badges.size() == 5 and hero_click and keyboard and controller \
+			and details.find_child("PreviewDescription", true, false).text == Data.CHARACTERS[2]["desc"] \
+			and details.find_children("*", "Label", true, false).any(func(label): return label.text.contains("Velocidad: +25%")) \
+			and details.find_children("StatIcon_*", "TextureRect", true, false).size() == 4
+		bounds_ok = bounds_ok and selection_bounds(heroes, next, target)
+		heroes.get_node("churro").pressed.emit()
+		next.pressed.emit()
+		var weapons := m.ui.find_child("WeaponGrid", true, false) as GridContainer
+		next = m.ui.find_child("Next", true, false) as Button
+		weapons.get_child(0).grab_focus()
+		await process_frame
+		keyboard = select_with_input(weapons.get_node("latigo_churro"), right, enter)
+		controller = select_with_input(weapons.get_node("katana_caramelo"), dpad, accept)
+		details = m.ui.find_child("WeaponPreview", true, false) as VBoxContainer
+		weapon_ok = weapon_ok and weapons.columns == 4 and weapons.get_child_count() == 8 \
+			and keyboard and controller and details != null \
+			and details.find_child("PreviewName", true, false).text == Data.WEAPONS["katana_caramelo"]["name"] \
+			and details.find_children("WeaponStat*", "Label", true, false).size() == 4
+		bounds_ok = bounds_ok and selection_bounds(weapons, next, target)
+		var weapon_click := click_selection(weapons.get_node("latigo_churro"))
+		weapon_ok = weapon_ok and weapon_click
+		next.pressed.emit()
+		var levels := m.ui.find_child("DangerGrid", true, false) as GridContainer
+		var begin := m.ui.find_child("Begin", true, false) as Button
+		await process_frame
+		var level_click := click_selection(levels.get_node("Danger4"))
+		await process_frame
+		var description := m.ui.find_child("DangerDescription", true, false) as Label
+		picante_ok = picante_ok and levels.columns == 6 and levels.get_child_count() == 6 \
+			and level_click and description != null and description.text == Data.DANGER[4]["desc"] \
+			and description.get_parent().get_parent().get_global_rect().grow(-25).encloses(description.get_global_rect())
+		for card: Button in levels.get_children():
+			var rules := card.find_child("Rules", true, false) as Label
+			rules_fit = rules_fit and rules != null and rules.get_minimum_size().y <= rules.size.y \
+				and card.get_global_rect().grow(-4).encloses(rules.get_global_rect())
+		bounds_ok = bounds_ok and selection_bounds(levels, begin, target)
+		begin.pressed.emit()
+		picante_ok = picante_ok and m.state == "wave" and m.run["ch"]["id"] == "churro" \
+			and m.run["starter"] == "latigo_churro" and m.run["danger"] == 4
+	root.size = original
+	check(hero_ok, "hero skin shows five numbered heroes and four stats, with keyboard and controller selection")
+	check(weapon_ok, "weapon skin shows eight starter choices and four detail lines, with keyboard and controller selection")
+	check(picante_ok, "Picante skin shows a single row, selected description and starts the chosen run")
+	check(rules_fit, "measured Picante rule text fits within all six cards")
+	check(bounds_ok, "all three card groups and footer buttons fit both viewport sizes without overlap")
+	var art: Dictionary = m.market_textures.duplicate()
+	m.market_textures["churro_portrait"] = null
+	m.market_textures["shop/carta_comun"] = null
+	m.market_textures["screens/picante_6"] = null
+	m.show_menu()
+	m.ui.find_child("Play", true, false).pressed.emit()
+	var flat_hero: bool = m.ui.find_child("CharacterGrid", true, false).get_child_count() == 6
+	m.ui.find_child("churro", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	var flat_weapon: bool = m.ui.find_child("WeaponPreview", true, false) == null
+	m.ui.find_child("Next", true, false).pressed.emit()
+	check(flat_hero and flat_weapon and m.ui.find_child("DangerGrid", true, false).columns == 3,
+		"missing art restores all three flat selectors")
+	m.market_textures = art
+
+
+func test_picante_emblems() -> void:
+	var valid := true
+	for i in range(1, 7):
+		var image := Image.load_from_file("res://assets/ui/screens/picante_%d.png" % i) if \
+			FileAccess.file_exists("res://assets/ui/screens/picante_%d.png" % i) else null
+		valid = valid and image != null and image.get_size() == Vector2i(192, 192) \
+			and image.detect_alpha() == Image.ALPHA_BLEND
+	check(valid, "all six Picante emblems are 192×192 transparent textures")
+
+
 func test_selection(m) -> void:
 	var play := m.ui.find_child("Play", true, false) as Button
 	check(play != null, "main menu builds Jugar")
@@ -2666,17 +2805,17 @@ func test_selection(m) -> void:
 	m.ui.find_child("CloseHelp", true, false).pressed.emit()
 	play.pressed.emit()
 	var cards := m.ui.find_child("CharacterGrid", true, false) as GridContainer
-	check(m.state == "select_character" and cards != null and cards.get_child_count() == 6,
-		"character screen builds five portraits and a random tile")
+	check(m.state == "select_character" and cards != null and cards.get_child_count() == 5,
+		"character screen builds five portrait cards")
 	var next := m.ui.find_child("Next", true, false) as Button
 	check(next.disabled, "character screen requires a selection")
 	cards.get_node("burrito").mouse_entered.emit()
 	var preview := m.ui.find_child("CharacterPreview", true, false) as VBoxContainer
-	check(next.disabled and preview.get_node("PreviewName").text == "Burrito Tanque",
+	check(next.disabled and preview.get_node("PreviewName").text == Data.CHARACTERS[1]["card_title"],
 		"hover previews a character without selecting it")
 	cards.get_node("burrito").mouse_exited.emit()
 	check(preview.get_node_or_null("PreviewName") == null, "leaving a portrait restores the unselected preview")
-	cards.get_node("Random").pressed.emit()
+	m.ui.find_child("Random", true, false).pressed.emit()
 	check(Data.CHARACTERS.any(func(c): return c["id"] == m.selected_character), "Al azar picks a valid character")
 	cards.get_node("pastor").pressed.emit()
 	next.pressed.emit()
@@ -2735,7 +2874,7 @@ func test_picante_selection(m) -> void:
 		text_ok = text_ok and screen_text.contains(rules["desc"])
 	var keys_ok := true
 	for i in names.size():
-		text_ok = text_ok and screen_text.contains("Picante %d · %s" % [i, names[i]])
+		text_ok = text_ok and screen_text.contains(names[i].to_upper())
 		var key := InputEventKey.new()
 		key.keycode = KEY_0 + i
 		key.pressed = true
@@ -2747,7 +2886,7 @@ func test_picante_selection(m) -> void:
 	await process_frame
 	var first := grid.get_node("Danger0") as Button
 	first.grab_focus()
-	var navigation := [[KEY_RIGHT, 1], [KEY_DOWN, 4], [KEY_LEFT, 3], [KEY_UP, 0]]
+	var navigation := [[KEY_RIGHT, 1], [KEY_RIGHT, 2], [KEY_LEFT, 1], [KEY_LEFT, 0]]
 	var moves := true
 	for move in navigation:
 		var arrow := InputEventKey.new()
@@ -2755,7 +2894,7 @@ func test_picante_selection(m) -> void:
 		arrow.pressed = true
 		root.push_input(arrow)
 		moves = moves and root.gui_get_focus_owner() == grid.get_node_or_null("Danger%d" % move[1])
-	check(moves, "arrow keys navigate across both Picante rows")
+	check(moves, "arrow keys navigate across the Picante row")
 
 	m.load_settings()
 	grid = open_picante(m)
@@ -2773,11 +2912,11 @@ func test_picante_selection(m) -> void:
 	check(fallback, "out-of-range and noninteger saved Picante selections fall back to zero")
 	await process_frame
 	var dpad := InputEventJoypadButton.new()
-	dpad.button_index = JOY_BUTTON_DPAD_DOWN
+	dpad.button_index = JOY_BUTTON_DPAD_RIGHT
 	dpad.pressed = true
 	root.push_input(dpad)
-	var fourth := grid.get_node("Danger3") as Button
-	var focus_changed := root.gui_get_focus_owner() == fourth
+	var second := grid.get_node("Danger1") as Button
+	var focus_changed := root.gui_get_focus_owner() == second
 	var accept := InputEventJoypadButton.new()
 	accept.button_index = JOY_BUTTON_A
 	accept.pressed = true
@@ -2785,9 +2924,9 @@ func test_picante_selection(m) -> void:
 	var release := accept.duplicate() as InputEventJoypadButton
 	release.pressed = false
 	root.push_input(release)
-	check(focus_changed and fourth.button_pressed and not grid.get_node("Danger0").button_pressed,
+	check(focus_changed and second.button_pressed and not grid.get_node("Danger0").button_pressed,
 		"controller D-pad navigates and A selects the focused Picante card (focus=%s, selected=%s, focus mode=%s, accept mapped=%s)" %
-		[focus_changed, fourth.button_pressed, fourth.focus_mode, accept.is_action("ui_accept")])
+		[focus_changed, second.button_pressed, second.focus_mode, accept.is_action("ui_accept")])
 	m.new_run("pastor", "pinas", 3)
 	check(m.has_method("hud_danger_text") and m.hud_danger_text() == "Picante 3 · De árbol",
 		"HUD caption shows the selected Picante number and name")

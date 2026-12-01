@@ -3,7 +3,7 @@ const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
-# --ui captures menu, hero 3, options, credits, help and pause; checks all five badges at both sizes.
+# --ui captures menu, options, credits, help, pause and the three selection screens at both sizes.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
 # --shop captures the full shop on the secondary tab at both sizes.
 # BROCHACHO_SHOP_CAPTURES_ONLY=1 refreshes only shop images in the legacy modes.
@@ -154,13 +154,14 @@ func snap_weapon_anim(m, label: String) -> void:
 		push_error("Could not save " + path)
 
 
-func check_badge_ink(target: Vector2i, digit: int) -> void:
+func check_badge_ink(target: Vector2i, digit: int, design_center := Vector2(245, 214),
+		design_reach := Vector2(27, 31), context := "Menu") -> void:
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	# Fixed cream medallion center, measured on the frame artwork (1080p coordinates).
 	var factor := target.y / 1080.0
-	var center := Vector2(245, 214) * factor
-	var reach := Vector2(27, 31) * factor
+	var center := design_center * factor
+	var reach := design_reach * factor
 	var moment := Vector2.ZERO
 	var mass := 0.0
 	for y in range(ceili(center.y - reach.y), floori(center.y + reach.y)):
@@ -169,7 +170,7 @@ func check_badge_ink(target: Vector2i, digit: int) -> void:
 			moment += (Vector2(x, y) + Vector2(0.5, 0.5)) * weight
 			mass += weight
 	var error := (moment / maxf(mass, 0.01) - center).length()
-	print("Badge %d at %dp: %.2f px from center" % [digit, target.y, error])
+	print("%s badge %d at %dp: %.2f px from center" % [context, digit, target.y, error])
 	if mass <= 0.0 or error > 2.0:
 		failures += 1
 		push_error("Badge %d at %dp exceeds the 2 px tolerance" % [digit, target.y])
@@ -216,6 +217,30 @@ func snap_ui(m) -> void:
 		m.queue_redraw()
 		m.set_run_paused(true)
 		await snap("ui_pause_%d" % target.y, target)
+		await snap_selection(m, target)
+
+
+func snap_selection(m, target: Vector2i) -> void:
+	m.show_menu()
+	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("churro", true, false).pressed.emit()
+	await process_frame
+	var heroes := m.ui.find_child("CharacterGrid", true, false) as GridContainer
+	for i in heroes.get_child_count():
+		var number := heroes.get_child(i).find_child("Number", true, false) as Label
+		var center := number.get_global_transform_with_canvas() * (number.size / 2)
+		await check_badge_ink(target, i + 1, center, Vector2(17, 21), "Selection")
+	await snap("ui_character_select_%d" % target.y, target)
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("latigo_churro", true, false).pressed.emit()
+	await snap("ui_weapon_select_%d" % target.y, target)
+	# Preseed the capture choice in memory so pressing the card won't write settings.
+	var previous: int = m.settings["danger"]
+	m.settings["danger"] = 4
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("Danger4", true, false).pressed.emit()
+	m.settings["danger"] = previous
+	await snap("ui_picante_select_%d" % target.y, target)
 
 
 func snap_levelup_cards(m) -> void:

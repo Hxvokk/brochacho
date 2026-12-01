@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits or --screens
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --screens or --picante
 """
 from collections import deque
 from pathlib import Path
@@ -119,6 +119,36 @@ def darken_transparent_fringe(texture):
             r, g, b, a = pixels[x, y]
             if a < 24:
                 pixels[x, y] = (r * a // 24, g * a // 24, b * a // 24, a)
+
+
+def prepare_picante():
+    sheet = source("piezas/peligro_emblemas")
+    width, height = sheet.width // 3, sheet.height // 2
+    # Validate each cell boundary against the real alpha, not the preview matte.
+    alpha = sheet.getchannel("A")
+    cuts = [(x - 2, 0, x + 2, sheet.height) for x in (width, 2 * width)]
+    cuts.append((0, height - 2, sheet.width, height + 2))
+    if sheet.size != (3 * width, 2 * height) or any(alpha.crop(cut).getbbox() for cut in cuts):
+        raise ValueError("Expected a 3×2 Picante emblem grid with transparent gutters")
+    emblems = []
+    for row in range(2):
+        for col in range(3):
+            cell = sheet.crop((col * width, row * height, (col + 1) * width, (row + 1) * height))
+            box = cell.getchannel("A").point(lambda a: 255 if a > 20 else 0).getbbox()
+            if box is None:
+                raise ValueError(f"Empty Picante emblem at row {row + 1}, column {col + 1}")
+            left, top, right, bottom = box
+            art = cell.crop((left - 6, top - 6, right + 6, bottom + 6))
+            darken_transparent_fringe(art)
+            art.thumbnail((180, 180), RESAMPLE)
+            texture = Image.new("RGBA", (192, 192))
+            texture.paste(art, ((192 - art.width) // 2, (192 - art.height) // 2))
+            darken_transparent_fringe(texture)
+            emblems.append(texture)
+    folder = OUT / "screens"
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, emblem in enumerate(emblems, 1):
+        emblem.save(folder / f"picante_{i}.png", optimize=True)
 
 
 def prepare_screens():
@@ -253,5 +283,7 @@ if __name__ == "__main__":
         prepare_portraits()
     elif sys.argv[1:] == ["--screens"]:
         prepare_screens()
+    elif sys.argv[1:] == ["--picante"]:
+        prepare_picante()
     else:
         main()

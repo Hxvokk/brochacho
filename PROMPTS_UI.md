@@ -18,7 +18,7 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | ~~Íconos pequeños de estadística (hoja de 16)~~ | ✅ integrados en cartas de mejora, tienda y pausa |
 | ~~Hojas de efectos de armas (`slash_6f`, `muzzle_4f`, `impact_5f`, `trail`, `explosion_6f`)~~ | ✅ integradas desde `assets/fx_game/` |
 
-Lo tachado más abajo ya está hecho. Las piezas del HUD y de la tienda (sección 8) también están hechas e integradas. Falta solo lo de la sección 9 (maquetas de créditos, cómo jugar, elige personaje, elige arma, pausa y picante, y 3 piezas pequeñas).
+Lo tachado más abajo ya está hecho. Las piezas del HUD y de la tienda (sección 8) también están hechas e integradas. La sección 9 registra las seis maquetas y sus piezas ya entregadas.
 
 ---
 
@@ -518,18 +518,18 @@ Cuando termines, avísame; las proceso con una herramienta (`tools/prepare_ui.py
 
 ---
 
-## 9. Las 6 pantallas que faltan: créditos, cómo jugar, elige personaje, elige arma, pausa y peligro
+## 9. Seis pantallas: créditos, cómo jugar, elige personaje, elige arma, pausa y picante
 
-Estas pantallas todavía tienen el estilo viejo. El método es el mismo que usaste con el inicio, el HUD y la tienda: primero una **maqueta** de cada pantalla, y después solo las **piezas nuevas** que de verdad falten. Casi todo lo demás ya existe y se reutiliza.
+Estas pantallas reutilizan piezas del inicio, el HUD y la tienda. Quedan aquí los prompts de las maquetas y de las piezas nuevas.
 
 ### Carpetas y nombres de archivo
 
 | Qué | Carpeta | Archivos |
 |---|---|---|
-| Maquetas (una por pantalla) | `referencias/ui/` | `creditos.png`, `como_jugar.png`, `elige_personaje.png`, `elige_arma.png`, `pausa.png`, `peligro.png` |
+| Maquetas (una por pantalla) | `referencias/ui/` | `creditos.png`, `como_jugar.png`, `elegi_personaje.png`, `elige_arma.png`, `pausa.png`, `peligro.png` |
 | Piezas nuevas (pocas) | `referencias/ui/piezas/` | `creditos_placa_integrante.png`, `ayuda_iconos.png`, `peligro_emblemas.png` |
 
-El nombre elegido para la pantalla es **ELIGE TU PICANTE**, y el archivo se sigue llamando `peligro.png` (así se llama en el código).
+El nombre elegido para la pantalla es **ELIGE TU PICANTE**, y el archivo se sigue llamando `peligro.png`. La maqueta de personaje se entregó como `elegi_personaje.png` (sin la «g»).
 
 ### Lo que NO tienes que volver a generar (ya existe y lo reutilizo)
 
@@ -554,12 +554,12 @@ Screen 1: Credits screen. A red-and-gold title banner "CRÉDITOS" at the top, th
 Screen 2: How-to-play screen. Red-and-gold title banner "CÓMO JUGAR", papel picado strip on top. A large cream parchment panel in the center with six numbered rows, each row with a round icon on the left and one short line of text: 1 "MUÉVETE CON WASD O LAS FLECHAS", 2 "TUS ARMAS ATACAN SOLAS", 3 "RECOGE LAS FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", 4 "SUBE DE NIVEL Y ELIGE UNA MEJORA", 5 "COMPRA ARMAS Y OBJETOS EN LA TIENDA", 6 "SOBREVIVE 10 RONDAS Y VENCE AL JEFE". A wide "ATRÁS" button at the bottom center. Same style as defined.
 ```
 
-#### 3. Elige tu personaje → `referencias/ui/elige_personaje.png`
+#### ~~3. Elige tu personaje → `referencias/ui/elegi_personaje.png`~~
 ```
 Screen 3: Character select. Red-and-gold title banner "ELIGE TU PERSONAJE", papel picado strip on top. In the middle, a row of 5 tall lotería-style hero cards numbered 1 to 5 with name ribbons (EL TACO AL PASTOR, EL BURRITO TANQUE, EL CHURRO VELOZ, EL ELOTE FRANCOTIRADOR, LA QUESADILLA CURATIVA); the first card is selected: slightly raised with a gold glow, the others dimmer. Hero illustrations are placeholder dark silhouettes. Below the cards, a framed panel for the selected hero with a short description line and a row of four stat chips with small icons (health, speed, damage, armor). Bottom buttons: "ATRÁS" on the left, "ALEATORIO" in the middle and a large gold "SIGUIENTE" on the right. Same style as defined.
 ```
 
-#### 4. Elige tu arma → `referencias/ui/elige_arma.png`
+#### ~~4. Elige tu arma → `referencias/ui/elige_arma.png`~~
 ```
 Screen 4: Starting weapon select. Red-and-gold title banner "ELIGE TU ARMA INICIAL", papel picado strip on top. Left two thirds: a grid of 8 weapon cards (2 rows of 4) in the gray common-rarity card style with a weapon icon in a square area, the weapon name on a parchment strip and a small type tag ("CUERPO A CUERPO" or "A DISTANCIA"); one card is selected with a gold glow. Right third: a framed panel titled with the selected weapon name, a larger icon, and four stat lines (damage, reload, range, class) with small icons. Bottom buttons: "ATRÁS" on the left and a large gold "COMENZAR" on the right. Same style as defined.
 ```
@@ -569,7 +569,7 @@ Screen 4: Starting weapon select. Red-and-gold title banner "ELIGE TU ARMA INICI
 Screen 5: Pause menu over a dimmed dark arena (zombie silhouettes barely visible behind). A centered large framed panel with a ribbon banner "PAUSA". Left column: four stacked buttons "CONTINUAR" (focused, gold), "REINICIAR", "OPCIONES", "MENÚ PRINCIPAL", and below them a small label "VELOCIDAD DE JUEGO" with three chips "1x", "1.5x", "2x". Middle: a panel "ARMAS (4/6)" listing four weapons with small icons and names, and under it a strip "CLASES ACTIVAS". Right: a statistics panel with tabs "Principal" and "Secundaria" and rows with small icons. Footer text "P / ESC PARA CONTINUAR". Same style as defined.
 ```
 
-#### 6. Elige tu picante (antes «Elige el peligro») → `referencias/ui/peligro.png`
+#### ~~6. Elige tu picante (antes «Elige el peligro») → `referencias/ui/peligro.png`~~
 Ahora son **6 niveles** (del 0 al 5). Nombres: 0 Suave · 1 Jalapeño · 2 Serrano · 3 De árbol · 4 Habanero · 5 Reaper.
 ```
 Screen 6: Difficulty select. Red-and-gold title banner "ELIGE TU PICANTE", papel picado strip on top. In the middle, a row of 6 tall narrow cards side by side for six heat levels, numbered 0 to 5, each with a big chili emblem on top, the level name on a ribbon (SUAVE, JALAPEÑO, SERRANO, DE ÁRBOL, HABANERO, REAPER) and three short placeholder lines of rules. Colors and glow grow in intensity from left to right: card 0 calm green, card 1 green-yellow, card 2 orange, card 3 red-orange, card 4 deep red with small flames, card 5 black-and-red with strong fire and a skull shape in the flames. Card 0 is selected (raised, gold glow), the others slightly dimmer. Below the row, a wide framed panel for the selected level with its description. Bottom buttons: "ATRÁS" on the left and a large gold "EMPEZAR" on the right. Same style as defined.
@@ -589,7 +589,7 @@ Adjunta `como_jugar.png`.
 Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 6 round icons for a how-to-play screen, arranged in a 3x2 grid on a 1536x1024 image (each cell 512x512), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, one clear symbol per icon readable at 64x64. Order left to right, top to bottom: 1 four keyboard keys W A S D in a cross, 2 a crosshair over a zombie silhouette with small slash marks (auto attack), 3 a glowing gold token with sparkles (pickup), 4 a star with an upward arrow (level up), 5 a market stall with an awning (shop), 6 a large cream skull with a crown (final boss). Accent colors: gold, red, teal.
 ```
 
-#### 9. Emblemas de los 6 niveles de picante → `referencias/ui/piezas/peligro_emblemas.png`
+#### ~~9. Emblemas de los 6 niveles de picante → `referencias/ui/piezas/peligro_emblemas.png`~~
 Adjunta `peligro.png`.
 ```
 Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 6 chili emblems for difficulty levels, arranged in a 3x2 grid on a 2304x1536 image (each cell 768x768), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, each emblem readable at 96x96, growing in intensity in reading order (left to right, top to bottom): 1 a pale green sweet bell-pepper style chili, calm and clean (SUAVE); 2 a green jalapeño with a small leaf (JALAPEÑO); 3 a bright orange-green serrano chili (SERRANO); 4 a thin red chile de árbol with tiny sparks (DE ÁRBOL); 5 a deep red habanero with small flames at the tip (HABANERO); 6 a black-and-red Carolina Reaper style pepper engulfed in fire with a small skull shape in the flames (REAPER). Same style in all six.
@@ -601,13 +601,13 @@ Using the attached mockup as the exact style reference, create ONLY a sprite she
 |---|---|---|
 | Maqueta de créditos | `referencias/ui/creditos.png` | ✅ |
 | Maqueta de cómo jugar | `referencias/ui/como_jugar.png` | ✅ |
-| Maqueta de elige personaje | `referencias/ui/elige_personaje.png` | ⏳ |
-| Maqueta de elige arma | `referencias/ui/elige_arma.png` | ⏳ |
+| Maqueta de elige personaje | `referencias/ui/elegi_personaje.png` | ✅ |
+| Maqueta de elige arma | `referencias/ui/elige_arma.png` | ✅ |
 | Maqueta de pausa | `referencias/ui/pausa.png` | ✅ |
-| Maqueta de picante (antes peligro) | `referencias/ui/peligro.png` | ⏳ (la pantalla ya funciona con el estilo actual: 6 niveles) |
+| Maqueta de picante (antes peligro) | `referencias/ui/peligro.png` | ✅ |
 | Placa de integrante | `referencias/ui/piezas/creditos_placa_integrante.png` | ✅ |
 | Íconos de cómo jugar | `referencias/ui/piezas/ayuda_iconos.png` | ✅ |
-| Emblemas de los 6 niveles de picante | `referencias/ui/piezas/peligro_emblemas.png` | ⏳ |
+| Emblemas de los 6 niveles de picante | `referencias/ui/piezas/peligro_emblemas.png` | ✅ |
 
 ---
 

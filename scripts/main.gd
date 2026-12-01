@@ -2807,8 +2807,171 @@ func selection_next(vb: VBoxContainer, id: String, title: String, action: Callab
 	return button
 
 
+func selection_has_art(stems: Array) -> bool:
+	for stem in stems + ["shop/panel_stats", "banderin_de_papel", "hud/liston_ronda", "shop/boton_dorado"]:
+		if market_texture(stem) == null:
+			return false
+	return true
+
+
+func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable) -> Control:
+	var page := market_root()
+	screen_ribbon(page, title, Rect2(498, 26, 924, 232), 83, true)
+	selection_button(page, "Back", "Atrás", back, Rect2(64, 972, 284, 76))
+	selection_button(page, id, caption, forward, Rect2(1410, 958, 446, 94), true)
+	return page
+
+
+func selection_button(page: Control, id: String, caption: String, action: Callable,
+		area: Rect2, gold := false) -> Button:
+	var button := make_button(id, caption, action)
+	if gold:
+		shop_button_skin(button, "boton_dorado", 42, MARKET_INK)
+		screen_gold_focus(button)
+	market_place(page, button, area)
+	return button
+
+
+func selection_grid(page: Control, id: String, columns: int, origin: Vector2, gap: int) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.name = id
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", gap)
+	grid.add_theme_constant_override("v_separation", gap)
+	market_place(page, grid, Rect2(origin, Vector2.ZERO))
+	return grid
+
+
+func selection_card(grid: GridContainer, id: String, extent: Vector2, action: Callable,
+		inset := Vector2.ZERO) -> Button:
+	var button := Button.new()
+	button.name = id
+	button.toggle_mode = true
+	button.custom_minimum_size = extent
+	for part in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		button.add_theme_stylebox_override(part, StyleBoxEmpty.new())
+	button.pressed.connect(action)
+	grid.add_child(button)
+	var face := Control.new()
+	face.name = "Face"
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(button, face, Rect2(Vector2.ZERO, extent))
+	var glow := Panel.new()
+	glow.name = "SelectionGlow"
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ring := market_flat(Color.TRANSPARENT, MARKET_GOLD, 3)
+	ring.draw_center = false
+	ring.shadow_color = Color(1.0, 0.64, 0.18, 0.75)
+	ring.shadow_size = 15
+	glow.add_theme_stylebox_override("panel", ring)
+	var edge := Rect2(inset, extent - 2 * inset)
+	market_place(face, glow, edge.grow(3))
+	var focus := Panel.new()
+	focus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var outline := market_flat(Color.TRANSPARENT, MARKET_CREAM, 2)
+	outline.draw_center = false
+	focus.add_theme_stylebox_override("panel", outline)
+	market_place(face, focus, edge.grow(5))
+	focus.hide()
+	button.focus_entered.connect(focus.show)
+	button.focus_exited.connect(focus.hide)
+	return button
+
+
+func selection_detail(page: Control, id: String, area: Rect2) -> VBoxContainer:
+	var panel := shop_panel(page, "panel_stats", area)
+	var body := VBoxContainer.new()
+	body.name = id
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var padding := Vector2(33, 13)
+	market_place(panel, body, Rect2(padding, area.size - 2 * padding))
+	return body
+
+
+func selection_fit(label: Label, width: float, points: int, height := 0.0) -> void:
+	var font := label.get_theme_font("font")
+	while points > 10:
+		var fits := true
+		if label.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			for line in label.text.split("\n"):
+				fits = fits and font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x <= width
+		if height > 0:
+			var measured := font.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, width, points)
+			fits = fits and measured.y <= height
+		if fits:
+			break
+		points -= 1
+	label.add_theme_font_size_override("font_size", points)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_market_character_select() -> void:
+	var page := selection_page("ELIGE TU PERSONAJE", show_menu, "Next", "Siguiente", show_weapon_select)
+	var grid := selection_grid(page, "CharacterGrid", 5, Vector2(140, 284), 25)
+	var preview := selection_detail(page, "CharacterPreview", Rect2(342, 739, 1236, 199))
+	preview.set_meta("market_selection", true)
+	var next := page.get_node("Next") as Button
+	next.disabled = selected_character.is_empty()
+	var extent := Vector2(308, 421)
+	for i in Data.CHARACTERS.size():
+		var c: Dictionary = Data.CHARACTERS[i]
+		var id: String = c["id"]
+		var tile := selection_card(grid, id, extent, choose_character.bind(c, grid, preview, next))
+		var face := tile.get_node("Face") as Control
+		market_place(face, make_panel(), Rect2(10, 8, 288, 405))
+		market_art(face, "Portrait", market_texture(id + "_portrait"), Rect2(23, 37, 262, 334))
+		market_art(face, "Loteria", market_texture("marco_loteria"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_number(face, str(i + 1), Rect2(14, 12, 57, 55), 37, MARKET_INK).name = "Number"
+		var title := market_label(face, c["card_title"], Rect2(51, 368, 206, 30), 24, MARKET_INK)
+		selection_fit(title, 202, 24)
+		title.size = Vector2(206, 30)
+		tile.mouse_entered.connect(show_character_preview.bind(preview, c))
+		tile.mouse_exited.connect(restore_character_preview.bind(preview))
+	selection_button(page, "Random", "⚄ Aleatorio",
+		func(): choose_character(Data.CHARACTERS.pick_random(), grid, preview, next), Rect2(798, 972, 324, 76))
+	select_tile(grid, selected_character)
+	var selected := grid.get_node_or_null(NodePath(selected_character)) as Button
+	(selected if selected != null else grid.get_child(0)).grab_focus()
+	restore_character_preview(preview)
+
+
+func show_market_character_preview(preview: VBoxContainer, c: Dictionary) -> void:
+	if c.is_empty():
+		add_label(preview, "Elige un personaje para ver sus estadísticas", 31, MARKET_GOLD)
+		return
+	add_label(preview, c["card_title"], 36, MARKET_GOLD).name = "PreviewName"
+	var desc := add_label(preview, c["desc"], 25, MARKET_CREAM)
+	desc.name = "PreviewDescription"
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	preview.add_child(row)
+	var stats: Dictionary = c["stats"]
+	var damage := "ranged_dmg" if stats.has("ranged_dmg") else "dmg"
+	var extra := "regen" if stats.has("regen") else ("atk_speed" if stats.has("atk_speed") else "armor")
+	for key in ["hp", "speed", damage, extra]:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.28)))
+		row.add_child(chip)
+		var content := HBoxContainer.new()
+		content.add_theme_constant_override("separation", 6)
+		chip.add_child(content)
+		add_stat_icon(content, key, 30)
+		var value: float = stats.get(key, 0.0)
+		var amount := str(roundi(Data.BASE_HP + value)) if key == "hp" else upgrade_value(key, value)
+		add_label(content, "%s: %s  " % [Data.STATS[key][0], amount], 21, MARKET_CREAM)
+
+
 func show_character_select() -> void:
 	state = "select_character"
+	var stems := ["marco_loteria"]
+	for c in Data.CHARACTERS:
+		stems.append(c["id"] + "_portrait")
+	if selection_has_art(stems):
+		show_market_character_select()
+		return
 	var vb := selection_layout(1, "Elige tu personaje", show_menu)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
@@ -2858,7 +3021,15 @@ func choose_character(c: Dictionary, grid: GridContainer, preview: VBoxContainer
 
 func select_tile(grid: GridContainer, id: String) -> void:
 	for tile: Button in grid.get_children():
-		tile.set_pressed_no_signal(tile.name == id)
+		var selected := tile.name == id
+		tile.set_pressed_no_signal(selected)
+		var face := tile.get_node_or_null("Face") as Control
+		if face != null:
+			face.position.y = -10 if selected else 0
+			face.modulate = Color.WHITE if selected else Color(0.81, 0.81, 0.81)
+			face.get_node("SelectionGlow").visible = selected
+			if selected:
+				tile.grab_focus()
 
 
 func restore_character_preview(preview: VBoxContainer) -> void:
@@ -2873,6 +3044,9 @@ func clear_children(parent: Node) -> void:
 
 func show_character_preview(preview: VBoxContainer, c: Dictionary) -> void:
 	clear_children(preview)
+	if preview.has_meta("market_selection"):
+		show_market_character_preview(preview, c)
+		return
 	if c.is_empty():
 		add_label(preview, "FICHA DE PERSONAJE", 16, HUD_MUTED)
 		pregame_art(preview, null, "?", Vector2(0, 162))
@@ -2912,6 +3086,9 @@ func show_weapon_select() -> void:
 	state = "select_weapon"
 	if selected_weapon not in c["weapons"]:
 		selected_weapon = c["weapon"]
+	if selection_has_art(["shop/carta_comun", "shop/chip_clase", "shop/panel_stats"]):
+		show_market_weapon_select(c)
+		return
 	var vb := selection_layout(2, "Elige tu arma inicial", show_character_select)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
@@ -2934,11 +3111,91 @@ func show_weapon_select() -> void:
 	selection_next(vb, "Next", "Continuar", show_danger_select)
 
 
+func show_market_weapon_select(c: Dictionary) -> void:
+	var page := selection_page("ELIGE TU ARMA INICIAL", show_character_select, "Next", "Comenzar", show_danger_select)
+	var grid := selection_grid(page, "WeaponGrid", 4, Vector2(64, 278), 22)
+	var preview := selection_detail(page, "WeaponPreview", Rect2(1344, 271, 511, 669))
+	preview.set_meta("market_selection", true)
+	var extent := Vector2(298, 318)
+	var common := market_texture("shop/carta_comun")
+	var strip := AtlasTexture.new()
+	strip.atlas = common
+	strip.region = Rect2(0, 0, 330, 235)
+	strip.filter_clip = true
+	var paper := AtlasTexture.new()
+	paper.atlas = common
+	paper.region = Rect2(0, 235, 330, 265)
+	paper.filter_clip = true
+	for id: String in c["weapons"]:
+		var w: Dictionary = Data.WEAPONS[id]
+		var card := selection_card(grid, id, extent, choose_weapon.bind(id, grid, preview))
+		var face := card.get_node("Face") as Control
+		market_art(face, "CommonFrame", strip, Rect2(0, 0, 298, 242)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "NameStrip", paper, Rect2(0, 242, 298, 76)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_label(face, "COMÚN", Rect2(75, 1, 148, 41), 25)
+		selection_icon(face, weapon_icons.get(id), w["emoji"], Rect2(51, 50, 196, 185))
+		var title := market_label(face, w["name"].to_upper(), Rect2(15, 244, 268, 38), 26, MARKET_INK)
+		selection_fit(title, 264, 26)
+		title.size = Vector2(268, 38)
+		shop_panel(face, "chip_clase", Rect2(55, 285, 188, 29))
+		market_label(face, weapon_select_type(w), Rect2(55, 285, 188, 29), 18)
+	choose_weapon(selected_weapon, grid, preview)
+
+
+func weapon_select_type(w: Dictionary) -> String:
+	return "CUERPO A CUERPO" if w["type"] == "melee" else "A DISTANCIA"
+
+
+func selection_icon(parent: Control, icon: Texture2D, fallback: String, area: Rect2) -> void:
+	if icon != null:
+		market_art(parent, "Icon", icon, area)
+	else:
+		market_label(parent, fallback, area, 64).mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
+	var title := add_label(preview, w["name"], 35, MARKET_GOLD)
+	title.name = "PreviewName"
+	selection_fit(title, preview.size.x - 8, 35)
+	var portrait := Control.new()
+	portrait.custom_minimum_size = Vector2(248, 235)
+	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	preview.add_child(portrait)
+	shop_panel(portrait, "ranura", Rect2(0, 0, 248, 232))
+	selection_icon(portrait, weapon_icons.get(w["id"]), w["emoji"], Rect2(18, 13, 212, 204))
+	var kind: Dictionary = Data.WEAPON_CLASSES[w["class"]]
+	var lines := [["dmg", "", "Daño: %s" % w["dmg"], MARKET_CREAM],
+		["atk_speed", "◷", "Recarga: %.2f s" % w["cd"], MARKET_CREAM],
+		["", "◎", "Alcance: %s px" % w["range"], MARKET_CREAM],
+		["", kind["emoji"], "Clase: %s" % kind["name"], kind["color"]]]
+	for i in lines.size():
+		var info: Array = lines[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.45)))
+		preview.add_child(chip)
+		chip.add_child(row)
+		if info[0] != "":
+			add_stat_icon(row, info[0], 27)
+		else:
+			add_label(row, info[1], 25)
+		add_label(row, info[2], 26, info[3]).name = "WeaponStat%d" % i
+	var details := weapon_effects(w)
+	if w["type"] != "melee":
+		details.insert(0, "Velocidad: %s px/s · Perdigones: %d" % [w["speed"], w["pellets"]])
+	var note := add_label(preview, "\n".join(details) if not details.is_empty() else "Sin efecto especial", 20)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
 func choose_weapon(id: String, grid: GridContainer, preview: VBoxContainer) -> void:
 	selected_weapon = id
 	select_tile(grid, id)
 	clear_children(preview)
 	var w: Dictionary = Data.WEAPONS[id]
+	if preview.has_meta("market_selection"):
+		show_market_weapon_preview(preview, w)
+		return
 	var melee: bool = w["type"] == "melee"
 	pregame_art(preview, weapon_icons.get(id), w["emoji"], Vector2(0, 105))
 	var title := add_label(preview, w["name"], 25, HUD_GOLD)
@@ -2971,6 +3228,12 @@ func show_danger_select() -> void:
 		show_weapon_select()
 		return
 	state = "select_danger"
+	var stems := ["card_frame_1"]
+	for i in Data.DANGER.size():
+		stems.append("screens/picante_%d" % (i + 1))
+	if selection_has_art(stems):
+		show_market_danger_select()
+		return
 	var vb := selection_layout(3, "ELIGE TU PICANTE", show_weapon_select)
 	add_label(vb, "%s  /  %s" % [character_by_id(selected_character)["name"],
 		Data.WEAPONS[selected_weapon]["name"]], 18, HUD_MUTED)
@@ -3003,9 +3266,56 @@ func show_danger_select() -> void:
 		func(): new_run(selected_character, selected_weapon, selected_danger))
 
 
+func show_market_danger_select() -> void:
+	var page := selection_page("ELIGE TU PICANTE", show_weapon_select, "Begin", "Empezar",
+		func(): new_run(selected_character, selected_weapon, selected_danger))
+	var grid := selection_grid(page, "DangerGrid", 6, Vector2(103, 271), 15)
+	var panel := selection_detail(page, "DangerPreview", Rect2(342, 733, 1236, 209))
+	add_label(panel, "", 33, MARKET_GOLD).name = "DangerName"
+	var description := add_label(panel, "", 18, MARKET_CREAM)
+	description.name = "DangerDescription"
+	description.add_theme_constant_override("line_spacing", 0)
+	var extent := Vector2(273, 445)
+	var hues := [Color("7bba6a"), Color("b1c65a"), Color("f7a24d"), Color("fa793d"), Color("ff5945"), Color("ff392a")]
+	for i in Data.DANGER.size():
+		var card := selection_card(grid, "Danger%d" % i, extent, choose_danger.bind(i, grid), Vector2(17, 28))
+		var face := card.get_node("Face") as Control
+		var heat := GradientTexture2D.new()
+		heat.gradient = Gradient.new()
+		heat.gradient.colors = PackedColorArray([hues[i], hues[i].darkened(0.78)])
+		heat.fill = GradientTexture2D.FILL_RADIAL
+		heat.fill_from = Vector2(0.5, 0.5)
+		heat.fill_to = Vector2(1.0, 1.0)
+		market_art(face, "Heat", heat, Rect2(53, 41, 167, 167)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Loteria", market_texture("card_frame_1"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Emblem", market_texture("screens/picante_%d" % (i + 1)), Rect2(63, 53, 147, 147))
+		var badge := Panel.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_stylebox_override("panel", market_flat(MARKET_CREAM, MARKET_GOLD, 2))
+		market_place(face, badge, Rect2(28, 41, 39, 40))
+		market_number(badge, str(i), Rect2(0, 0, 39, 40), 28, MARKET_INK).name = "Number"
+		market_label(face, Data.DANGER[i]["name"].to_upper(), Rect2(37, 199, 199, 36), 26, MARKET_INK)
+		var area := Rect2(39, 261, 195, 119)
+		var rules := market_label(face, Data.DANGER[i]["desc"], area, 17)
+		rules.name = "Rules"
+		rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rules.add_theme_constant_override("line_spacing", 0)
+		selection_fit(rules, area.size.x, 17, area.size.y)
+		rules.size = area.size
+	show_danger_preview(selected_danger, grid)
+
+
+func show_danger_preview(danger: int, grid: GridContainer) -> void:
+	select_tile(grid, "Danger%d" % danger)
+	var panel := grid.get_parent().find_child("DangerPreview", true, false)
+	if panel != null:
+		panel.get_node("DangerName").text = danger_text(danger).to_upper()
+		panel.get_node("DangerDescription").text = Data.DANGER[danger]["desc"]
+
+
 func choose_danger(danger: int, grid: GridContainer) -> void:
 	selected_danger = danger
-	select_tile(grid, "Danger%d" % danger)
+	show_danger_preview(danger, grid)
 	if settings["danger"] != danger:
 		settings["danger"] = danger
 		save_settings()
@@ -4260,7 +4570,7 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Godot's default directional actions support the D-pad, but ui_accept may lack A.
-	if state == "select_danger" and event is InputEventJoypadButton and event.pressed \
+	if state in ["select_character", "select_weapon", "select_danger"] and event is InputEventJoypadButton and event.pressed \
 			and event.button_index == JOY_BUTTON_A and not event.is_action("ui_accept"):
 		var focused := get_viewport().gui_get_focus_owner() as Button
 		if focused != null and screen_ui.is_ancestor_of(focused) and not focused.disabled:
