@@ -6,6 +6,7 @@ var failures := 0
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 # --props captures the destructible scenery, hit feedback and loot.
+# --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 # --weapon-classes captures only the class shop, weapon detail and pause panel.
 func snap(name: String) -> void:
@@ -28,7 +29,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--props" in args:
+	if "--loot-orbs" in args:
+		await snap_loot_orbs(m)
+	elif "--props" in args:
 		await snap_props(m)
 	elif "--new-enemies" in args:
 		await snap_new_enemies(m)
@@ -184,15 +187,32 @@ func snap_new_enemies(m) -> void:
 	await unpaused_snap(m, "game_new_enemies")
 
 
+func snap_loot_orbs(m) -> void:
+	m.settings["view"] = "follow"
+	m.set_process(false)
+	m.new_run("pastor")
+	var pos: Vector2 = m.run["p"]["pos"]
+	for i in 3:
+		var value: int = [1, 3, 8][i]
+		var x := 115.0 + i * 65.0
+		m.add_drop(pos + Vector2(x, -95), {"v": value, "xp": 2})
+		m.add_drop(pos + Vector2(x, -35), {"v": value, "xp": 0})
+	m.advance_banner(3.0)
+	m.advance_banner(3.0)
+	for i in m.ground_variants.size():
+		m.set_ground_variant(i)
+		await unpaused_snap(m, "loot_orbs_ground%d" % (i + 1))
+
+
 func snap_coin_reserve(m) -> void:
 	m.settings["view"] = "follow"
 	m.set_process(false)
 	m.new_run("pastor")
 	var pos: Vector2 = m.run["p"]["pos"]
-	m.add_drop(pos + Vector2(200, 0), {"v": 20})
+	m.add_drop(pos + Vector2(200, 0), {"v": 20, "xp": 0})
 	m.end_wave()
 	m.start_wave()
-	m.add_drop(pos, {"v": 1})
+	m.add_drop(pos, {"v": 1, "xp": 1})
 	m.step(0.0, Vector2.ZERO)
 	m.spawn_enemy("zombie", "", pos + Vector2(190, -95))
 	m.spawn_enemy("runner", "", pos + Vector2(-235, 120))
@@ -214,7 +234,7 @@ func snap_leveling(m, full: bool) -> void:
 	var next: int = Data.xp_to_next(1) + Data.xp_to_next(2) + 18
 	m.gain_xp(next - m.run["xp"])
 	var player: Vector2 = m.run["p"]["pos"]
-	m.run["drops"].append({"pos": player + Vector2(84, 58), "xp": 1})
+	m.add_drop(player + Vector2(84, 58), {"v": 1, "xp": 1})
 	m.run["drops"].append({"pos": player + Vector2(-112, 53), "tamal": true})
 	m.add_floater(player + Vector2(65, -40), "24!", "crit")
 	m.add_floater(player + Vector2(-52, -24), "+8", "heal")
@@ -248,7 +268,7 @@ func snap_grounds(m, full: bool) -> void:
 	var player: Vector2 = m.run["p"]["pos"]
 	var tamal_at := player + Vector2(-96, 44)
 	m.run["drops"].append({"pos": tamal_at, "tamal": true})
-	m.run["drops"].append({"pos": player + Vector2(70, 60), "xp": 1})
+	m.add_drop(player + Vector2(70, 60), {"v": 1, "xp": 1})
 	m.advance_banner(3.0)
 	m.advance_banner(3.0)
 	for i in m.ground_variants.size():

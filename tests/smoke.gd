@@ -422,7 +422,8 @@ func test_looter(m) -> bool:
 	ok = ok and m.state == "wave" and m.run["fx"].any(func(f): return f["kind"] == "puff")
 	m.spawn_enemy("looter", "", center + Vector2(300, 0))
 	m.damage_enemy(m.run["enemies"].back(), 999.0, Vector2.ZERO)
-	ok = ok and m.run["drops"].any(func(d): return d.get("v") == 8) and m.run["drops"].any(func(d): return d.get("xp") == 3)
+	var orbs: Array = m.run["drops"].filter(func(d): return not d.has("tamal"))
+	ok = ok and orbs.size() == 1 and orbs[0].get("v") == 8 and orbs[0].get("xp") == 3
 	setup_normal_enemies(m, 10)
 	m.run["spawn_warnings"].clear()
 	m.spawn_enemy("looter")
@@ -970,14 +971,15 @@ func exercise_props(m, expected: Dictionary, flags: Dictionary) -> Dictionary:
 			var kills: int = m.run["kills"]
 			m.damage_prop(p, p["hp"])
 			var drops: Array = m.run["drops"]
-			var coins := drops.filter(func(d): return d.get("v") == rules[3])
-			var gems := drops.filter(func(d): return d.get("xp") == rules[5])
+			var orbs := drops.filter(func(d): return not d.has("tamal"))
 			var heals: int = int(rules[6] > 0.0)
-			tested[kind] = coins.size() == rules[2] and gems.size() == rules[4] and m.tamal_count() == heals \
-				and drops.size() == coins.size() + gems.size() + heals and not m.run["props"].has(p) and m.run["kills"] == kills \
+			var xp_orbs := orbs.filter(func(d): return d.get("xp") == rules[5])
+			tested[kind] = orbs.size() == rules[2] and xp_orbs.size() == rules[4] and m.tamal_count() == heals \
+				and orbs.all(func(d): return d.get("v") == rules[3] and d.get("xp") in [0, rules[5]]) \
+				and drops.size() == orbs.size() + heals and not m.run["props"].has(p) and m.run["kills"] == kills \
 				and drops.all(func(d): return is_equal_approx(d["pos"].distance_to(p["pos"]), 38.0))
-			if not coins.is_empty():
-				var coin: Dictionary = coins[0]
+			if not orbs.is_empty() and orbs[0].has("v"):
+				var coin: Dictionary = orbs[0]
 				var purse: int = m.run["coins"]
 				m.run["bonus"]["coin_gain"] = 0.5
 				m.run["coin_reserve"] = coin["v"]
@@ -1187,13 +1189,13 @@ func test_coin_reserve(m) -> void:
 	check(m.run.get("coin_reserve", -1) == 0, "a fresh run starts with zero reserve")
 	var coins: int = m.run["coins"]
 	var pos: Vector2 = m.run["p"]["pos"]
-	m.add_drop(pos, {"v": 17})
-	m.add_drop(pos, {"v": 3})
-	m.add_drop(pos, {"xp": 4})
+	m.add_drop(pos, {"v": 17, "xp": 3})
+	m.add_drop(pos, {"v": 3, "xp": 1})
+	m.run["bonus"]["xp_gain"] = 0.5
 	m.end_wave()
 	check(m.state == "shop" and m.run["coins"] == coins and m.run.get("coin_reserve", -1) == 20
 		and m.run["score"] == 100 and m.run["drops"].is_empty(), "wave end banks only the ground coins without paying or scoring them")
-	check(m.run["xp"] == 4, "wave end still collects ground XP")
+	check(m.run["xp"] == 6, "wave end collects mixed-orb XP with its bonus, without paying its coins")
 	var reserve := m.ui.find_child("CoinReserve", true, false) as Label
 	check(reserve != null and reserve.text == "Reserva: 20", "shop header shows the reserve separately from spendable coins")
 	m.collect_drop({"pos": pos, "v": 3}, false)
@@ -1225,13 +1227,16 @@ func test_coin_reserve(m) -> void:
 	m.run["bonus"]["coin_gain"] = 0.25
 	coins = m.run["coins"]
 	score = m.run["score"]
-	m.add_drop(pos, {"v": 2})
+	var xp: float = m.run["xp"]
+	m.add_drop(pos, {"v": 2, "xp": 3})
 	m.step(0.0, Vector2.ZERO)
 	var boosted: bool = m.run["coins"] == coins + 3 and m.run["coin_reserve"] == 0 and m.run["score"] == score + 2
-	m.add_drop(pos, {"v": 1})
+	var first_xp: bool = is_equal_approx(m.run["xp"], xp + 4.5)
+	m.add_drop(pos, {"v": 1, "xp": 1})
 	m.step(0.0, Vector2.ZERO)
 	check(boosted and m.run["coins"] == coins + 5 and m.run["coin_reserve"] == 0 and m.run["score"] == score + 3,
-		"coin gain multiplies base plus bonus, carrying the fraction into the next pickup")
+		"coin gain multiplies base plus bonus, carrying the fraction into the next orb pickup")
+	check(first_xp and is_equal_approx(m.run["xp"], xp + 6.0), "orb XP uses its own bonus, not coin gain or reserve")
 	m.end_wave()
 	check(m.ui.find_child("CoinReserve", true, false) == null, "shop omits the reserve when empty")
 	m.start_wave()
@@ -1787,20 +1792,26 @@ func test_leveling(m) -> void:
 	var enemy: Dictionary = m.run["enemies"].back()
 	enemy["pos"] = m.run["p"]["pos"] + Vector2(112, 0)
 	m.damage_enemy(enemy, 999, Vector2.ZERO)
-	var gems: Array = m.run["drops"].filter(func(drop): return drop.has("xp"))
-	var origin: Vector2 = gems[0]["pos"] if not gems.is_empty() else Vector2.ZERO
-	check(gems.size() == 1 and gems[0]["xp"] == 3, "bloater death drops a 3 XP gem alongside its coin")
+	var drops: Array = m.run["drops"]
+	var orbs := drops.filter(func(drop): return not drop.has("tamal"))
+	var orb: Dictionary = orbs[0] if not orbs.is_empty() else {}
+	var origin: Vector2 = orb.get("pos", Vector2.ZERO)
+	var coins: int = m.run["coins"]
+	check(orbs.size() == 1 and orb.get("v") == 3 and orb.get("xp") == 3
+		and origin == enemy["pos"], "bloater death drops one orb worth 3 coins and 3 XP")
 	m.step(0.05, Vector2.ZERO)
-	check(gems.size() == 1 and gems[0]["pos"].x < origin.x and m.run["xp"] == 0, "pickup range attracts the gem without awarding distant XP")
+	check(not orb.is_empty() and orb["pos"].x < origin.x and m.run["xp"] == 0 and m.run["coins"] == coins,
+		"pickup range attracts the orb without awarding distant loot")
 	for i in 10:
 		m.step(0.05, Vector2.ZERO)
-	check(is_equal_approx(m.run["xp"], 4.5), "collected gem grants fractional XP scaled by xp_gain")
+	check(is_equal_approx(m.run["xp"], 4.5) and m.run["coins"] == coins + 3 and not drops.has(orb),
+		"collecting the orb grants both coins and fractional XP")
 	if not (xp_to_next.is_valid() and hud.is_valid() and choose.is_valid() and reroll_upgrade.is_valid() and cost.is_valid()):
 		check(false, "level-up progression, HUD and selection interfaces exist")
 		return
 	var hp: float = m.max_hp()
 	m.run["bonus"]["xp_gain"] = 0.0
-	m.run["drops"].append({"pos": m.run["p"]["pos"], "xp": xp_to_next.call(1) + xp_to_next.call(2) + xp_to_next.call(3)})
+	m.run["drops"].append({"pos": m.run["p"]["pos"], "v": 0, "xp": xp_to_next.call(1) + xp_to_next.call(2) + xp_to_next.call(3)})
 	m.step(0.01, Vector2.ZERO)
 	check(m.run["level"] == 4 and m.max_hp() == hp + 3 and m.run["pending_upgrades"] == [2, 3, 4], "large grant adds one PS and queues one ordered choice per level")
 	var bar: Dictionary = hud.call()
@@ -2052,12 +2063,18 @@ func test_market(m) -> void:
 	check(m.buy(0), "Piñata can be purchased")
 	m.start_wave()
 	m.combat_rng.seed = 42
+	var roller := RandomNumberGenerator.new()
+	roller.seed = 42
+	var extras := 0
 	for i in 30:
+		extras += int(roller.randf() < 0.20)
 		m.spawn_enemy("zombie")
 		m.damage_enemy(m.run["enemies"].back(), 999.0, Vector2.ZERO)
-	var coin_drops: Array = m.run["drops"].filter(func(drop): return drop.has("v"))
-	check(coin_drops.size() > 30 and coin_drops.size() < 60
-		and coin_drops.all(func(drop): return drop["v"] == 1), "Piñata sometimes drops one extra coin")
+	var orbs: Array = m.run["drops"].filter(func(drop): return not drop.has("tamal"))
+	check(extras > 0 and extras < 30 and orbs.size() == 30 + extras
+		and orbs.all(func(drop): return drop.get("v") == 1 and drop.get("xp") in [0, 1])
+		and orbs.filter(func(drop): return drop.get("xp") == 1).size() == 30,
+		"Piñata rolls the same extra coins as coin-only orbs without increasing XP")
 
 
 func test_selection(m) -> void:
@@ -2156,9 +2173,9 @@ func test_danger(m) -> void:
 				and is_equal_approx(elite["dmg"], 5.0 * 1.08 * 1.5 * 1.5)
 				and elite["t"]["size"] > Data.ENEMIES["zombie"]["size"], "elite has the zombie type and boosted stats")
 			m.damage_enemy(elite, elite["hp"], Vector2.ZERO)
-			var coin_drops: Array = m.run["drops"].filter(func(drop): return drop.has("v"))
-			check(coin_drops.back()["v"] == 2, "elite drops double coins")
-			check(m.run["drops"].back()["xp"] == 2, "elite drops double XP")
+			var orbs: Array = m.run["drops"].filter(func(drop): return not drop.has("tamal"))
+			check(orbs.size() == 1 and orbs[0].get("v") == 2, "elite drops one orb with double coins")
+			check(orbs.size() == 1 and orbs[0].get("xp") == 2, "elite orb also grants double XP")
 	check(counts[0] < counts[1] and counts[1] < counts[2], "round 3 spawns in the first 10 seconds increase by danger: %s" % [counts])
 	for c in Data.CHARACTERS:
 		for id in c["weapons"]:
@@ -2417,9 +2434,10 @@ func test_large_arena(m) -> void:
 		e["pos"] = edge
 		m.damage_enemy(e, e["hp"], Vector2.ZERO)
 	var drops: Array = m.run["drops"]
-	check(drops.size() == 6 and drops[1]["pos"] == arena.position and drops[5]["pos"] == arena.end
+	check(drops.size() == 4 and drops[0]["pos"] == arena.position and drops[3]["pos"] == arena.end
+		and drops[1].has("tamal") and drops[3].has("tamal")
 		and drops.all(func(drop): return arena.grow(0.01).has_point(drop["pos"])),
-		"coins, XP and tamales stay on the floor when enemies die at the arena corners")
+		"orbs and tamales stay on the floor when enemies die at the arena corners")
 	m.tamal_drop_chance = chance
 
 

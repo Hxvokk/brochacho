@@ -603,10 +603,10 @@ func damage_prop(p: Dictionary, dmg: float, crit := false) -> void:
 	run["props"].erase(p)
 	add_combat_fx({"kind": "puff", "pos": pos, "r": t["size"], "life": 0.3, "max": 0.3, "color": Color("e5aa6c")})
 	var loot: Array[Dictionary] = []
-	for i in t["coins"]:
-		loot.append({"v": t["coin"]})
-	for i in t["gems"]:
-		loot.append({"xp": t["xp"]})
+	# Attach the old XP parcels to coin drops without changing either total.
+	for i in maxi(t["coins"], t["gems"]):
+		loot.append({"v": t["coin"] if i < t["coins"] else 0,
+			"xp": t["xp"] if i < t["gems"] else 0})
 	if t["tamal"] > 0.0 and tamal_count() < Data.TAMAL_CAP and tamal_rng.randf() < t["tamal"]:
 		loot.append({"tamal": true})
 	for i in loot.size():
@@ -777,10 +777,9 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void
 		add_combat_fx({"kind": "puff", "pos": e["pos"], "r": e["t"]["size"] * 1.8, "life": 0.3, "max": 0.3})
 		run["kills"] += 1
 		run["score"] += 500 if e["type"] == "boss" else 10
-		add_drop(e["pos"], {"v": e["t"]["coin"]})
-		add_drop(e["pos"] + Vector2(-12, -8), {"xp": e["t"]["xp"]})
+		add_drop(e["pos"], {"v": e["t"].get("coin", 0), "xp": e["t"].get("xp", 0)})
 		if run["item_perks"].has("extra_coin") and roll_chance(0.20):
-			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1})
+			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1, "xp": 0})
 		if e["type"] != "boss" and tamal_count() < Data.TAMAL_CAP:
 			var luck := clampf(run["bonus"]["luck"], -0.25, 1.0)
 			var chance := clampf(tamal_drop_chance * (1.0 + 0.25 * luck), 0.0, 1.0)
@@ -1532,16 +1531,18 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 	if drop.has("tamal"):
 		if during_wave:
 			heal_player(max_hp() * Data.TAMAL_HEAL)
-	elif drop.has("xp"):
-		gain_xp(drop["xp"], during_wave)
-	else:
-		var value: int = drop["v"]
+		return
+	var value: int = drop.get("v", 0)
+	if value > 0:
 		var bonus := 0
 		if during_wave and state == "wave":
 			bonus = mini(value, run["coin_reserve"])
 			run["coin_reserve"] -= bonus
 			run["score"] += value
 		award_drop(value + bonus)
+	var xp: float = drop.get("xp", 0)
+	if xp > 0.0:
+		gain_xp(xp, during_wave)
 
 
 func xp_hud_data() -> Dictionary:
@@ -1580,10 +1581,11 @@ func end_wave() -> void:
 	if state != "wave":
 		return
 	for d in run["drops"]:
-		if d.has("v"):
-			run["coin_reserve"] += d["v"]
-		else:
-			collect_drop(d, false)
+		if not d.has("tamal"):
+			run["coin_reserve"] += d.get("v", 0)
+			var xp: float = d.get("xp", 0)
+			if xp > 0.0:
+				gain_xp(xp, false)
 	run["drops"] = []
 	run["enemies"] = []
 	run["props"].clear()
@@ -2180,7 +2182,7 @@ func show_how_to() -> void:
 		"Recoge monedas para comprar armas u objetos. Las que dejes pasan a una reserva que duplica futuras recogidas hasta agotarse.",
 		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
-		"Las gemas llenan la barra de XP. Cada nivel da +1 PS máximo.",
+		"Las fichas doradas dan monedas y XP. Cada nivel da +1 PS máximo.",
 		"Fin de ronda: Recolección paga monedas y XP. Elige mejoras antes de ir a la tienda.",
 		"Puedes repetir las cuatro mejoras con monedas. Sobrevive diez rondas.",
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
@@ -3523,6 +3525,17 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 			draw_line(tip - dir.orthogonal() * (power * 6.0), tip + dir.orthogonal() * (power * 6.0), Color(color, power), 1.5, true)
 
 
+func draw_orb(at: Vector2, value: int, has_xp: bool) -> void:
+	var radius := 16.0 if value >= 5 else (13.5 if value >= 2 else 11.5)
+	radius += 0.5 * sin(anim_t * 5.0 + at.x * 0.07 + at.y * 0.04)
+	if has_xp:
+		draw_circle(at, radius + 3.0, Color("ffd27b65"), false, 1.5, true)
+	draw_circle(at + Vector2(0, 1), radius, Color("39200f"), true, -1.0, true)
+	draw_circle(at, radius - 1.5, Color("ae6724"), true, -1.0, true)
+	draw_circle(at, radius - 3.2, Color("f4bb51"), true, -1.0, true)
+	draw_arc(at, radius - 4.3, PI * 1.06, PI * 1.78, 12, Color("fff1b4"), 1.5, true)
+
+
 func draw_tamal(at: Vector2) -> void:
 	if tamal_icon != null:
 		var size := TAMAL_ICON_SIZE
@@ -3720,15 +3733,10 @@ func _draw() -> void:
 		draw_circle(ring["pos"] + offset, ring["r"], Color("ff9c87"), false, 3.0, true)
 	for d in run["drops"]:
 		var at: Vector2 = d["pos"] + offset
-		if d.has("xp"):
-			var gem := PackedVector2Array([at + Vector2(0, -7), at + Vector2(5, -2),
-				at + Vector2(0, 6), at + Vector2(-5, -2)])
-			draw_polygon(gem, PackedColorArray([Color("b7ffe2"), Color("3bd4a3"),
-				Color("1b866e"), Color("68efd1")]))
-		elif d.has("tamal"):
+		if d.has("tamal"):
 			draw_tamal(at)
 		else:
-			txt(at, "🪙", 16)
+			draw_orb(at, d.get("v", 0), d.get("xp", 0) > 0)
 	var pp: Vector2 = run["p"]["pos"]
 	for e in run["enemies"]:
 		if e.has("ai"):
