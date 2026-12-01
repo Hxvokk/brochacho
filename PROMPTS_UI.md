@@ -137,6 +137,13 @@ Los demás siguen la columna «Idea de ícono» de la tabla.
 A sprite sheet of 4 level-up card frames, side by side on one 2048x768 image (each frame 512x768), PNG with transparent background. Same shape in all four: a tall rounded rectangle in dark teal-black with a thick dark outline, thin inner gold line, small lotería-style corner ornaments, an empty circular slot at the top for an icon, an empty banner area below it for the name and an empty area for the effect text. The only difference is the border color and glow: frame 1 gray, frame 2 blue, frame 3 purple, frame 4 red. Flat centers so text can sit on them. No text.
 ```
 
+**Iconos pequeños de estadística** (como en las referencias de Brotato: un icono de color junto a cada línea, tanto en la tarjeta de mejora como en el panel de estadísticas). Una sola hoja de 16 iconos, 4×4, cada uno de 128×128 en una imagen de 512×512, PNG con fondo transparente:
+```
+A sprite sheet of 16 small stat icons for a dark graphic-novel 2D game, arranged in a 4x4 grid on a 512x512 image (each cell 128x128), PNG with transparent background. Each icon is one simple bold symbol with a thick dark outline and flat cel shading, readable at 24x24, in its own color. Order left to right, top to bottom: 1 max health (green heart), 2 health regeneration (green heart with a plus), 3 life steal (red fang with a drop), 4 damage (red fist), 5 melee damage (white sword), 6 ranged damage (pink gun), 7 attack speed (hourglass), 8 critical chance (red star burst), 9 armor (yellow shield), 10 dodge (light-blue swirl of wind), 11 move speed (white winged boot), 12 pickup range (magnet), 13 coin gain (gold coin), 14 harvest (wheat ear), 15 experience (green star), 16 luck (white die). No text, no grid lines.
+```
+
+**Referencia clara de Brotato** (en `referencias/seleccion de aumento de stats.png`): la tarjeta pone el icono grande a la izquierda en un cuadro oscuro, el nombre y la palabra «Mejorar» en color a la derecha, y debajo la línea de efecto con un icono de estadística y el número en verde. Nuestras tarjetas seguirán esa jerarquía con la identidad propia de Brochacho.
+
 **Qué haré con esto:** al recibir los íconos en `assets/upgrades/`, la tarjeta mostrará el PNG; mientras no existan, se queda el emoji actual como respaldo. Rediseñaré la tarjeta con jerarquía clara: ícono grande, nombre, insignia de nivel, el cambio de la estadística en grande y en color (verde si sube, rojo si baja) y el valor actual → nuevo.
 
 ---
