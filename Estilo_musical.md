@@ -115,3 +115,89 @@ Instrumental boss-fight loop at 158 BPM for a masked wrestler boss. Hard techno:
 Short: funk metal, 128 BPM, slap bass, wah guitar riffs, horn section, tight drums, instrumental loop.
 Instrumental boss-fight loop at 128 BPM. Funk-metal: slap bass playing a groovy repeating line, heavy wah-wah guitar riffs, tight punchy horn section hits, congas and cowbell, big power-chord accents every 4 bars. Cocky and dangerous at once. 60 seconds, seamless loop, no vocals, no fade-out.
 ```
+
+---
+
+# Música de pantallas, jingles y efecto de cursor (ronda 4)
+
+Esta tanda es para las pantallas fuera de la partida. La música de partida y de jefes sigue en las secciones anteriores de este archivo.
+
+## Dónde suena cada pista
+
+| Pista | Cuándo suena | Archivo | Tipo |
+|---|---|---|---|
+| Lobby | Menú de inicio (también créditos y cómo jugar) | `assets/audio/music_lobby.ogg` | Bucle |
+| Selección | Elige personaje, elige arma y elige tu picante | `assets/audio/music_select.ogg` | Bucle |
+| Menú / opciones | Menú de pausa (Esc) y pantalla de opciones | `assets/audio/music_menu.ogg` | Bucle |
+| Derrota | Al morir (pantalla de fin de partida) | `assets/audio/jingle_defeat.ogg` | Una sola vez (sin bucle) |
+| Victoria | Al ganar la partida | `assets/audio/jingle_victory.ogg` | Una sola vez (sin bucle) |
+
+La tienda sigue en silencio, como acordamos. Puedes dar dos variantes por pista (`music_lobby_var1.ogg`, `music_lobby_var2.ogg`, etc.) y el juego elegirá una al azar; con un solo archivo también funciona.
+
+## Reglas para todas
+- Instrumental, sin voces. Formato **OGG 44,1 kHz** (el cargador lo prioriza sobre WAV) y el mismo volumen entre pistas (por ejemplo -14 LUFS).
+- Los **bucles** (lobby, selección, menú) deben empatar el final con el principio, sin silencio ni fade-out. Los **jingles** (derrota y victoria) no hacen bucle: terminan con un acorde final claro y un cierre natural de 1 a 2 segundos.
+- Cada pista nueva se puede pedir en Suno, Udio o MusicFX.
+
+**Prompt negativo para todas:**
+```text
+No vocals, no lyrics, no spoken dialogue, no cheerful cartoon music, no generic cinematic trailer music, no chiptune or 8-bit sounds, no fade-out on loops, no long silences.
+```
+
+## 1. Lobby → `music_lobby.ogg` (bucle, ≈100 BPM, 60 a 90 s)
+Es el tema del juego: lo primero que se escucha. Debe tener personalidad y una melodía que se quede en la cabeza.
+```text
+Short: dark mariachi noir title theme, 100 BPM, nylon guitar, muted trumpet melody, guitarrón bass, soft hand percussion, instrumental loop.
+Instrumental main-menu loop at 100 BPM for a Mexican street-food zombie survival game. A memorable minor-key melody played by a muted trumpet over fingerpicked nylon guitar and a deep guitarrón bass, light hand percussion and a distant string-light night-market atmosphere. Warm but dark and a little dangerous, confident, inviting the player to start. A short 4-second intro, then a steady groove with a clear melodic hook that repeats every 8 bars. 80 seconds, seamless loop, no vocals, no fade-out.
+```
+
+## 2. Selección de personaje, arma y picante → `music_select.ogg` (bucle, ≈125 BPM, 45 a 60 s)
+Inspirada en las pantallas de selección de los juegos de pelea (como The King of Fighters): ritmo marcado y con energía, que da ganas de elegir. Tiene que dejar espacio para el sonido del cursor.
+```text
+Short: fighting game character select theme, 125 BPM, funk rock groove, brass stabs, slap bass, tight drums, mariachi trumpet hits, instrumental loop.
+Instrumental character-select loop at 125 BPM, in the spirit of a classic fighting-game roster screen but with a Mexican flavor: a tight funk-rock drum groove, slap bass line, punchy brass and mariachi trumpet stabs, a short repeating guitar riff. High anticipation, confident and energetic, with a clear steady beat and open space in the mid frequencies so small UI sounds stay audible. No long build-ups. 50 seconds, seamless loop, no vocals, no fade-out.
+```
+
+## 3. Menú y opciones → `music_menu.ogg` (bucle, ≈80 BPM, 45 a 60 s)
+Tranquila y de fondo: suena mientras pausas o ajustas el volumen, así que no debe cansar ni tapar los sonidos de prueba.
+```text
+Short: calm lo-fi bolero, 80 BPM, soft nylon guitar, marimba, upright bass, brushed drums, instrumental loop.
+Calm instrumental loop at 80 BPM for a pause and options menu: a slow bolero feel with soft nylon guitar chords, a gentle marimba melody, upright bass and brushed drums, a quiet nighttime cantina mood with a slightly dark undertone. Very low intensity, no sudden hits, no strong lead melody, plenty of space. 50 seconds, seamless loop, no vocals, no fade-out.
+```
+
+## 4. Derrota → `jingle_defeat.ogg` (una vez, 6 a 8 s)
+```text
+Short: sad defeat jingle, slow descending trumpet, low tuba, guitar strum, 6 seconds, no loop.
+A short defeat stinger of about 7 seconds for a zombie survival game: a slow, mournful descending muted-trumpet phrase in a minor key, a low tuba note, a final slow guitar strum and a deep drum hit, then a short decaying tail. Dark and dramatic but not comedic. Starts immediately with no intro, ends on a clear final note. No vocals, not a loop.
+```
+
+## 5. Victoria → `jingle_victory.ogg` (una vez, 8 a 10 s)
+```text
+Short: triumphant mariachi victory fanfare, trumpets, guitarrón, guitar, 9 seconds, no loop.
+A short victory stinger of about 9 seconds for a zombie survival game: a bright, triumphant mariachi fanfare with a rising trumpet melody, strummed guitars, guitarrón bass and a snare roll leading to a big final chord with cymbal crash and a short ringing tail. Proud, heroic and celebratory. Starts immediately with no intro, ends on a clear final chord. No vocals, not a loop.
+```
+
+## 6. Efecto de cursor (como en The King of Fighters)
+
+Al mover el cursor entre personajes, armas y niveles de picante debe sonar un efecto corto y nítido. Es un efecto, no música: se crea con un generador de sonidos (por ejemplo ElevenLabs *Sound Effects*, o [jsfxr](https://sfxr.me/) con la opción *Blip/Select*).
+
+**Archivos** (carpeta `assets/audio/`, WAV mono 44,1 kHz):
+
+| Archivo | Cuándo suena | Duración |
+|---|---|---|
+| `cursor.wav` | Al mover el cursor (personaje, arma, nivel de picante) | 70 a 120 ms |
+| `confirm.wav` | Al confirmar (opcional) | 200 a 350 ms |
+| `back.wav` | Al volver atrás (opcional) | 120 a 200 ms |
+
+**Prompts para un generador de efectos de sonido:**
+```text
+cursor.wav: A very short crisp UI cursor-move sound for a fighting-game character select screen, in the style of The King of Fighters: a bright metallic "tick" with a tiny rising pitch and a faint whoosh, 90 milliseconds, dry with no reverb tail, mono, peak around -12 dB, clean start and end.
+```
+```text
+confirm.wav: A short satisfying UI confirm sound for a fighting-game character select screen: a punchy metallic hit with a quick rising two-note chime and a short shimmer, 300 milliseconds, dry, mono, peak around -10 dB.
+```
+```text
+back.wav: A short UI cancel sound: a soft descending two-note blip with a light metallic click, 150 milliseconds, dry, mono, peak around -14 dB.
+```
+
+Mientras llegan tus archivos, el juego usa un `cursor.wav` provisional generado por código (un blip ascendente breve) para que ya se oiga el efecto.
