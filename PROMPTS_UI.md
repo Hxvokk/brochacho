@@ -104,7 +104,7 @@ A lotería card frame, 512x768, PNG with transparent background: a rounded recta
 
 Cada vez que subes de nivel eliges 1 de 4 mejoras permanentes para la partida (pantalla «¡Más nivel!»). Hoy cada una usa un emoji como ícono y una tarjeta lisa. Esta sección es el diseño visual de esas mejoras.
 
-**Las 11 mejoras actuales** (id → archivo `assets/upgrades/<id>.png`, 256×256, PNG con fondo transparente):
+**Las 11 mejoras actuales** (la tabla es solo un resumen; los prompts completos para copiar y pegar están más abajo, uno por mejora). Cada ícono se guarda como `assets/upgrades/<id>.png`, 256×256, PNG con fondo transparente:
 
 | id | Nombre | Efecto base | Idea de ícono |
 |---|---|---|---|
@@ -126,11 +126,66 @@ I'm making upgrade icons for "Brochacho", a dark top-down survival shooter with 
 Confirm and wait.
 ```
 
-**Prompt por ícono** (cambia solo la línea de contenido; ejemplo con `mirilla`):
+**Prompts por ícono.** Cada uno está completo: pega primero el prompt de estilo de arriba (una sola vez por conversación), luego pega uno por uno estos. Guarda cada resultado con el nombre de archivo indicado en `assets/upgrades/`.
+
+### 1. Guantes de Cocina → `guantes.png`
 ```
-Icon "mirilla": a red chili pepper with a sniper-scope crosshair drawn over it, accent colors green and red. Same style as defined.
+Icon 1 of 11, "Guantes de Cocina": A heavy padded oven mitt clenched into a fist, quilted dark fabric with a worn red stripe and scorch marks. Accent color: red. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
-Los demás siguen la columna «Idea de ícono» de la tabla.
+
+### 2. Pulmones de Fuego → `pulmones.png`
+```
+Icon 2 of 11, "Pulmones de Fuego": A pair of lungs with a bright flame burning in the middle between them, glowing orange cracks along the lung edges. Accent color: orange. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 3. Mirilla de Chile → `mirilla.png`
+```
+Icon 3 of 11, "Mirilla de Chile": A red chili pepper with a thin sniper-scope crosshair circle drawn over it, green stem. Accent colors: red and green. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 4. Delantal Reforzado → `delantal.png`
+```
+Icon 4 of 11, "Delantal Reforzado": A cook apron reinforced with riveted steel plates over the chest, leather straps, a few scratches. Accent color: steel blue-gray. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 5. Botas del Tianguis → `botas.png`
+```
+Icon 5 of 11, "Botas del Tianguis": A pair of worn street-market boots with scuffed leather and a small cloud of dust trailing behind. Accent color: brown. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 6. Canasto Imantado → `canasto.png`
+```
+Icon 6 of 11, "Canasto Imantado": A woven wicker basket with a big horseshoe magnet attached to its front, small gold coins being pulled toward it. Accent colors: red and blue. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 7. Caldo de Guardia → `caldo.png`
+```
+Icon 7 of 11, "Caldo de Guardia": A steaming cooking pot full of broth, the steam curling into the shape of a heart. Accent color: warm orange. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 8. Batidor Relámpago → `batidor.png`
+```
+Icon 8 of 11, "Batidor Relámpago": A metal whisk (kitchen batidor) with a yellow lightning bolt crossing through its wires. Accent color: yellow. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 9. Salsa Colmillo → `salsa.png`
+```
+Icon 9 of 11, "Salsa Colmillo": A glass bottle of dark red hot sauce with a sharp fang drawn on the label and one red drop falling from the tip. Accent color: dark red. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 10. Mandil con Bolsillo → `monedero.png`
+```
+Icon 10 of 11, "Mandil con Bolsillo": A small cook apron with a front pocket stuffed with gold coins, a few coins spilling out. Accent color: gold. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+### 11. Paso Ligero → `paso_ligero.png`
+```
+Icon 11 of 11, "Paso Ligero": A light dancing shoe in mid-step with three curved speed lines behind it. Accent color: light blue. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
+```
+
+**Si un resultado sale distinto al resto:** escribe `Redo it keeping exactly the same art style, outline weight, badge and palette as the previous icons.`
+
+**Si sale con fondo:** escribe `Regenerate it with a fully transparent background (PNG with alpha channel).`
 
 **Marco de tarjeta por nivel de mejora** (las mejoras suben de nivel I a IV; el color indica el nivel, como las armas: I gris, II azul, III morado, IV rojo). Una sola hoja:
 ```
