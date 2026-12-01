@@ -156,7 +156,13 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Motor:** Godot Engine 4.7.2 estable (versión estándar, sin .NET).
 - **Lenguaje:** GDScript.
 - **Recursos gráficos:** sprites de personajes y enemigos generados con IA (ChatGPT) por el equipo, recortados y reducidos con `tools/prepare_sprites.py` (Python + Pillow). Las fichas doradas se dibujan por código. Los 40 iconos de armas se exportan con `tools/make_icons.py`; si falta un PNG, el juego usa el emoji.
-- **Recursos de audio:** 14 efectos y una pista base en bucle, generados por código con `tools/make_audio.py` (solo Python estándar). Para cada pista se prefiere OGG, luego MP3, luego WAV. Si existen, `music_menu.*` y `music_boss.*` en `assets/audio/` reemplazan a `music.*` en las pantallas de menú y en la ronda 10, respectivamente.
+- **Música** (bus Música): coloca las pistas en `assets/audio/`, como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var8`. Por nombre se prefiere OGG, luego MP3, luego WAV. Godot las importa y el juego las descubre al iniciar; no hay que cambiar código. Si falta una pista, hay silencio, salvo la ronda 10, que puede usar `music` si falta `music_boss`.
+  - `music_lobby`: menú de inicio, créditos y cómo jugar.
+  - `music_select`: selección de personaje, arma y picante. Moverse entre pantallas que comparten pista no la reinicia.
+  - `music_menu`: pausa y opciones desde cualquier origen. Al reanudar vuelve a empezar la música de combate.
+  - `music`: rondas 1–9; `music_boss`: ronda 10. Tienda y subida de nivel: silencio.
+  - `jingle_defeat` y `jingle_victory`: suenan una sola vez al perder o ganar y reemplazan el pitido correspondiente si están disponibles. La pantalla queda en silencio al terminar el jingle.
+- **Efectos de selección** (bus Efectos): `cursor.wav` suena al cambiar de tarjeta, `confirm.wav` al avanzar y `back.wav` al volver. En personaje y arma, las teclas numéricas eligen la tarjeta en orden (desde 1); en picante, el número coincide con el nivel (0–5). Los WAV incluidos son provisionales, creados con `tools/make_cursor_sfx.py`. Para reemplazarlos, guarda tus WAV con esos mismos nombres en `assets/audio/` y deja que Godot los reimporte.
 - **Tipografía:** Bangers para títulos y Nunito para el cuerpo de la interfaz. Ambas son SIL Open Font License 1.1; consulta [licencia de Bangers](assets/fonts/Bangers-OFL.txt) y [licencia de Nunito](assets/fonts/Nunito-OFL.txt). Si falta una fuente, se usa la de Godot.
 - **Herramientas:** Godot, winget (instalación), asistente de IA para generar el código, ChatGPT para los sprites, Python 3 para los scripts de audio y sprites, Windows Terminal.
 

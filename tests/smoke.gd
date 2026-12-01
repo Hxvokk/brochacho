@@ -536,8 +536,8 @@ func _initialize() -> void:
 	check(Data.CHARACTERS.size() == 5, "5 characters")
 	check(Data.WEAPONS.size() == 40, "40 weapons")
 	check(m.state == "menu", "scene starts at the menu")
-	check((m.music_player.stream == null) == music_folder_empty(m) and m.music_loads == (0 if music_folder_empty(m) else 1), "startup plays nothing exactly when the music folder has no tracks")
-	check(m.music_catalog.has("music") and m.music_catalog.has("music_menu") and m.music_catalog.has("music_boss"), "music catalog scans the three stems")
+	check((m.music_player.stream == null) == lobby_track_missing(m) and m.music_loads == (0 if lobby_track_missing(m) else 1), "startup plays nothing exactly when there is no lobby track")
+	check(["music_lobby", "music_select", "music_menu", "music", "music_boss", "jingle_defeat", "jingle_victory"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all seven stems")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	await test_menu_skin(m)
@@ -549,6 +549,7 @@ func _initialize() -> void:
 	test_follow_density(m)
 	test_entity_contact(m)
 	await test_media(m)
+	await test_screen_audio(m)
 	await test_bosses(m)
 	test_normal_variants(m)
 	test_t26(m)
@@ -558,6 +559,7 @@ func _initialize() -> void:
 	var original_settings_path: String = m.settings_path
 	m.settings_path = selection_dir.path_join("settings.cfg")
 	test_picante_emblems()
+	test_selection_audio(m)
 	test_selection(m)
 	await test_picante_selection(m)
 	await test_selection_skin(m)
@@ -573,7 +575,7 @@ func _initialize() -> void:
 	m.combat_rng.seed = 2389
 	await process_frame
 	check(m.sfx.size() == m.SFX_NAMES.size(), "all %d sound effects loaded" % m.SFX_NAMES.size())
-	check(m.music_player != null and ((m.music_player.stream == null) == music_folder_empty(m)), "music player exists and is silent only without tracks")
+	check(m.music_player != null and ((m.music_player.stream == null) == lobby_track_missing(m)), "music player exists and is silent on the lobby without a lobby track")
 	check(Data.CHARACTERS[0]["name"] == "Taco al Pastor", "first character is Taco al Pastor")
 
 	# every character: start run, play through all 10 waves with an invulnerable player
@@ -1825,6 +1827,9 @@ func test_polish(m) -> void:
 	for stream in [AudioStreamOggVorbis.new(), AudioStreamMP3.new(), AudioStreamWAV.new()]:
 		m.configure_music_loop(stream)
 		check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD if stream is AudioStreamWAV else stream.loop, "music loop configured for " + stream.get_class())
+		m.configure_music_loop(stream, false)
+		check(stream.loop_mode == AudioStreamWAV.LOOP_DISABLED if stream is AudioStreamWAV else not stream.loop,
+			"S33: jingle explicitly disables loop for " + stream.get_class())
 	var music_dir := make_temp_dir("music")
 	var original_music_dir: String = m.music_dir
 	var base_track := music_dir.path_join("music.wav")
@@ -1832,12 +1837,11 @@ func test_polish(m) -> void:
 	m.music_dir = music_dir
 	m.scan_music()
 	m.show_menu()
-	check(m.music_path == base_track and m.music_player.stream != null, "menus use the base track when the optional menu track is absent")
-	write_silent_wav(music_dir.path_join("music_menu.wav"))
+	check(m.music_path.is_empty() and m.music_player.stream == null, "lobby is silent when only combat music exists")
+	write_silent_wav(music_dir.path_join("music_lobby.wav"))
 	m.scan_music()
 	m.show_menu()
-	check(m.music_path == music_dir.path_join("music_menu.wav") and m.music_player.stream != null, "menus use an available dedicated track")
-	m.music_catalog["music_menu"] = []
+	check(m.music_path == music_dir.path_join("music_lobby.wav") and m.music_player.stream != null, "lobby uses its dedicated track")
 	m.new_run("pastor")
 	var near_edge := Vector2(Data.ARENA_RECT.end.x + 47, Data.ARENA_RECT.get_center().y)
 	var inside := {"pos": near_edge, "vel": Vector2.ZERO, "left": 100.0, "age": 0.0, "returning": false, "weapon": {}}
@@ -1954,6 +1958,156 @@ func write_png(path: String, size: int, color: Color) -> bool:
 	return image.save_png(path) == OK
 
 
+func test_screen_audio(m) -> void:
+	var dir := make_temp_dir("screens-audio")
+	var original_dir: String = m.music_dir
+	m.music_dir = dir
+	for name in ["music_lobby", "music_select", "music_menu", "music", "jingle_defeat_var2", "jingle_victory"]:
+		write_silent_wav(dir.path_join(name + ".wav"), 0.12)
+	m.scan_music()
+	m.show_menu()
+	var lobby: AudioStream = m.music_player.stream
+	var plays: int = m.music_plays
+	var loads: int = m.music_loads
+	m.show_credits()
+	var credits: bool = m.desired_music_stem() == "music_lobby"
+	m.show_how_to()
+	check(lobby != null and credits and m.desired_music_stem() == "music_lobby"
+		and m.music_player.stream == lobby and m.music_plays == plays and m.music_loads == loads,
+		"S33: menu, credits and help share the lobby track without restart")
+	m.show_options()
+	check(m.desired_music_stem() == "music_menu" and m.music_stem == "music_menu", "S33: options from lobby play menu music")
+	m.show_menu()
+	lobby = m.music_player.stream
+	plays = m.music_plays
+	loads = m.music_loads
+	m.begin_selection()
+	var select: AudioStream = m.music_player.stream
+	var switched: bool = m.desired_music_stem() == "music_select" and select != null and select != lobby \
+		and m.music_fade_player.stream == lobby and m.music_plays == plays + 1 and m.music_loads == loads + 1
+	m.ui.find_child("pastor", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	var weapon: bool = m.desired_music_stem() == "music_select"
+	m.ui.find_child("Next", true, false).pressed.emit()
+	check(switched and weapon and m.desired_music_stem() == "music_select" and m.music_player.stream == select
+		and m.music_plays == plays + 1 and m.music_loads == loads + 1, "S33: selection crossfades once then keeps its track")
+	for i in 3:
+		m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.music_player.stream == lobby and m.music_plays == plays + 2 and m.music_loads == loads + 1,
+		"S33: backing out of selection switches back to cached lobby music")
+	m.new_run("pastor")
+	plays = m.music_plays
+	m.set_run_paused(true)
+	var in_pause: bool = m.desired_music_stem() == "music_menu" and m.music_stem == "music_menu"
+	m.show_options()
+	var pause_options: bool = m.desired_music_stem() == "music_menu" and m.music_plays == plays + 1
+	m.close_options()
+	m.set_run_paused(false)
+	check(in_pause and pause_options and m.music_stem == "music" and m.music_plays == plays + 2,
+		"S33: pause and its options share menu music, then resume combat music")
+	m.end_wave()
+	var shop: bool = m.state == "shop" and m.desired_music_stem().is_empty() and m.music_player.stream == null
+	m.run["pending_upgrades"] = [2]
+	m.run["upgrade_total"] = 1
+	m.open_upgrade_choice()
+	check(shop and m.desired_music_stem().is_empty() and m.music_player.stream == null, "S33: shop and level-up are silent")
+	for victory in [false, true]:
+		m.new_run("pastor")
+		var cue := "jingle_victory" if victory else "jingle_defeat"
+		var beep := "victory" if victory else "defeat"
+		var beep_count: int = m.sfx_counts.get(beep, 0)
+		plays = m.music_plays
+		m.end_run(victory)
+		var stream := m.music_player.stream as AudioStreamWAV
+		var started: bool = m.desired_music_stem() == cue and m.music_stem == cue and stream != null \
+			and stream.loop_mode == AudioStreamWAV.LOOP_DISABLED and m.music_player.bus == &"Music" \
+			and m.music_fade_player.playing and m.music_plays == plays + 1 and m.sfx_counts.get(beep, 0) == beep_count
+		await create_timer(0.45).timeout
+		m.sync_music()
+		check(started and not m.music_player.playing and not m.music_fade_player.playing
+			and m.music_plays == plays + 1, "S33: %s fades combat, plays once without beep, then stays silent" % cue)
+		m.show_menu()
+		check(m.music_stem == "music_lobby" and m.music_player.playing, "S33: returning after %s starts lobby" % cue)
+	m.music_dir = original_dir
+	m.scan_music()
+	m.show_menu()
+	check(remove_temp_dir(dir), "temporary screen audio folder cleaned up")
+	var empty := make_temp_dir("empty-audio")
+	m.music_dir = empty
+	m.scan_music()
+	for victory in [false, true]:
+		m.new_run("pastor")
+		m.run["wave"] = Data.WAVES - 1
+		m.start_wave()
+		var boss_silent: bool = m.desired_music_stem() == "music_boss" and m.music_player.stream == null
+		var beep := "victory" if victory else "defeat"
+		var count: int = m.sfx_counts.get(beep, 0)
+		m.end_run(victory)
+		check(boss_silent and m.music_player.stream == null and m.sfx_counts.get(beep, 0) == count + 1,
+			"S33: missing boss and combat means silence; missing jingle keeps %s beep" % beep)
+	m.music_dir = original_dir
+	m.scan_music()
+	m.show_menu()
+	check(remove_temp_dir(empty), "temporary empty audio folder cleaned up")
+
+
+func stop_sfx(m) -> void:
+	for player: AudioStreamPlayer in m.sfx_pool:
+		player.stop()
+
+
+func test_selection_audio(m) -> void:
+	stop_sfx(m)
+	var cursor: int = m.sfx_counts.get("cursor", 0)
+	m.begin_selection()
+	var quiet_entry: bool = m.sfx_counts.get("cursor", 0) == cursor
+	var burrito := m.ui.find_child("burrito", true, false) as Button
+	m.sfx_last_ms.erase("cursor")
+	burrito.mouse_entered.emit()
+	m.sfx_last_ms.erase("cursor")
+	burrito.mouse_entered.emit()
+	check(quiet_entry and m.sfx_counts.get("cursor", 0) == cursor + 1
+		and m.selected_character.is_empty(), "S33: character hover ticks only on cursor change without committing")
+	burrito.pressed.emit()
+	var confirm: int = m.sfx_counts.get("confirm", 0)
+	var back: int = m.sfx_counts.get("back", 0)
+	for step in 3:
+		stop_sfx(m)
+		m.sfx_last_ms.erase("confirm")
+		m.ui.find_child("Begin" if step == 2 else "Next", true, false).pressed.emit()
+		if step < 2:
+			var grid := m.ui.find_child("WeaponGrid" if step == 0 else "DangerGrid", true, false) as GridContainer
+			cursor = m.sfx_counts.get("cursor", 0)
+			m.sfx_last_ms.erase("cursor")
+			if step == 0:
+				grid.get_child(1).grab_focus()
+			else:
+				var number := InputEventKey.new()
+				number.keycode = KEY_0 + (m.selected_danger + 1) % Data.DANGER.size()
+				number.pressed = true
+				m._unhandled_input(number)
+			check(m.sfx_counts.get("cursor", 0) == cursor + 1, "S33: cursor cue via weapon focus / Picante number (%d)" % step)
+			m.sfx_last_ms.erase("back")
+			m.ui.find_child("Back", true, false).pressed.emit()
+			m.sfx_last_ms.erase("confirm")
+			m.ui.find_child("Next", true, false).pressed.emit()
+	m.begin_selection()
+	m.sfx_last_ms.erase("back")
+	m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.sfx_counts.get("confirm", 0) == confirm + 5 and m.sfx_counts.get("back", 0) == back + 3,
+		"S33: all three selection screens wire confirm and back")
+	for cue in ["cursor", "confirm", "back"]:
+		stop_sfx(m)
+		var count: int = m.sfx_counts.get(cue, 0)
+		m.sfx_last_ms.erase(cue)
+		m.play_sfx(cue)
+		m.play_sfx(cue)
+		check(m.sfx.get(cue) is AudioStreamWAV and FileAccess.file_exists("res://assets/audio/%s.wav" % cue)
+			and m.sfx_counts.get(cue, 0) == count + 1 and m.SFX_MIN_GAP_MS.get(cue) == (40 if cue == "cursor" else 120)
+			and m.sfx_pool[0].volume_db == m.SFX_BASE_DB + (-2.0 if cue == "confirm" else -4.0),
+			"S33: %s placeholder loads at the expected volume and is rate limited" % cue)
+
+
 func test_media(m) -> void:
 	# Variant chooser (pure): no immediate repeat, covers all, handles 0/1 variants.
 	check(Data.pick_variant(0, -1, 0.5) == -1 and Data.pick_variant(0, 2, 0.1) == -1, "variant chooser returns -1 without variants")
@@ -1976,27 +2130,27 @@ func test_media(m) -> void:
 	check(m.discover_music("music", exists) == [root + "music.wav", root + "music_var1.wav", root + "music_var2.mp3", root + "music_var7.ogg"], "music discovery lists the plain file and variants 1-8 with ogg > mp3 > wav per variant")
 	check(m.discover_music("music_menu", exists) == [root + "music_menu.ogg"] and m.discover_music("music_boss", exists).is_empty(), "stems are discovered independently")
 
-	# Real temp folder with tiny WAVs: 3 combat tracks, 1 menu track, no boss track.
+	# Real temp folder with tiny WAVs: 3 combat tracks, 1 lobby track, no boss track.
 	var dir := make_temp_dir("variants")
 	var original_dir: String = m.music_dir
-	for name in ["music", "music_var1", "music_var3", "music_menu_var2"]:
+	for name in ["music", "music_var1", "music_var3", "music_lobby_var2"]:
 		write_silent_wav(dir.path_join(name + ".wav"))
 	m.music_dir = dir
 	m.scan_music()
 	var combat: Array = m.music_catalog["music"]
-	check(combat == [dir.path_join("music.wav"), dir.path_join("music_var1.wav"), dir.path_join("music_var3.wav")] and m.music_catalog["music_menu"] == [dir.path_join("music_menu_var2.wav")] and m.music_catalog["music_boss"].is_empty(), "temp folder: variants discovered, gaps allowed")
+	check(combat == [dir.path_join("music.wav"), dir.path_join("music_var1.wav"), dir.path_join("music_var3.wav")] and m.music_catalog.get("music_lobby", []) == [dir.path_join("music_lobby_var2.wav")] and m.music_catalog["music_boss"].is_empty(), "temp folder: variants discovered, gaps allowed")
 	m.show_menu()
 	var menu_track: String = m.music_path
 	var loads: int = m.music_loads
 	var plays: int = m.music_plays
 	var stream: AudioStream = m.music_player.stream
-	check(menu_track == dir.path_join("music_menu_var2.wav") and stream is AudioStreamWAV and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_end == roundi(stream.get_length() * stream.mix_rate) and stream.loop_end > 0, "menu plays its variant, loaded from the folder and looping over its whole length")
+	check(menu_track == dir.path_join("music_lobby_var2.wav") and stream is AudioStreamWAV and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_end == roundi(stream.get_length() * stream.mix_rate) and stream.loop_end > 0, "lobby plays its variant, loaded from the folder and looping over its whole length")
 	var menu_states := true
-	for screen in ["show_options", "show_credits", "show_menu", "show_how_to", "show_character_select", "show_menu"]:
+	for screen in ["show_credits", "show_menu", "show_how_to", "show_menu"]:
 		m.call(screen)
-		menu_states = menu_states and m.desired_music_stem() == "music_menu" and m.music_path == menu_track
+		menu_states = menu_states and m.desired_music_stem() == "music_lobby" and m.music_path == menu_track
 	m.sync_music()
-	check(menu_states and m.music_loads == loads and m.music_plays == plays and m.music_player.stream == stream, "menus keep the menu stem and never reload or restart the right track")
+	check(menu_states and m.music_loads == loads and m.music_plays == plays and m.music_player.stream == stream, "lobby screens never reload or restart the right track")
 	m.new_run("pastor")
 	check(m.desired_music_stem() == "music" and m.music_path in combat, "a round plays a combat variant")
 	var previous: String = m.music_path
@@ -2016,31 +2170,37 @@ func test_media(m) -> void:
 	m.start_wave()
 	check(m.desired_music_stem() == "music_boss" and m.music_stem == "music" and m.music_path in combat, "round ten without boss tracks falls back to combat music")
 	m.end_wave()
-	check(m.desired_music_stem() == "music_menu" and m.music_path == menu_track, "leaving the round returns to the menu music")
+	var silent_result: bool = m.desired_music_stem() == "jingle_victory" and m.music_player.stream == null
+	m.show_menu()
+	check(silent_result and m.desired_music_stem() == "music_lobby" and m.music_path == menu_track,
+		"missing victory jingle is silent; returning to menu starts lobby music")
 	m.music_dir = original_dir
 	m.scan_music()
 	check(remove_temp_dir(dir), "temporary variant folder cleaned up")
 
-	# Only the old single music.wav: every state uses it without reloading or restarting.
+	# Only music.wav: noncombat screens are silent; boss fallback reuses combat.
 	var single := make_temp_dir("single")
 	write_silent_wav(single.path_join("music.wav"))
 	m.music_dir = single
 	m.scan_music()
 	m.show_menu()
-	loads = m.music_loads
-	plays = m.music_plays
-	var single_ok: bool = m.music_path == single.path_join("music.wav")
+	var single_ok := true
+	for screen in ["show_options", "show_menu", "begin_selection"]:
+		m.call(screen)
+		single_ok = single_ok and m.music_path.is_empty() and m.music_player.stream == null
 	m.new_run("pastor")
 	single_ok = single_ok and m.music_path == single.path_join("music.wav")
+	loads = m.music_loads
+	plays = m.music_plays
 	m.run["wave"] = Data.WAVES - 1
 	m.start_wave()
 	single_ok = single_ok and m.music_path == single.path_join("music.wav")
-	check(single_ok and m.music_loads == loads and m.music_plays == plays, "only music.wav: menus, rounds and boss reuse it without reloading or restarting")
+	check(single_ok and m.music_loads == loads and m.music_plays == plays, "only music.wav: noncombat is silent; boss reuses combat without reloading or restarting")
 	m.music_dir = original_dir
 	m.scan_music()
 	check(remove_temp_dir(single), "temporary single-track folder cleaned up")
 	m.show_menu()
-	check(m.music_path.is_empty() == music_folder_empty(m) and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "menu music exists only with tracks, cache stays bounded and both players use the Music bus")
+	check(m.music_path.is_empty() == lobby_track_missing(m) and m.music_cache.size() <= 2 and m.music_player.bus == &"Music" and m.music_fade_player.bus == &"Music", "lobby music needs a lobby track, cache stays bounded and both players use the Music bus")
 
 	# Ground: variants -> ground.png -> procedural, loaded lazily with its own RNG.
 	var arena := make_temp_dir("arena")
@@ -3454,8 +3614,8 @@ func test_large_arena(m) -> void:
 
 
 # Count creations, not survivors: kills and wave cleanup do not affect next_id.
-func music_folder_empty(m) -> bool:
-	return m.music_catalog["music"].is_empty() and m.music_catalog["music_menu"].is_empty() and m.music_catalog["music_boss"].is_empty()
+func lobby_track_missing(m) -> bool:
+	return m.music_catalog.get("music_lobby", []).is_empty()
 
 func test_arena_and_rounds(m) -> void:
 	test_large_arena(m)

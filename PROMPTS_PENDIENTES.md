@@ -14,7 +14,7 @@ Estado: todo el arte está integrado, incluidos los zombis nuevos. La música es
 - [x] **3 objetos destructibles** (caja, piñata, canasta) — [PROMPTS_SPRITES.md, sección 3d](PROMPTS_SPRITES.md). Sprites estáticos integrados en `assets/art/`.
 
 ## Pendiente
-- [ ] **Música nueva** (menú, partida y un tema por jefe; la tienda queda en silencio) — prompts en [Estilo_musical.md](Estilo_musical.md). Aún no hay pistas en `assets/audio/`.
+- [ ] **Música nueva** — prompts en [Estilo_musical.md](Estilo_musical.md). Añadir a `assets/audio/`: `music_lobby.ogg` (inicio, créditos, ayuda), `music_select.ogg` (personaje, arma, picante), `music_menu.ogg` (pausa y opciones), `music.ogg` (rondas 1–9), `music_boss.ogg` (ronda 10), `jingle_defeat.ogg` y `jingle_victory.ogg` (una sola vez). Se admiten variantes `_var1` a `_var8` y formatos MP3/WAV. Tienda y subida de nivel quedan en silencio.
 
 El resto del arte está integrado. Los prompts de abajo se conservan como referencia.
 

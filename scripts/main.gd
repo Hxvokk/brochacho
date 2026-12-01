@@ -33,15 +33,16 @@ var music_loads := 0         # number of track loads (lazy loading is tested)
 var music_plays := 0         # number of track switches (no needless restarts)
 var music_rng := RandomNumberGenerator.new()
 var music_tween: Tween
-const MUSIC_STEMS := ["music", "music_menu", "music_boss"]
+const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
+const MUSIC_STEMS := ["music", "music_lobby", "music_select", "music_menu", "music_boss"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
 const MUSIC_VOLUME_DB := -10.0
 const SFX_BASE_DB := -11.0   # base level of every effect; music sits above it so combat noise never buries it
 # Per-effect offset (dB) added to SFX_BASE_DB: frequent sounds are quieter, rare cues louder.
 const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0, "click": -3.0, "buy": -3.0,
-	"error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0}
+	"error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0, "cursor": -4.0, "confirm": -2.0, "back": -4.0}
 # Minimum gap in ms between two plays of the same effect, so a horde cannot stack dozens of voices.
-const SFX_MIN_GAP_MS := {"hit": 45, "zombie_die": 60, "shoot": 50, "swing": 60, "explosion": 80, "hurt": 120}
+const SFX_MIN_GAP_MS := {"hit": 45, "zombie_die": 60, "shoot": 50, "swing": 60, "explosion": 80, "hurt": 120, "cursor": 40, "confirm": 120, "back": 120}
 const SFX_PITCH_VARIATION := ["hit", "zombie_die", "shoot", "swing"]
 var sfx_rng := RandomNumberGenerator.new()
 var sfx_last_ms := {}
@@ -72,7 +73,7 @@ var stats_tab := 0
 var weapon_icons := {}       # weapon id -> optional Texture2D
 var tex := {}                # name -> Texture2D (assets/art)
 var anim_t := 0.0            # global animation clock
-const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss"]
+const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss", "cursor", "confirm", "back"]
 var run := {}                # current run data
 var next_id := 1
 var ui: CanvasLayer
@@ -311,7 +312,7 @@ func discover_music(stem: String, exists: Callable) -> Array[String]:
 	return paths
 
 
-func load_music(path: String) -> AudioStream:
+func load_music(path: String, loop := true) -> AudioStream:
 	if music_cache.has(path):
 		return music_cache[path]
 	var stream: AudioStream
@@ -326,7 +327,7 @@ func load_music(path: String) -> AudioStream:
 		push_warning("No se pudo cargar la música: " + path)
 		return null
 	music_loads += 1
-	configure_music_loop(stream)
+	configure_music_loop(stream, loop)
 	# Keep only the playing track and the new one (the previous fades out).
 	for cached in music_cache.keys():
 		if cached != music_path:
@@ -335,72 +336,88 @@ func load_music(path: String) -> AudioStream:
 	return stream
 
 
-func configure_music_loop(stream: AudioStream) -> void:
+func configure_music_loop(stream: AudioStream, loop := true) -> void:
 	if stream is AudioStreamWAV:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD if loop else AudioStreamWAV.LOOP_DISABLED
 		stream.loop_begin = 0
 		# Imported WAV can be compressed; count samples from duration instead of data bytes.
 		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
 	elif stream is AudioStreamOggVorbis or stream is AudioStreamMP3:
-		stream.loop = true
+		stream.loop = loop
 
 
-# Menus, shop and results use the menu stem; rounds use combat; round ten uses boss.
 func desired_music_stem() -> String:
-	if state != "wave" or run.is_empty():
-		return "music_menu"
-	return "music_boss" if run["wave"] == Data.WAVES else "music"
+	match state:
+		"menu", "credits", "help": return "music_lobby"
+		"select_character", "select_weapon", "select_danger": return "music_select"
+		"options": return "music_menu"
+		"over": return "jingle_victory" if won else "jingle_defeat"
+		"wave":
+			if paused:
+				return "music_menu"
+			if not run.is_empty():
+				return "music_boss" if run["wave"] == Data.WAVES else "music"
+	return ""
 
 
-# A stem without tracks falls back to the combat music.
 func resolve_music_stem(stem: String) -> String:
-	return stem if not music_catalog.get(stem, []).is_empty() else "music"
+	if not music_catalog.get(stem, []).is_empty():
+		return stem
+	if stem == "music_boss" and not music_catalog.get("music", []).is_empty():
+		return "music"
+	return ""
 
 
 # new_pick: a round start asks for a fresh random variant of its stem.
 func sync_music(new_pick := false) -> void:
-	var stem := resolve_music_stem(desired_music_stem())
+	var desired := desired_music_stem()
+	var jingle := desired in JINGLE_STEMS
+	var stem := resolve_music_stem(desired)
 	var paths: Array = music_catalog.get(stem, [])
-	if stem == music_stem and not new_pick and music_player.stream != null and music_path in paths:
+	if stem == music_stem and not new_pick and (stem.is_empty() or music_path in paths):
 		return
-	var index := Data.pick_variant(paths.size(), music_index.get(stem, -1), music_rng.randf())
 	music_stem = stem
+	var index := Data.pick_variant(paths.size(), music_index.get(stem, -1), music_rng.randf())
 	if index < 0:
-		music_path = ""
-		music_player.stop()
-		music_player.stream = null
+		play_music("", null, jingle)
 		return
 	music_index[stem] = index
 	if paths[index] == music_path and music_player.stream != null:
 		return
-	var stream := load_music(paths[index])
-	if stream == null:
-		return
-	play_music(paths[index], stream)
+	var stream := load_music(paths[index], not jingle)
+	play_music(paths[index] if stream != null else "", stream, jingle)
 
 
-# Crossfades: the old track moves to the fade player while the new one fades in.
-func play_music(path: String, stream: AudioStream) -> void:
+# Move the outgoing track to the fade player; jingles enter at full volume.
+func play_music(path: String, stream: AudioStream, jingle := false) -> void:
 	if music_tween != null:
 		music_tween.kill()
 	music_fade_player.stop()
-	var had_track := music_player.playing and music_player.stream != null
-	if had_track:
+	music_fade_player.stream = null
+	var fade := (stream != null or jingle) and music_player.playing and is_inside_tree()
+	if fade:
 		music_fade_player.stream = music_player.stream
 		music_fade_player.volume_db = music_player.volume_db
 		music_fade_player.play(music_player.get_playback_position())
+	music_player.stop()
 	music_path = path
-	music_plays += 1
 	music_player.stream = stream
-	music_player.volume_db = -40.0 if had_track else MUSIC_VOLUME_DB
-	music_player.play()
-	if had_track and is_inside_tree():
-		music_tween = create_tween().set_parallel(true)
-		music_tween.tween_property(music_player, "volume_db", MUSIC_VOLUME_DB, MUSIC_FADE_TIME)
-		music_tween.tween_property(music_fade_player, "volume_db", -60.0, MUSIC_FADE_TIME)
-		music_tween.chain().tween_callback(music_fade_player.stop)
-	else:
-		music_player.volume_db = MUSIC_VOLUME_DB
+	var crossfade := fade and not jingle
+	music_player.volume_db = -40.0 if crossfade else MUSIC_VOLUME_DB
+	if stream != null:
+		music_plays += 1
+		music_player.play()
+	if fade:
+		music_tween = create_tween().set_parallel(true).set_ignore_time_scale(true)
+		if crossfade:
+			music_tween.tween_property(music_player, "volume_db", MUSIC_VOLUME_DB, MUSIC_FADE_TIME)
+		music_tween.tween_property(music_fade_player, "volume_db", -60.0, 0.2 if jingle else MUSIC_FADE_TIME)
+		music_tween.chain().tween_callback(finish_music_fade)
+
+
+func finish_music_fade() -> void:
+	music_fade_player.stop()
+	music_fade_player.stream = null
 
 
 func load_settings() -> void:
@@ -1738,6 +1755,8 @@ func finish_wave_rewards() -> void:
 
 
 func end_run(victory: bool) -> void:
+	if state == "over":
+		return
 	Engine.time_scale = 1.0
 	paused = false
 	state = "over"
@@ -1745,7 +1764,9 @@ func end_run(victory: bool) -> void:
 	boss_banner_pending = false
 	banner_panel.hide()
 	won = victory
-	play_sfx("victory" if victory else "defeat")
+	sync_music()
+	if music_stem.is_empty():
+		play_sfx("victory" if victory else "defeat")
 	if run["score"] > best:
 		best = run["score"]
 		if save_best:
@@ -2494,6 +2515,8 @@ func market_control_icon(body: String, width: int, height: int) -> Texture2D:
 
 func show_options() -> void:
 	options_from_pause = state == "wave" and paused
+	if not options_from_pause:
+		state = "options"
 	var page := market_root()
 	var board := make_panel()
 	market_place(page, board, Rect2(426, 198, 1068, 778))
@@ -2673,6 +2696,7 @@ func screen_has_frame() -> bool:
 
 
 func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
+	state = "credits"
 	if screen_has_frame() and market_texture("screens/placa_integrante") != null:
 		var page := market_root()
 		screen_ribbon(page, "CRÉDITOS", Rect2(638, 46, 644, 226), 100, true)
@@ -2720,6 +2744,8 @@ func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
 
 
 func show_how_to() -> void:
+	state = "help"
+	sync_music()
 	var icons: Array[Texture2D] = []
 	for i in range(1, 7):
 		icons.append(market_texture("screens/ayuda_%d" % i))
@@ -2749,7 +2775,8 @@ func show_how_to() -> void:
 	menu_card_host = null
 	for id in ["Play", "HowTo", "Options", "Credits", "Quit"]:
 		var button := ui.find_child(id, true, false) as Button
-		button.focus_mode = Control.FOCUS_NONE
+		if button != null:
+			button.focus_mode = Control.FOCUS_NONE
 	var shade := ColorRect.new()
 	shade.theme = ui_theme
 	# The card's labels use z=2 so the reusable frame can sit between them and the art.
@@ -2796,7 +2823,7 @@ func selection_layout(step_number: int, title: String, back: Callable) -> VBoxCo
 	vb.custom_minimum_size.x = 818
 	var row := HBoxContainer.new()
 	vb.add_child(row)
-	pregame_button(row, "Back", "Atrás", back).custom_minimum_size.x = 100
+	pregame_button(row, "Back", "Atrás", selection_action("back", back)).custom_minimum_size.x = 100
 	var heading := add_label(row, title, 36, HUD_GOLD)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var step_label := add_label(row, "%02d / 03" % step_number, 18, HUD_MUTED)
@@ -2805,10 +2832,35 @@ func selection_layout(step_number: int, title: String, back: Callable) -> VBoxCo
 
 
 func selection_next(vb: VBoxContainer, id: String, title: String, action: Callable) -> Button:
-	var button := pregame_button(vb, id, title, action, true)
+	var button := pregame_button(vb, id, title, selection_action("confirm", action), true)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	button.custom_minimum_size.x = 190
 	return button
+
+
+func selection_action(cue: String, action: Callable) -> Callable:
+	return func():
+		play_sfx(cue)
+		action.call()
+
+
+# Track the highlighted tile separately from the confirmed choice (hover only previews).
+# Connect after initial focus/selection so opening a screen is quiet.
+func wire_selection_cursor(grid: GridContainer, initial: String) -> void:
+	grid.set_meta("cursor_tile", initial if not initial.is_empty() else str(grid.get_child(0).name))
+	for tile: Button in grid.get_children():
+		if tile.name == &"Random":
+			continue
+		var move := move_selection_cursor.bind(grid, str(tile.name))
+		tile.mouse_entered.connect(move)
+		tile.focus_entered.connect(move)
+
+
+func move_selection_cursor(grid: GridContainer, id: String) -> void:
+	if not grid.has_meta("cursor_tile") or grid.get_meta("cursor_tile") == id:
+		return
+	grid.set_meta("cursor_tile", id)
+	play_sfx("cursor")
 
 
 func selection_has_art(stems: Array) -> bool:
@@ -2821,8 +2873,8 @@ func selection_has_art(stems: Array) -> bool:
 func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable) -> Control:
 	var page := market_root()
 	screen_ribbon(page, title, Rect2(498, 26, 924, 232), 83, true)
-	selection_button(page, "Back", "Atrás", back, Rect2(64, 972, 284, 76))
-	selection_button(page, id, caption, forward, Rect2(1410, 958, 446, 94), true)
+	selection_button(page, "Back", "Atrás", selection_action("back", back), Rect2(64, 972, 284, 76))
+	selection_button(page, id, caption, selection_action("confirm", forward), Rect2(1410, 958, 446, 94), true)
 	return page
 
 
@@ -2937,6 +2989,7 @@ func show_market_character_select() -> void:
 	select_tile(grid, selected_character)
 	var selected := grid.get_node_or_null(NodePath(selected_character)) as Button
 	(selected if selected != null else grid.get_child(0)).grab_focus()
+	wire_selection_cursor(grid, selected_character)
 	restore_character_preview(preview)
 
 
@@ -3005,6 +3058,7 @@ func show_character_select() -> void:
 	pregame_tile(grid, "Random", "Al azar", null, "?", Vector2(110, 138),
 		func(): choose_character(Data.CHARACTERS.pick_random(), grid, preview, next))
 	restore_character_preview(preview)
+	wire_selection_cursor(grid, selected_character)
 
 
 func character_by_id(id: String) -> Dictionary:
@@ -3015,6 +3069,7 @@ func character_by_id(id: String) -> Dictionary:
 
 
 func choose_character(c: Dictionary, grid: GridContainer, preview: VBoxContainer, next: Button) -> void:
+	move_selection_cursor(grid, c["id"])
 	if selected_character != c["id"]:
 		selected_weapon = c["weapon"]
 	selected_character = c["id"]
@@ -3113,6 +3168,7 @@ func show_weapon_select() -> void:
 			choose_weapon.bind(wid, grid, preview))
 	choose_weapon(selected_weapon, grid, preview)
 	selection_next(vb, "Next", "Continuar", show_danger_select)
+	wire_selection_cursor(grid, selected_weapon)
 
 
 func show_market_weapon_select(c: Dictionary) -> void:
@@ -3144,6 +3200,7 @@ func show_market_weapon_select(c: Dictionary) -> void:
 		shop_panel(face, "chip_clase", Rect2(55, 285, 188, 29))
 		market_label(face, weapon_select_type(w), Rect2(55, 285, 188, 29), 18)
 	choose_weapon(selected_weapon, grid, preview)
+	wire_selection_cursor(grid, selected_weapon)
 
 
 func weapon_select_type(w: Dictionary) -> String:
@@ -3193,6 +3250,7 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 
 
 func choose_weapon(id: String, grid: GridContainer, preview: VBoxContainer) -> void:
+	move_selection_cursor(grid, id)
 	selected_weapon = id
 	select_tile(grid, id)
 	clear_children(preview)
@@ -3268,6 +3326,7 @@ func show_danger_select() -> void:
 		15, HUD_MUTED)
 	selection_next(vb, "Begin", "¡Empezar!",
 		func(): new_run(selected_character, selected_weapon, selected_danger))
+	wire_selection_cursor(grid, "Danger%d" % selected_danger)
 
 
 func show_market_danger_select() -> void:
@@ -3307,6 +3366,7 @@ func show_market_danger_select() -> void:
 		selection_fit(rules, area.size.x, 17, area.size.y)
 		rules.size = area.size
 	show_danger_preview(selected_danger, grid)
+	wire_selection_cursor(grid, "Danger%d" % selected_danger)
 
 
 func show_danger_preview(danger: int, grid: GridContainer) -> void:
@@ -3318,6 +3378,7 @@ func show_danger_preview(danger: int, grid: GridContainer) -> void:
 
 
 func choose_danger(danger: int, grid: GridContainer) -> void:
+	move_selection_cursor(grid, "Danger%d" % danger)
 	selected_danger = danger
 	show_danger_preview(danger, grid)
 	if settings["danger"] != danger:
@@ -4377,6 +4438,7 @@ func set_run_paused(value: bool) -> void:
 		clear_ui()
 		options_from_pause = false
 	paused = value
+	sync_music()
 	banner_layer.visible = not paused
 	if paused:
 		show_pause()
@@ -4587,6 +4649,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			choose_danger(danger, grid)
 			grid.get_child(danger).grab_focus()
 			get_viewport().set_input_as_handled()
+		elif state in ["select_character", "select_weapon"] and event.keycode >= KEY_1 and event.keycode <= KEY_9:
+			var grid_name := "CharacterGrid" if state == "select_character" else "WeaponGrid"
+			var grid := screen_ui.find_child(grid_name, true, false) as GridContainer
+			var index: int = event.keycode - KEY_1
+			if index < grid.get_child_count():
+				var tile := grid.get_child(index) as Button
+				if tile.name != &"Random":
+					tile.grab_focus()
+					tile.pressed.emit()
+					get_viewport().set_input_as_handled()
 		elif state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			if choose_upgrade(event.keycode - KEY_1):
 				get_viewport().set_input_as_handled()
