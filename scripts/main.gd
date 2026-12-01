@@ -2694,7 +2694,11 @@ func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
 			var text: Rect2 = Data.CREDIT_PLATE_AREAS["text"]
 			var writing_width := text.size.x - (640 - plate.size.x)
 			market_label(plate, str(i + 1), Rect2(badge.position.x, 0, badge.size.x, height), 40, MARKET_INK).name = "Badge"
-			var member := market_label(plate, members[i]["name"], Rect2(text.position.x, height * 0.12, writing_width - 12, height * 0.45), 27, MARKET_INK)
+			var has_role: bool = not String(members[i]["role"]).is_empty()
+			var name_size := clampi(int(27.0 * 24.0 / maxi(24, String(members[i]["name"]).length())), 20, 27)
+			# Without a role line the name is centered vertically in the plate.
+			var name_rect := Rect2(text.position.x, height * 0.12, writing_width - 12, height * 0.45) if has_role 				else Rect2(text.position.x, 0, writing_width - 12, height)
+			var member := market_label(plate, members[i]["name"], name_rect, name_size, MARKET_INK)
 			member.name = "MemberName"
 			member.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 			member.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

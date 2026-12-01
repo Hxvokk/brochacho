@@ -1421,13 +1421,13 @@ func test_market_screens(m) -> void:
 		and areas.size() == 2 and areas.values().all(func(area): return area.has_area() and safe.encloses(area)),
 		"member plate has valid nine-slice margins and safe badge/text areas")
 	var members: Array = constants.get("CREDITS_MEMBERS", [])
-	check(members.size() == 4 and members.all(func(person):
-		return person == {"name": "NOMBRE DEL INTEGRANTE", "role": "ROL"}), "credits data has four placeholders")
+	check(members.size() == 2 and members[0]["name"] == "Orlando Medina Guzmán"
+		and members[1]["name"] == "Jesús Miguel Vergara Rodríguez", "credits data lists the two real team members")
 	var original_size := root.size
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
 		root.size = target
-		for count in [1, 4, 6]:
-			if count == 4:
+		for count in [1, members.size(), 6]:
+			if count == members.size():
 				m.show_menu()
 				m.ui.find_child("Credits", true, false).pressed.emit()
 			elif not members.is_empty():
