@@ -7,6 +7,7 @@ var failures := 0
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 # --props captures the destructible scenery, hit feedback and loot.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
+# --weapon-classes captures only the class shop, weapon detail and pause panel.
 func snap(name: String) -> void:
 	await process_frame
 	await process_frame
@@ -31,6 +32,8 @@ func _initialize() -> void:
 		await snap_props(m)
 	elif "--new-enemies" in args:
 		await snap_new_enemies(m)
+	elif "--weapon-classes" in args:
+		await snap_weapon_classes(m)
 	elif "--density" in args and "--arena" in args:
 		measure_density(m)
 	elif OS.get_environment("BROCHACHO_SHOT_T24") == "1":
@@ -409,6 +412,33 @@ func snap_gameplay(m) -> void:
 		m.run["p"]["hp"] = 40.0
 		m.step(0.05, Vector2.ZERO)
 	await snap("boss")
+
+
+func snap_weapon_classes(m) -> void:
+	m.set_process(false)
+	m.new_run("pastor", "cuchillo")
+	m.end_wave()
+	m.run["coins"] = 240
+	for id in ["trompo_giratorio", "pinas", "escopeta_tortillas"]:
+		var w: Dictionary = Data.WEAPONS[id]
+		m.run["offers"][0] = m.make_offer("weapon", w, w["price"])
+		if not m.buy(0):
+			failures += 1
+			push_error("Could not equip class capture weapon %s" % id)
+			return
+	var offers := []
+	for id in ["cuchillo", "escopeta_tortillas", "bomba_salsa_roja", "hacha_carnicero"]:
+		var w: Dictionary = Data.WEAPONS[id]
+		offers.append(m.make_offer("weapon", w, w["price"]))
+	m.run["offers"] = offers
+	m.run["msg"] = ""
+	m.show_shop()
+	await snap("shop_classes")
+	m.ui.find_child("WeaponSlot0", true, false).pressed.emit()
+	await snap("shop_class_detail")
+	m.start_wave()
+	m.set_run_paused(true)
+	await snap("pause_classes")
 
 
 func snap_harvest_shop(m) -> void:

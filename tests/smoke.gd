@@ -131,9 +131,11 @@ func test_boss_balance(m, id: String) -> void:
 	m.run["bonus"]["armor"] = 23.0
 	m.run["bonus"]["regen"] = 1.6
 	m.run["p"]["hp"] = m.max_hp()
-	m.run["weapons"] = []
 	for wid in ["machete_adobo", "trompo_giratorio", "pinas", "dardos_cilantro", "escopeta_tortillas"]:
-		m.run["weapons"].append(m.weapon_slot(wid, 2 if wid in ["pinas", "machete_adobo"] else 1, 0))
+		var w: Dictionary = Data.WEAPONS[wid]
+		m.run["offers"] = [m.make_offer("weapon", w, 0, 2 if wid in ["pinas", "machete_adobo"] else 1)]
+		m.buy(0)
+	m.recycle(0) # Remove the starter; retain the original five-weapon balance build.
 	var seconds := 0.0
 	while seconds < 45.0 and m.state == "wave" and e["hp"] > 0:
 		var p: Vector2 = m.run["p"]["pos"]
@@ -685,6 +687,7 @@ func _initialize() -> void:
 	test_timed_enemy_cap(m)
 	await test_t24(m)
 	test_props(m)
+	await test_weapon_classes(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -696,6 +699,121 @@ func _initialize() -> void:
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func test_weapon_classes(m) -> void:
+	var data_script: Script = Data
+	var classes: Dictionary = data_script.get_script_constant_map().get("WEAPON_CLASSES", {})
+	var expected := {
+		"utensilios": ["Utensilios", "melee_dmg", {2: 0.06, 4: 0.12, 6: 0.20}],
+		"picantes": ["Picantes", "crit", {2: 0.04, 4: 0.08, 6: 0.12}],
+		"callejeras": ["Callejeras", "ranged_dmg", {2: 0.06, 4: 0.12, 6: 0.20}],
+		"pesadas": ["Pesadas", "armor", {2: 2.0, 4: 4.0, 6: 7.0}],
+		"curativas": ["Curativas", "regen", {2: 1.0, 4: 2.0, 6: 3.0}],
+		"veloces": ["Veloces", "atk_speed", {2: 0.05, 4: 0.10, 6: 0.16}],
+	}
+	var metadata_ok := classes.size() == expected.size()
+	for id in expected:
+		var c: Dictionary = classes.get(id, {})
+		var rule: Array = expected[id]
+		metadata_ok = metadata_ok and c.get("id") == id and c.get("name") == rule[0] \
+			and not str(c.get("emoji", "")).is_empty() and c.get("color") is Color \
+			and not str(c.get("desc", "")).is_empty() and c.get("stat") == rule[1] and c.get("bonuses") == rule[2]
+	check(metadata_ok, "T25: six classes have metadata and exact, ascending 2/4/6 bonuses")
+	var assigned := {}
+	var coverage := {}
+	var assignment_ok := Data.WEAPONS.size() == 40
+	for w in Data.WEAPONS.values():
+		var id = w.get("class")
+		assignment_ok = assignment_ok and id is String and expected.has(id)
+		assigned[id] = assigned.get(id, 0) + 1
+		var by_owner: Dictionary = coverage.get_or_add(w["owner"], {})
+		by_owner[id] = true
+	for id in expected:
+		assignment_ok = assignment_ok and int(assigned.get(id, 0)) in range(5, 10)
+	for hero in Data.CHARACTERS:
+		assignment_ok = assignment_ok and coverage.get(hero["id"], {}).size() >= 3
+	check(assignment_ok, "T25: 40 weapons have one valid class, 5–9 per class and at least three classes per hero")
+
+	var tiers_ok := true
+	for id in expected:
+		var candidates: Array = Data.WEAPONS.values().filter(func(w): return w.get("class") == id)
+		if candidates.is_empty() or not m.has_method("effective_stat"):
+			tiers_ok = false
+			continue
+		var w: Dictionary = candidates[0]
+		m.new_run(w["owner"], w["id"])
+		m.end_wave()
+		m.run["coins"] = 10000
+		var stat: String = expected[id][1]
+		var bonuses: Dictionary = expected[id][2]
+		var base: float = m.run["ch"]["stats"].get(stat, 0.0)
+		for count in range(1, 7):
+			if count > 1:
+				var bought := buy_class_test_weapon(m, w)
+				tiers_ok = tiers_ok and bought
+			var delta: float = bonuses.get(count - count % 2, 0.0)
+			tiers_ok = tiers_ok and is_equal_approx(m.effective_stat(stat), base + delta)
+		var combined_at_cap := buy_class_test_weapon(m, w)
+		tiers_ok = tiers_ok and combined_at_cap and m.run["weapons"].size() == 6 \
+			and is_equal_approx(m.effective_stat(stat), base + bonuses[6])
+	check(tiers_ok, "T25: all six effective stats follow the highest tier at 1–6 slots including duplicates and at-cap auto-combine")
+
+	m.new_run("pastor", "cuchillo")
+	m.end_wave()
+	m.run["coins"] = 10000
+	m.apply_stat_mods({"melee_dmg": 0.001})
+	var knife: Dictionary = Data.WEAPONS["cuchillo"]
+	var prior: float = m.weapon_damage(knife)
+	var bought := buy_class_test_weapon(m, knife)
+	var active: float = m.weapon_damage(knife)
+	var recycled: bool = m.recycle(1)
+	var rejected: bool = not m.recycle(0)
+	check(bought and active > prior and recycled and rejected and m.weapon_damage(knife) == prior,
+		"T25: buying then recycling restores exact damage; rejecting last-slot recycling leaves damage unchanged")
+	bought = buy_class_test_weapon(m, knife)
+	active = m.weapon_damage(knife)
+	var merged: bool = m.combine(0)
+	check(bought and active > prior and merged and m.run["weapons"].size() == 1 and m.weapon_damage(knife) == prior,
+		"T25: a manual merge reduces two copies to one class slot")
+
+	buy_class_test_weapon(m, knife)
+	var ability_active: bool = m.weapon_damage(knife) > prior
+	m.run["offers"] = [m.make_offer("weapon", knife, 0)]
+	m.show_shop()
+	var card := m.ui.find_child("WeaponClassTag", true, false) as Label
+	var count_label := m.ui.find_child("ShopClass_utensilios", true, false) as Label
+	var bonus_caption := Data.mod_text("melee_dmg", 0.06)
+	var number := m.ui.find_child("StatValue_melee_dmg", true, false) as Label
+	var slot := m.ui.find_child("WeaponSlot0", true, false) as Button
+	if slot != null:
+		slot.pressed.emit()
+	var detail := m.ui.find_child("WeaponDetailClass", true, false) as Label
+	var color: Color = classes.get("utensilios", {}).get("color", Color.TRANSPARENT)
+	check(card != null and card.text.contains("Utensilios") and card.get_theme_color("font_color") == color \
+		and count_label != null and count_label.text.contains("2/6") and count_label.text.contains(bonus_caption) and count_label.get_theme_color("font_color") == color \
+		and detail != null and detail.text == card.text and detail.get_theme_color("font_color") == color \
+		and slot.tooltip_text.contains(card.text) and number != null and number.text == Data.stat_value("melee_dmg", 0.061),
+		"T25: shop card, tooltip, detail, Clases strip and effective stats expose the class and bonus")
+	m.start_wave()
+	m.set_run_paused(true)
+	var pause_class := m.ui.find_child("PauseClass_utensilios", true, false) as Label
+	check(pause_class != null and pause_class.text.contains("Utensilios") and pause_class.text.contains(bonus_caption),
+		"T25: pause lists the active class bonus")
+	var restart := m.ui.find_child("Restart", true, false) as Button
+	restart.pressed.emit()
+	check(ability_active and m.weapon_damage(knife) == knife["dmg"], "T25: restart clears active set bonuses")
+	m.end_wave()
+	buy_class_test_weapon(m, knife)
+	ability_active = m.weapon_damage(knife) > knife["dmg"]
+	m.new_run("pastor")
+	check(ability_active and m.weapon_damage(knife) == knife["dmg"], "T25: new_run clears active set bonuses")
+	await process_frame
+
+
+func buy_class_test_weapon(m, w: Dictionary) -> bool:
+	m.run["offers"][0] = m.make_offer("weapon", w, 0)
+	return m.buy(0)
+
 
 func test_props(m) -> void:
 	var expected := {

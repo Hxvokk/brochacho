@@ -497,6 +497,7 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 		"particles": [], "shake": 0.0, "aim": 0.0, "visual_t": 0.0,
 		"offers": [], "items": {}, "item_perks": {}, "coin_carry": 0.0, "rerolls": 0, "msg": "",
 	}
+	recompute_weapon_classes()
 	start_wave()
 
 
@@ -825,7 +826,7 @@ func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary) -> v
 	if e["hp"] <= 0:
 		return
 	var bonus: Dictionary = run["bonus"]
-	var crit := roll_chance(bonus["crit"])
+	var crit := roll_chance(effective_stat("crit"))
 	dmg *= 2.0 if crit else 1.0
 	if e["id"] < 0:
 		damage_prop(e, dmg, crit)
@@ -848,8 +849,8 @@ func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary) -> v
 
 # ------------------------------------------------------------------ weapons
 func weapon_damage(w: Dictionary) -> float:
-	var b: Dictionary = run["bonus"]
-	var m: float = 1.0 + b["dmg"] + (b["ranged_dmg"] if w["type"] == "ranged" else b["melee_dmg"])
+	var stat := "ranged_dmg" if w["type"] == "ranged" else "melee_dmg"
+	var m: float = 1.0 + run["bonus"]["dmg"] + effective_stat(stat)
 	return maxf(1.0, w["dmg"] * m)
 
 
@@ -875,7 +876,7 @@ func nearest_target(targets: Array, reach := INF, melee := false) -> Dictionary:
 func fire_weapons(dt: float) -> void:
 	var near := nearest_enemy()
 	var pp: Vector2 = run["p"]["pos"]
-	var aspd := maxf(0.1, 1.0 + run["bonus"]["atk_speed"])
+	var aspd := maxf(0.1, 1.0 + effective_stat("atk_speed"))
 	var idle_aim: float = PI if run["p"]["face"] < 0.0 else 0.0
 	run["aim"] = idle_aim if near.is_empty() else (near["e"]["pos"] - pp).angle()
 	var slots: Array = run["weapons"]
@@ -1084,7 +1085,7 @@ func hurt_player(damage: float) -> void:
 	if combat_rng.randf() < clampf(run["bonus"]["dodge"], 0.0, 0.60):
 		add_floater(p["pos"] + Vector2(0, -20), "ESQUIVA", "dodge")
 		return
-	var armor: float = run["bonus"]["armor"]
+	var armor := effective_stat("armor")
 	var multiplier := 15.0 / (15.0 + absf(armor))
 	if armor < 0.0:
 		multiplier = 2.0 - multiplier
@@ -1385,7 +1386,7 @@ func step(dt: float, dir: Vector2) -> void:
 	if dir.x != 0.0:
 		p["face"] = signf(dir.x)
 	p["inv"] = maxf(0.0, p["inv"] - dt)
-	p["hp"] = minf(max_hp(), p["hp"] + run["bonus"]["regen"] * dt)
+	p["hp"] = minf(max_hp(), p["hp"] + effective_stat("regen") * dt)
 
 	run["time_left"] -= dt
 	run["spawn_t"] -= dt
@@ -1716,6 +1717,32 @@ func make_offer(kind: String, ref: Dictionary, base: int, tier := 1) -> Dictiona
 	return offer
 
 
+func class_bonus_at(weapon_class: Dictionary, count: int) -> float:
+	for threshold in [6, 4, 2]:
+		if count >= threshold:
+			return weapon_class["bonuses"][threshold]
+	return 0.0
+
+
+func recompute_weapon_classes() -> void:
+	var counts := {}
+	for slot in run["weapons"]:
+		var id: String = Data.WEAPONS[slot["id"]]["class"]
+		counts[id] = counts.get(id, 0) + 1
+	var bonuses := {}
+	for id in counts:
+		var weapon_class: Dictionary = Data.WEAPON_CLASSES[id]
+		var stat: String = weapon_class["stat"]
+		bonuses[stat] = bonuses.get(stat, 0.0) + class_bonus_at(weapon_class, counts[id])
+	# Keep derived bonuses apart from permanent mods so removing a slot cannot accumulate rounding error.
+	run["class_counts"] = counts
+	run["class_bonus"] = bonuses
+
+
+func effective_stat(key: String) -> float:
+	return run["bonus"].get(key, 0.0) + run["class_bonus"].get(key, 0.0)
+
+
 func weapon_slot(id: String, tier: int, paid: int) -> Dictionary:
 	return {"id": id, "tier": tier, "t": 0.0, "paid": paid}
 
@@ -1751,6 +1778,7 @@ func combine(i: int) -> bool:
 	var partner := matching_weapon(slots[i], i)
 	promote_weapon(mini(i, partner))
 	slots.remove_at(maxi(i, partner))
+	recompute_weapon_classes()
 	run["msg"] = "Combinaste dos armas."
 	return true
 
@@ -1769,6 +1797,7 @@ func recycle(i: int) -> bool:
 		return false
 	var refund := recycle_value(slots[i])
 	slots.remove_at(i)
+	recompute_weapon_classes()
 	run["coins"] += refund
 	run["msg"] = "Reciclaste un arma por %d monedas." % refund
 	return true
@@ -1807,6 +1836,7 @@ func buy(i: int) -> bool:
 			combined = true
 		else:
 			run["weapons"].append(slot)
+		recompute_weapon_classes()
 	else:
 		if at_item_cap(ref):
 			run["msg"] = "Ya alcanzaste el límite de %s." % ref["name"]
@@ -2597,6 +2627,7 @@ func shop_card(parent: Control, i: int) -> void:
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if is_weapon:
 		shop_line(body, weapon_tier_tag(ref, tier), 12, accent).name = "WeaponTierTag"
+		add_weapon_class_tag(body, ref, "WeaponClassTag")
 	else:
 		shop_line(body, "Objeto · %s" % Data.RARITY_NAMES[ref["rarity"] - 1], 13, accent)
 	var stats := VBoxContainer.new()
@@ -2659,12 +2690,48 @@ func tier_weapon_art(parent: Control, w: Dictionary, tier: int, extent: Vector2)
 	return art
 
 
+func class_caption(weapon_class: Dictionary) -> String:
+	return "%s %s" % [weapon_class["emoji"], weapon_class["name"]]
+
+
+func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> void:
+	var weapon_class: Dictionary = Data.WEAPON_CLASSES[w["class"]]
+	shop_line(parent, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
+
+
+func add_class_summary(parent: Control, active_only: bool) -> void:
+	var title := "Clases activas" if active_only else "Clases"
+	var prefix := "PauseClass_" if active_only else "ShopClass_"
+	var section := VBoxContainer.new()
+	section.add_theme_constant_override("separation", 2)
+	for id in Data.WEAPON_CLASSES:
+		var count: int = run["class_counts"].get(id, 0)
+		if count == 0:
+			continue
+		var weapon_class: Dictionary = Data.WEAPON_CLASSES[id]
+		var bonus := class_bonus_at(weapon_class, count)
+		if active_only and bonus == 0.0:
+			continue
+		if section.get_child_count() == 0:
+			shop_line(section, title, 14, HUD_GOLD)
+		var caption := class_caption(weapon_class)
+		if not active_only:
+			caption += "  %d/%d" % [count, Data.MAX_WEAPONS]
+		if bonus > 0.0:
+			caption += "  ·  " + Data.mod_text(weapon_class["stat"], bonus)
+		shop_line(section, caption, 13, weapon_class["color"] if bonus > 0.0 else HUD_MUTED).name = prefix + id
+	if section.get_child_count() > 0:
+		parent.add_child(section)
+	else:
+		section.free()
+
+
 func add_weapon_stats(parent: Control, w: Dictionary) -> void:
-	var bonus: Dictionary = run["bonus"]
+	var crit := effective_stat("crit")
 	shop_line(parent, "Daño: %.1f" % weapon_damage(w), 13, STAT_POSITIVE)
-	if bonus["crit"] > 0:
-		shop_line(parent, "Crítico ×2: %s" % Data.stat_value("crit", minf(1.0, bonus["crit"])), 13, STAT_POSITIVE)
-	shop_line(parent, "Recarga: %.2f s" % (w["cd"] / maxf(0.1, 1.0 + bonus["atk_speed"])), 13, STAT_POSITIVE)
+	if crit > 0:
+		shop_line(parent, "Crítico ×2: %s" % Data.stat_value("crit", minf(1.0, crit)), 13, STAT_POSITIVE)
+	shop_line(parent, "Recarga: %.2f s" % (w["cd"] / maxf(0.1, 1.0 + effective_stat("atk_speed"))), 13, STAT_POSITIVE)
 	shop_line(parent, "Alcance: %d px" % w["range"], 13, STAT_POSITIVE)
 	if w["type"] == "ranged":
 		shop_line(parent, "Velocidad: %d px/s" % w["speed"], 13, STAT_POSITIVE)
@@ -2700,20 +2767,24 @@ func shop_inventory(parent: Control) -> void:
 		var caption := "Armas (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS] if is_weapon else "Objetos"
 		shop_line(content, caption, 20, HUD_GOLD)
 		var grid := GridContainer.new()
-		grid.columns = 3 if is_weapon else 7
-		content.add_child(grid)
+		grid.columns = 2 if is_weapon else 7
 		if is_weapon:
+			var equipped := HBoxContainer.new()
+			equipped.add_theme_constant_override("separation", 10)
+			content.add_child(equipped)
+			equipped.add_child(grid)
 			for i in run["weapons"].size():
 				var slot: Dictionary = run["weapons"][i]
 				var w: Dictionary = Data.WEAPONS[slot["id"]]
 				var tier: int = slot.get("tier", 1)
 				var tile := pregame_button(grid, "WeaponSlot%d" % i, "", open_weapon_popup.bind(i))
-				tile.custom_minimum_size = Vector2(72, 44)
-				tile.tooltip_text = "%s\n%s" % [w["name"], weapon_tier_tag(w, tier)]
+				tile.custom_minimum_size = Vector2(72, 40)
+				tile.tooltip_text = "%s\n%s\n%s" % [w["name"], weapon_tier_tag(w, tier), class_caption(Data.WEAPON_CLASSES[w["class"]])]
 				frame_weapon_button(tile, Data.RARITY_COLORS[tier - 1])
-				tier_weapon_art(tile, w, tier, Vector2(52, 37)).position = Vector2(10, 3)
-			shop_line(content, "Elige un arma para gestionarla.", 13, HUD_MUTED)
+				tier_weapon_art(tile, w, tier, Vector2(52, 37)).position = Vector2(10, 1)
+			add_class_summary(equipped, false)
 		else:
+			content.add_child(grid)
 			if run["items"].is_empty():
 				shop_line(content, "Aún no tienes objetos.", 14, HUD_MUTED)
 			for item in Data.ITEMS:
@@ -2750,6 +2821,7 @@ func open_weapon_popup(i: int) -> void:
 	heading.add_child(titles)
 	shop_line(titles, w["name"], 16, Color.WHITE)
 	shop_line(titles, weapon_tier_tag(w, tier), 13, accent)
+	add_weapon_class_tag(titles, w, "WeaponDetailClass")
 	var stats := VBoxContainer.new()
 	stats.add_theme_constant_override("separation", 2)
 	body.add_child(stats)
@@ -2849,13 +2921,13 @@ func build_stats(panel: Control, width: float) -> void:
 		for key in groups[i]:
 			var line := HBoxContainer.new()
 			entries.add_child(line)
-			var value: float = harvest_income() if key == "harvest" else run["bonus"].get(key, 0.0)
+			var value: float = harvest_income() if key == "harvest" else effective_stat(key)
 			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], 13, HUD_MUTED)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var number := Data.stat_value(key, value) if key != "level" else str(run["level"])
 			if key == "hp":
 				number = str(roundi(max_hp()))
-			add_label(line, number, 13, stat_color(value))
+			add_label(line, number, 13, stat_color(value)).name = "StatValue_" + key
 	tabs.current_tab = stats_tab
 	tabs.tab_changed.connect(func(index: int): stats_tab = index)
 
@@ -2979,6 +3051,7 @@ func show_pause() -> void:
 		weapons.add_child(row)
 		tier_weapon_art(row, w, slot.get("tier", 1), Vector2(36, 34))
 		add_label(row, w["name"], 14)
+	add_class_summary(weapons, true)
 
 	build_stats(pause_box(columns, Color("202f2d"), 12), 220)
 	add_label(body, "P / Esc para continuar", 14, HUD_MUTED)
