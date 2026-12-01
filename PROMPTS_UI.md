@@ -483,17 +483,17 @@ Using the attached UI mockup as the exact style reference (same palette, outline
 
 | Pieza | Archivo | Hecho |
 |---|---|---|
-| Panel de vida, nivel y monedas | `hud_panel_vida.png` | ⏳ |
-| Marco de barra (vida y XP) | `hud_barra_marco.png` | ⏳ |
-| Ícono de vida | `hud_corazon.png` | ⏳ |
-| Ícono de moneda | `hud_moneda.png` | ⏳ |
-| Chapa de nivel | `hud_chapa_nivel.png` | ⏳ |
-| Panel de ronda y cuenta regresiva | `hud_panel_ronda.png` | ⏳ |
-| Listón de «RONDA» | `hud_liston_ronda.png` | ⏳ |
-| Panel vertical de progreso | `hud_cadena_panel.png` | ⏳ |
-| Nodo de progreso vacío | `hud_nodo_vacio.png` | ⏳ |
-| Nodo de progreso completado | `hud_nodo_lleno.png` | ⏳ |
-| Calavera de «ronda final» | `hud_calavera_final.png` | ⏳ |
+| Panel de vida, nivel y monedas | `hud_panel_vida.png` | ✅ |
+| Marco de barra (vida y XP) | `hud_barra_marco.png` | ✅ |
+| Ícono de vida | `hud_corazon.png` | ✅ |
+| Ícono de moneda | `hud_moneda.png` | ✅ |
+| Chapa de nivel | `hud_chapa_nivel.png` | ✅ |
+| Panel de ronda y cuenta regresiva | `hud_panel_ronda.png` | ✅ |
+| Listón de «RONDA» | `hud_liston_ronda.png` | ✅ |
+| Panel vertical de progreso | `hud_cadena_panel.png` | ✅ |
+| Nodo de progreso vacío | `hud_nodo_vacio.png` | ✅ |
+| Nodo de progreso completado | `hud_nodo_lleno.png` | ✅ |
+| Calavera de «ronda final» | `hud_calavera_final.png` | ✅ |
 | Barra de cabecera de la tienda | `tienda_cabecera.png` | ⏳ |
 | Placa de título tipo pergamino | `tienda_titulo_pergamino.png` | ⏳ |
 | Botón dorado grande (SIGUIENTE RONDA y precios) | `tienda_boton_dorado.png` | ⏳ |

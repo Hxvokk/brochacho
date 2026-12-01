@@ -542,6 +542,7 @@ func _initialize() -> void:
 	test_display_geometry(m)
 	await test_menu_skin(m)
 	test_polish(m)
+	test_textured_hud(m)
 	test_follow_density(m)
 	test_entity_contact(m)
 	await test_media(m)
@@ -2747,6 +2748,91 @@ func test_effects(m) -> void:
 			and is_equal_approx(m.run["p"]["hp"], 32.0), "salsa explosion damages multiple enemies and heals once")
 	else:
 		check(false, "healing salsa weapon exists")
+
+func test_textured_hud(m) -> void:
+	const SIZES := {"panel_vida": Vector2i(480, 200), "barra_marco": Vector2i(640, 64),
+		"corazon": Vector2i(96, 96), "moneda": Vector2i(96, 96), "chapa_nivel": Vector2i(144, 48),
+		"panel_ronda": Vector2i(300, 180), "liston_ronda": Vector2i(248, 80),
+		"cadena_panel": Vector2i(56, 336), "nodo_vacio": Vector2i(96, 96),
+		"nodo_lleno": Vector2i(96, 96), "calavera_final": Vector2i(96, 96)}
+	var assets_fit := true
+	for stem in SIZES:
+		var path := "res://assets/ui/hud/%s.png" % stem
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		assets_fit = assets_fit and texture != null and Vector2i(texture.get_size()) == SIZES[stem]
+	check(assets_fit, "HUD imports all eleven textures at their game sizes")
+	var data: Dictionary = (Data as Script).get_script_constant_map()
+	var slices: Dictionary = data.get("HUD_MARGINS", {})
+	var areas: Dictionary = data.get("HUD_AREAS", {})
+	var slices_fit := slices.size() == 4
+	for stem in ["panel_vida", "barra_marco", "panel_ronda", "cadena_panel"]:
+		var size: Vector2i = SIZES[stem]
+		var margin: Vector4i = slices.get(stem, Vector4i.ZERO)
+		slices_fit = slices_fit and margin.x > 0 and margin.y > 0 and margin.z > 0 and margin.w > 0 \
+			and margin.x + margin.z < size.x and margin.y + margin.w < size.y
+	var areas_fit := true
+	for stem in ["barra_marco", "chapa_nivel", "liston_ronda", "panel_ronda"]:
+		var area: Rect2 = areas.get(stem, Rect2())
+		areas_fit = areas_fit and area.has_area() and Rect2(Vector2.ZERO, Vector2(SIZES[stem])).encloses(area)
+	var trough: Rect2 = areas.get("barra_marco", Rect2())
+	var rim: Vector4i = slices.get("barra_marco", Vector4i.ZERO)
+	check(slices_fit and areas_fit and trough.position.x <= rim.x and trough.position.y <= rim.y
+		and trough.end.x >= 640 - rim.z and trough.end.y >= 64 - rim.w,
+		"HUD measured slice margins, trough, star slot and text areas fit the art")
+	var fill := Callable(m, "hud_fill_width")
+	var fills_fit := fill.is_valid()
+	if fills_fit:
+		for width in [300.0, 180.0]:
+			for example in [[-2, 0.0], [0, 0.0], [10, 0.25], [40, 1.0], [60, 1.0]]:
+				fills_fit = fills_fit and is_equal_approx(fill.call(width, example[0], 40), width * example[1])
+	check(fills_fit, "HUD health and XP widths handle zero, partial, full and clamped fill")
+	var ribbon := Callable(m, "hud_ribbon_text")
+	var timer := Callable(m, "hud_countdown_text")
+	check(ribbon.is_valid() and timer.is_valid() and ribbon.call(5) == "RONDA 5"
+		and ribbon.call(10) == "RONDA 10" and timer.call(50.1) == "51"
+		and timer.call(-0.1) == "0" and timer.call(INF) == "JEFE", "HUD ribbon, ceiling countdown and boss text")
+	var node_state := Callable(m, "hud_progress_state")
+	var nodes_fit := node_state.is_valid()
+	if nodes_fit:
+		for wave in [1, 5, 10]:
+			for node in range(1, 11):
+				var expected := 1 if node == wave else (2 if node < wave else 0)
+				nodes_fit = nodes_fit and node_state.call(node, wave) == expected
+	check(nodes_fit, "HUD progress distinguishes all ten nodes at rounds 1, 5 and 10")
+	var reserve := Callable(m, "hud_reserve_text")
+	check(reserve.is_valid() and reserve.call(-1) == "" and reserve.call(0) == ""
+		and reserve.call(19) == "x2: 19", "HUD only shows a positive coin reserve")
+	var uses_art := Callable(m, "hud_uses_textures")
+	var loader := Callable(m, "load_hud_art")
+	var fallback_works: bool = loader.is_valid() and uses_art.is_valid() and uses_art.call()
+	if fallback_works:
+		loader.call("res://assets/ui/hud/not-present")
+		fallback_works = not uses_art.call()
+		loader.call()
+		fallback_works = fallback_works and uses_art.call()
+	check(fallback_works, "HUD chooses legacy rendering when a required texture is missing")
+	var bounds := Callable(m, "hud_bounds")
+	var fit := bounds.is_valid()
+	var avoids := fit
+	if fit:
+		for size in [Vector2(1920, 1080), Vector2(1280, 720)]:
+			for part in [&"vitals", &"round", &"rail", &"boss"]:
+				var rect: Rect2 = bounds.call(part, size)
+				fit = fit and rect.has_area() and Rect2(Vector2.ZERO, size).encloses(rect) \
+					and rect.size.x <= size.x * 0.25 and rect.size.y <= size.y * 0.2
+				var clearance: float = 60.0 * size.y / 1080.0
+				var inside := rect.get_center()
+				match part:
+					&"vitals": inside.x = rect.end.x + clearance
+					&"rail": inside.y = rect.end.y + clearance
+					_: inside.x = rect.position.x - clearance
+				for player_at in [rect.get_center(), inside]:
+					var moved: Rect2 = bounds.call(part, size, player_at)
+					avoids = avoids and Rect2(Vector2.ZERO, size).encloses(moved) \
+						and not moved.grow(clearance).has_point(player_at)
+	check(fit, "HUD rects fit the viewport and size caps at 1080p and 720p")
+	check(avoids, "HUD shifts away from the player at a clamped camera edge")
+
 
 func test_follow_density(m) -> void:
 	var replay := preload("res://tests/shot.gd")

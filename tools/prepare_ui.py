@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades or --card-frames
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames or --hud
 """
 from collections import deque
 from pathlib import Path
@@ -92,6 +92,32 @@ def prepare_card_frames():
         frame.save(OUT / f"card_frame_{tier}.png", optimize=True)
 
 
+def prepare_hud():
+    folder = OUT / "hud"
+    folder.mkdir(parents=True, exist_ok=True)
+    sizes = {"panel_vida": (480, 200), "barra_marco": (640, 64),
+             "chapa_nivel": (144, 48), "panel_ronda": (300, 180),
+             "liston_ronda": (248, 80), "cadena_panel": (56, 336)}
+    icons = ("corazon", "moneda", "nodo_vacio", "nodo_lleno", "calavera_final")
+    for stem, size in (*sizes.items(), *((name, (96, 96)) for name in icons)):
+        art = trim(source(f"piezas/hud_{stem}"))
+        if stem in icons:
+            art.thumbnail(size, RESAMPLE)
+            texture = Image.new("RGBA", size)
+            texture.paste(art, ((size[0] - art.width) // 2, (size[1] - art.height) // 2))
+        else:
+            texture = art.resize(size, RESAMPLE)
+        # All pieces have dark outlines. Remove gray RGB from the near-zero
+        # fringe but preserve coverage, including the chain ends on node tiles.
+        pixels = texture.load()
+        for y in range(texture.height):
+            for x in range(texture.width):
+                r, g, b, a = pixels[x, y]
+                if a < 24:
+                    pixels[x, y] = (r * a // 24, g * a // 24, b * a // 24, a)
+        texture.save(folder / f"{stem}.png", optimize=True)
+
+
 def prepare_new_upgrades():
     for name in ("salsa", "monedero", "paso_ligero"):
         with Image.open(ROOT / "assets/icons" / f"{name}.png") as im:
@@ -130,5 +156,7 @@ if __name__ == "__main__":
         prepare_new_upgrades()
     elif sys.argv[1:] == ["--card-frames"]:
         prepare_card_frames()
+    elif sys.argv[1:] == ["--hud"]:
+        prepare_hud()
     else:
         main()

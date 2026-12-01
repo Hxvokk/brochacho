@@ -95,6 +95,12 @@ var arena_marks: Array[PackedVector2Array] = []
 var arena_stones: Array[Rect2] = []
 const HUD_GOLD := Color("f1c878")
 const HUD_MUTED := Color("a2b4aa")
+const HUD_FOLDER := "res://assets/ui/hud"
+const HUD_PIECES := [&"panel_vida", &"barra_marco", &"corazon", &"moneda", &"chapa_nivel",
+	&"panel_ronda", &"liston_ronda", &"cadena_panel", &"nodo_vacio", &"nodo_lleno", &"calavera_final"]
+var hud_art := {}
+var hud_slices := {}
+var hud_bold: FontVariation
 const SWING_TIME := 0.18
 const THRUST_OUT := 0.08
 const THRUST_HOLD := 1.0 / 60.0
@@ -134,6 +140,10 @@ func _ready() -> void:
 	readable_body.variation_opentype = {weight: 550}
 	ui_theme.default_font = readable_body
 	display_font = optional_font("res://assets/fonts/Bangers-Regular.ttf")
+	hud_bold = FontVariation.new()
+	hud_bold.base_font = body_font
+	hud_bold.variation_opentype = {weight: 900}
+	load_hud_art()
 	if DisplayServer.get_name() == "headless":
 		tamal_rng.seed = 4712
 	else:
@@ -3922,7 +3932,210 @@ func draw_hud_group(bounds: Rect2, inward: float) -> void:
 	draw_set_transform_matrix(projection)
 
 
+func load_hud_art(folder := HUD_FOLDER) -> void:
+	hud_art.clear()
+	hud_slices.clear()
+	for stem in HUD_PIECES:
+		var path := folder.path_join(String(stem) + ".png")
+		var image := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		if image == null:
+			hud_art.clear()
+			return
+		hud_art[stem] = image
+	for stem in Data.HUD_MARGINS:
+		var style := StyleBoxTexture.new()
+		var margins: Vector4i = Data.HUD_MARGINS[stem]
+		style.texture = hud_art[stem]
+		for side in 4:
+			style.set_texture_margin(side, margins[side])
+		hud_slices[stem] = style
+
+
+func hud_uses_textures() -> bool:
+	return hud_art.size() == HUD_PIECES.size()
+
+
+func hud_fill_width(width: float, value: float, maximum: float) -> float:
+	return width * clampf(value / maximum, 0.0, 1.0) if maximum > 0.0 else 0.0
+
+
+func hud_ribbon_text(wave: int) -> String:
+	return "RONDA %d" % wave
+
+
+func hud_countdown_text(seconds: float) -> String:
+	return "JEFE" if is_inf(seconds) else str(maxi(0, ceili(seconds)))
+
+
+func hud_reserve_text(reserve: int) -> String:
+	return "x2: %d" % reserve if reserve > 0 else ""
+
+
+func hud_progress_state(node: int, wave: int) -> int:
+	return 1 if node == wave else (2 if node < wave else 0)
+
+
+func hud_bounds(part: StringName, viewport: Vector2, player_at := Vector2.INF,
+		boss_visible := true) -> Rect2:
+	var scale := minf(viewport.x / Data.W, viewport.y / Data.H)
+	var right := viewport.x / scale - 24.0
+	var vitals := Rect2(24, 24, 480, 200)
+	var round_panel := Rect2(right - 372, 20, 300, 190)
+	var boss_panel := Rect2(round_panel.position.x, round_panel.end.y + 6.0, 300, 66)
+	var rail := Rect2(right - 56, 24, 56, 216)
+	var player := player_at / scale
+	const CLEARANCE := 62.0
+	# Clear the player's whole safety radius, even at the inner edge of the trigger.
+	const SHIFT_GAP := CLEARANCE * 2.0
+	var rect: Rect2
+	match part:
+		&"vitals":
+			rect = vitals
+			if rect.grow(CLEARANCE).has_point(player):
+				rect.position.x += rect.size.x + SHIFT_GAP
+		&"rail":
+			rect = rail
+			if rect.grow(CLEARANCE).has_point(player):
+				rect.position.y += rect.size.y + SHIFT_GAP
+		_:
+			rect = boss_panel if part == &"boss" else round_panel
+			var group := round_panel.merge(boss_panel) if boss_visible else round_panel
+			if group.grow(CLEARANCE).has_point(player):
+				rect.position.x -= rect.size.x + SHIFT_GAP
+	return Rect2(rect.position * scale, rect.size * scale)
+
+
+func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font,
+		align := HORIZONTAL_ALIGNMENT_CENTER, shrink := true) -> void:
+	if caption.is_empty():
+		return
+	var width := face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	if width > area.size.x:
+		if not shrink:
+			return
+		points = maxi(1, floori(points * area.size.x / width))
+	var baseline := Vector2(area.position.x, area.get_center().y
+		+ (face.get_ascent(points) - face.get_descent(points)) * 0.5).round()
+	var outline := maxi(2, roundi(points * 0.08))
+	draw_string_outline(face, baseline, caption, align, area.size.x, points, outline, Color("101113"))
+	draw_string(face, baseline, caption, align, area.size.x, points, tint)
+
+
+func draw_framed_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> Rect2:
+	# Scale the source caps uniformly, then stretch only the middle via the cached slice.
+	var frame: Texture2D = hud_art[&"barra_marco"]
+	var scale := rect.size.y / frame.get_height()
+	draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE * scale, 0.0, rect.position))
+	draw_style_box(hud_slices[&"barra_marco"], Rect2(Vector2.ZERO, rect.size / scale))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var source: Rect2 = Data.HUD_AREAS["barra_marco"]
+	var inset := source.position * scale
+	var right := (frame.get_width() - source.end.x) * scale
+	var trough := Rect2(rect.position + inset, Vector2(rect.size.x - inset.x - right, source.size.y * scale))
+	var filled := Rect2(trough.position, Vector2(hud_fill_width(trough.size.x, value, maximum), trough.size.y))
+	if filled.size.x > 0.0:
+		draw_rect(filled, tint)
+		draw_rect(Rect2(filled.position, Vector2(filled.size.x, filled.size.y * 0.14)), tint.lightened(0.24))
+	return trough
+
+
+func draw_textured_hud() -> void:
+	var viewport := Vector2(Data.W, Data.H)
+	var player_at: Vector2 = Vector2.INF if settings.get("view") == "full" else world_draw_base * run["p"]["pos"]
+	var boss: Dictionary
+	for enemy in run["enemies"]:
+		if enemy.has("ai") and enemy["hp"] > 0.0:
+			boss = enemy
+			break
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var vitals := hud_bounds(&"vitals", viewport, player_at)
+	var origin := vitals.position
+	draw_style_box(hud_slices[&"panel_vida"], vitals)
+	draw_texture_rect(hud_art[&"corazon"], Rect2(origin + Vector2(25, 22), Vector2(42, 42)), false)
+	var maximum := max_hp()
+	var hp := clampf(run["p"]["hp"], 0.0, maximum)
+	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
+	var health := draw_framed_hud_bar(Rect2(origin + Vector2(74, 18), Vector2(382, 53)),
+		hp, maximum, Color("bd3438").lightened(flash * 0.35))
+	hud_text(health, "%d/%d" % [ceili(hp), roundi(maximum)], 27, MARKET_CREAM, hud_bold)
+
+	var level: int = run["level"]
+	var xp: float = run["xp"]
+	var target := Data.xp_to_next(level)
+	var plate := Rect2(origin + Vector2(24, 77), Vector2(144, 48))
+	var experience := draw_framed_hud_bar(Rect2(origin + Vector2(164, 83), Vector2(292, 36)),
+		xp, target, Color("278a80"))
+	draw_texture_rect(hud_art[&"chapa_nivel"], plate, false)
+	var level_start: float = Data.HUD_AREAS["chapa_nivel"].end.x + 5.0
+	hud_text(Rect2(plate.position + Vector2(level_start, 0), Vector2(plate.size.x - level_start - 8, plate.size.y)),
+		"LV. %d" % level, 23, MARKET_CREAM, hud_bold)
+	experience.position.x += 12.0
+	experience.size.x -= 12.0
+	hud_text(experience, "%d/%d XP" % [floori(xp), target], 16, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_CENTER, false)
+
+	draw_line(origin + Vector2(29, 133), origin + Vector2(451, 133), Color(HUD_GOLD, 0.34), 1.0)
+	draw_texture_rect(hud_art[&"moneda"], Rect2(origin + Vector2(27, 143), Vector2(35, 35)), false)
+	var coins := str(run["coins"])
+	var coin_width := minf(128.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x)
+	hud_text(Rect2(origin + Vector2(69, 143), Vector2(coin_width, 35)), coins, 29, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	var reserve_x := 69.0 + coin_width + 10.0
+	hud_text(Rect2(origin + Vector2(reserve_x, 146), Vector2(308.0 - reserve_x, 30)),
+		hud_reserve_text(run["coin_reserve"]), 18, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	hud_text(Rect2(origin + Vector2(317, 146), Vector2(131, 30)), "PTS %d" % run["score"],
+		17, HUD_MUTED, hud_bold, HORIZONTAL_ALIGNMENT_RIGHT)
+
+	var wave: int = run["wave"]
+	var round_group := hud_bounds(&"round", viewport, player_at, not boss.is_empty())
+	var panel := Rect2(round_group.position + Vector2(0, 10), Vector2(300, 180))
+	var ribbon := Rect2(round_group.position + Vector2(26, 0), Vector2(248, 80))
+	draw_style_box(hud_slices[&"panel_ronda"], panel)
+	draw_texture_rect(hud_art[&"liston_ronda"], ribbon, false)
+	var ribbon_text: Rect2 = Data.HUD_AREAS["liston_ronda"]
+	ribbon_text.position += ribbon.position
+	hud_text(ribbon_text, hud_ribbon_text(wave), 33, MARKET_CREAM, display_font)
+	var clock: Rect2 = Data.HUD_AREAS["panel_ronda"]
+	clock.position += panel.position
+	clock.size.y -= 21.0
+	var countdown := hud_countdown_text(run["time_left"])
+	hud_text(clock, countdown, 66 if countdown == "JEFE" else 86, HUD_GOLD, display_font)
+	hud_text(Rect2(clock.position + Vector2(0, clock.size.y), Vector2(clock.size.x, 24)),
+		"Peligro %d" % run["danger"], 18, HUD_MUTED, hud_bold)
+	if not boss.is_empty():
+		var boss_panel := hud_bounds(&"boss", viewport, player_at)
+		var enraged := boss_enraged(boss)
+		var caption: String = boss["t"]["name"]
+		hud_text(Rect2(boss_panel.position, Vector2(300, 30)), caption + (" · FURIA" if enraged else ""),
+			23, Color("ff957b") if enraged else MARKET_CREAM, hud_bold)
+		draw_framed_hud_bar(Rect2(boss_panel.position + Vector2(8, 31), Vector2(284, 28)),
+			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
+
+	var rail := hud_bounds(&"rail", viewport, player_at)
+	draw_style_box(hud_slices[&"cadena_panel"], rail)
+	var at := rail.position + Vector2(28, 20)
+	for i in range(1, Data.WAVES + 1):
+		var progress := hud_progress_state(i, wave)
+		var node: Texture2D = hud_art[&"nodo_vacio" if progress == 0 else &"nodo_lleno"]
+		# Rebalance each short tile for legibility: more room for the medallion,
+		# less for the links, which still meet the next tile edge-to-edge.
+		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6), Vector2(12, 12)), Rect2(22, 23, 52, 50))
+		draw_texture_rect_region(node, Rect2(at - Vector2(2, 8), Vector2(4, 2)), Rect2(40, 0, 16, 23))
+		draw_texture_rect_region(node, Rect2(at + Vector2(-2, 6), Vector2(4, 2)), Rect2(40, 73, 16, 23))
+		if progress == 1:
+			var pulse := 0.45 + sin(Time.get_ticks_msec() * 0.006) * 0.23
+			draw_circle(at, 6.4, Color(HUD_GOLD, pulse), false, 1.1, true)
+		at.y += 16.0
+	draw_texture_rect(hud_art[&"calavera_final"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
+	hud_text(Rect2(at + Vector2(-21, 15), Vector2(42, 13)), "FINAL", 12, HUD_GOLD, hud_bold)
+
+
 func draw_hud() -> void:
+	if hud_uses_textures():
+		draw_textured_hud()
+	else:
+		draw_legacy_hud()
+
+
+func draw_legacy_hud() -> void:
 	var reserve: int = run["coin_reserve"]
 	var reserve_height := 18.0 if reserve > 0 else 0.0
 	var vitals := Rect2(9, 10, 140, 118 + reserve_height)

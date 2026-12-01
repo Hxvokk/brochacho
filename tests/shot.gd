@@ -7,6 +7,7 @@ var failures := 0
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
+# --hud captures the two game shots plus boss and low-health HUDs at 1080p and 720p.
 # --props captures the destructible scenery, hit feedback and loot.
 # --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
@@ -37,7 +38,11 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--levelup-cards" in args:
+	if "--hud" in args:
+		await snap_leveling(m, false)
+		await snap_coin_reserve(m)
+		await snap_hud_cases(m)
+	elif "--levelup-cards" in args:
 		await snap_levelup_cards(m)
 		await snap_stat_panels(m)
 	elif "--ui" in args:
@@ -326,6 +331,34 @@ func snap_loot_orbs(m) -> void:
 		await unpaused_snap(m, "loot_orbs_ground%d" % (i + 1))
 
 
+func snap_hud_cases(m) -> void:
+	for height in [1080, 720]:
+		var size := Vector2i(height * 16 / 9, height)
+		root.size = size
+		await process_frame
+		m.set_process(false)
+		m.new_run("pastor")
+		m.set_run_boss("boss")
+		m.run["wave"] = 9
+		m.start_wave()
+		m.step(Data.ARENA_SPAWN_WARNING + 0.01, Vector2.ZERO)
+		for enemy in m.run["enemies"]:
+			if enemy.has("ai"):
+				enemy["pos"] = m.run["p"]["pos"] + Vector2(304, -150)
+				enemy["hp"] = enemy["max_hp"] * 0.65
+				break
+		m.advance_banner(3.0)
+		m.advance_banner(3.0)
+		await unpaused_snap(m, "hud_boss_%d" % height, size)
+		m.new_run("pastor")
+		m.run["p"]["pos"] = Data.ARENA_RECT.position + Vector2(100, 110)
+		m.run["p"]["hp"] = 3.0
+		m.spawn_enemy("zombie", "", m.run["p"]["pos"] + Vector2(88, 32))
+		m.advance_banner(3.0)
+		m.advance_banner(3.0)
+		await unpaused_snap(m, "hud_low_health_%d" % height, size)
+
+
 func snap_coin_reserve(m) -> void:
 	m.settings["view"] = "follow"
 	m.set_process(false)
@@ -409,12 +442,12 @@ func snap_grounds(m, full: bool) -> void:
 
 
 # A windowed run can lose focus, which opens the pause menu; retake without it.
-func unpaused_snap(m, name: String) -> void:
+func unpaused_snap(m, name: String, expected := Vector2i.ZERO) -> void:
 	for attempt in 3:
 		if m.paused:
 			m.set_run_paused(false)
 		m.queue_redraw()
-		await snap(name)
+		await snap(name, expected)
 		if not m.paused:
 			return
 	failures += 1
