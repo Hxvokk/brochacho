@@ -16,7 +16,8 @@
 - **Cómo se juega:** el jugador solo se mueve; las armas apuntan al enemigo más cercano y atacan solas.
 - **Experiencia buscada:** partidas cortas (unos 5 min), con decisiones de construcción de personaje tanto al subir de nivel como en la tienda.
 - **Historia:** una plaga zombi invadió la ciudad. El Taco al Pastor y sus compañeros, guerreros de la comida callejera, resisten hasta que aparece el Zombi Carnicero.
-- **Menú:** incluye ayuda, opciones de audio y pantalla, y créditos del equipo. El icono de la ventana muestra al Taco al Pastor.
+- **Menú y opciones:** estética de mercado nocturno, papel picado, marco de lotería y controles dorados sobre verde petróleo y papel crema.
+- **Texturas de interfaz:** `python tools/prepare_ui.py` prepara las piezas de `referencias/ui/` y reduce los iconos de mejoras a 256×256. Captura ambas pantallas con `godot --path . --script res://tests/shot.gd -- --ui`.
 
 **Personajes jugables (5)**
 

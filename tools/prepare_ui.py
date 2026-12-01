@@ -1,0 +1,77 @@
+"""Prepare the night-market UI and resize upgrade icons in place (Pillow).
+
+Run: python tools/prepare_ui.py
+"""
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "referencias/ui"
+OUT = ROOT / "assets/ui"
+RESAMPLE = Image.Resampling.LANCZOS
+UPGRADES = ("batidor", "botas", "caldo", "canasto", "delantal", "guantes", "mirilla", "pulmones")
+
+
+def source(name):
+    with Image.open(SRC / f"{name}.png") as im:
+        return im.convert("RGBA")
+
+
+def trim(im):
+    # Discard stray near-transparent pixels outside the actual artwork.
+    return im.crop(im.getchannel("A").point(lambda alpha: 255 if alpha > 20 else 0).getbbox())
+
+
+def save(im, name, size):
+    im.resize(size, RESAMPLE).save(OUT / f"{name}.png", optimize=True)
+
+
+def title_plaque():
+    im = source("inicio_var1")
+    # Trace the outside of the sign, in normalized 2000×1125 mockup coordinates.
+    outline = [(966, 218), (1046, 194), (1054, 177), (1163, 151), (1278, 137),
+               (1302, 116), (1351, 115), (1390, 109), (1418, 98), (1445, 109),
+               (1481, 115), (1533, 116), (1555, 135), (1686, 151), (1784, 176),
+               (1793, 195), (1869, 215), (1857, 258), (1848, 294), (1838, 354),
+               (1829, 392), (1835, 408), (1819, 445), (1806, 452), (1747, 433),
+               (1754, 415), (1651, 392), (1540, 378), (1510, 400), (1452, 404),
+               (1418, 422), (1390, 407), (1325, 404), (1290, 381), (1178, 395),
+               (1085, 420), (1094, 435), (1028, 454), (1009, 447), (999, 397),
+               (990, 375), (992, 346), (980, 290), (978, 271)]
+    mask = Image.new("L", im.size)
+    ImageDraw.Draw(mask).polygon([(round(x * im.width / 2000), round(y * im.height / 1125))
+                                  for x, y in outline], fill=255)
+    im.putalpha(mask)
+    plaque = trim(im)
+    save(plaque, "title_plaque", (900, round(900 * plaque.height / plaque.width)))
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    save(trim(source("panel")), "panel", (384, 384))
+    sheet = source("bot\N{LATIN SMALL LETTER O WITH ACUTE}n")
+    # Horizontal cuts in the blank gaps between the four vertically stacked states.
+    for name, top, bottom in zip(("normal", "focused", "pressed", "disabled"),
+                                 (0, 548, 1040, 1470), (548, 1040, 1470, sheet.height)):
+        save(trim(sheet.crop((0, top, sheet.width, bottom))), f"button_{name}", (384, 66))
+    save(trim(source("banderin_de_papel")), "banderin_de_papel", (1920, 120))
+    # Normalized straight inner opening: x=.087..=.913, y=.056..=.88.
+    # The medallion, ornaments and bottom ribbon intrude into that opening.
+    save(trim(source("marco_loteria")), "marco_loteria", (568, 880))
+    title_plaque()
+    # Same unarmed sprite as the gameplay asset, but sized for the tall menu card.
+    with Image.open(ROOT / "assets/sprites/pastor_sinarma.png") as im:
+        portrait = trim(im.convert("RGBA"))
+        save(portrait, "pastor_portrait", (round(600 * portrait.width / portrait.height), 600))
+    for name in UPGRADES:
+        path = ROOT / "assets/upgrades" / f"{name}.png"
+        with Image.open(path) as im:
+            if im.size == (256, 256):
+                continue
+            icon = im.convert("RGBA").resize((256, 256), RESAMPLE)
+        icon.save(path, optimize=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -2096,6 +2096,186 @@ func pregame_tile(grid: GridContainer, id: String, caption: String, icon: Textur
 	return button
 
 
+const MARKET_CREAM := Color("f8e3b5")
+const MARKET_GOLD := Color("edbd64")
+const MARKET_TEAL := Color("203b40")
+const MARKET_INK := Color("211b15")
+var market_textures := {}
+
+
+func market_texture(stem: String) -> Texture2D:
+	if not market_textures.has(stem):
+		var path := "res://assets/ui/%s.png" % stem
+		var texture: Texture2D
+		if ResourceLoader.exists(path, "Texture2D"):
+			texture = load(path)
+		var image: Image
+		if texture != null:
+			image = texture.get_image()
+		elif FileAccess.file_exists(path):
+			image = Image.load_from_file(path)
+		if image != null and not image.is_empty() and (texture == null or not image.has_mipmaps()):
+			image.generate_mipmaps()
+			texture = ImageTexture.create_from_image(image)
+		market_textures[stem] = texture
+	return market_textures[stem]
+
+
+func market_flat(fill: Color, border: Color, width := 2) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(width)
+	style.set_corner_radius_all(9)
+	return style
+
+
+func market_slice(stem: String, margins: Vector4i, fill: Color) -> StyleBox:
+	var texture := market_texture(stem)
+	if texture == null:
+		return market_flat(fill, MARKET_GOLD)
+	var style := StyleBoxTexture.new()
+	style.texture = texture
+	for side in 4:
+		style.set_texture_margin(side, margins[side])
+	return style
+
+
+func make_panel(stem := "panel") -> Panel:
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel", market_slice(stem,
+		Data.UI_PANEL_MARGINS if stem == "panel" else Data.UI_BUTTON_MARGINS, MARKET_TEAL))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return panel
+
+
+func skin_button(button: Button, stem := "button") -> void:
+	var states := {"normal": "normal", "hover": "normal", "pressed": "pressed", "hover_pressed": "pressed",
+		"disabled": "disabled", "focus": "focused"}
+	for mode in states:
+		var fill := MARKET_TEAL
+		if mode in ["disabled", "pressed", "hover_pressed"]:
+			fill = fill.darkened(0.45)
+		elif mode == "hover":
+			fill = fill.lightened(0.16)
+		var style := market_slice(stem + "_" + states[mode], Data.UI_BUTTON_MARGINS, fill)
+		for side in 4:
+			style.set_content_margin(side, 24 if side in [SIDE_LEFT, SIDE_RIGHT] else 4)
+		if style is StyleBoxTexture and mode == "hover":
+			style.modulate_color = Color(1.22, 1.22, 1.16)
+		elif mode == "focus":
+			style.draw_center = false
+		button.add_theme_stylebox_override(mode, style)
+	for mode in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(mode, MARKET_GOLD if mode == "font_focus_color" else MARKET_CREAM)
+	button.add_theme_color_override("font_disabled_color", Color("a9a18a"))
+	button.add_theme_font_size_override("font_size", 36)
+
+
+func make_button(id: String, caption: String, action: Callable, stem := "button") -> Button:
+	var button := Button.new()
+	button.name = id
+	button.text = caption.to_upper()
+	button.pressed.connect(action)
+	skin_button(button, stem)
+	return button
+
+
+# Cancel the legacy 640-unit scale on these two pages. The canvas_items stretch
+# then applies the window scale without resampling a low-resolution UI viewport.
+func market_root() -> Control:
+	clear_ui()
+	sync_music()
+	var page := Control.new()
+	screen_ui.add_child(page)
+	page.scale = Vector2.ONE / UI_SCALE
+	page.size = Vector2(Data.W, Data.H)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	page.theme = Theme.new()
+	var bold := FontVariation.new()
+	bold.base_font = ui_theme.default_font
+	bold.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 850}
+	bold.variation_transform = Transform2D(Vector2(0.93, 0), Vector2(0, 1), Vector2.ZERO)
+	page.theme.default_font = bold
+	page.theme.default_font_size = 30
+	market_background(page)
+	var paper := market_art(page, "PapelPicado", market_texture("banderin_de_papel"), Rect2(0, 0, 1920, 120))
+	paper.stretch_mode = TextureRect.STRETCH_TILE
+	return page
+
+
+func market_place(parent: Control, node: Control, rect: Rect2) -> void:
+	parent.add_child(node)
+	node.position = rect.position
+	node.size = rect.size
+
+
+func market_art(parent: Control, id: String, texture: Texture2D, rect: Rect2) -> TextureRect:
+	var image := TextureRect.new()
+	image.name = id
+	image.texture = texture
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, image, rect)
+	return image
+
+
+func market_label(parent: Control, caption: String, rect: Rect2, points: int, color := MARKET_CREAM,
+		comic := false) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", points)
+	if comic:
+		label.add_theme_font_override("font", display_font)
+	market_place(parent, label, rect)
+	return label
+
+
+func market_background(page: Control) -> void:
+	var backdrop := ColorRect.new()
+	var shader := Shader.new()
+	shader.code = """
+		shader_type canvas_item;
+		void fragment() {
+			vec3 teal = mix(vec3(0.04, 0.08, 0.10), vec3(0.13, 0.24, 0.26), sin(UV.y * 3.0));
+			float vignette = smoothstep(0.15, 0.65, length((UV - vec2(0.5, 0.48)) * vec2(1.1, 0.9)));
+			COLOR = vec4(mix(teal, vec3(0.025, 0.037, 0.045), vignette * 0.9), 1.0);
+		}"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	backdrop.material = material
+	market_place(page, backdrop, Rect2(Vector2.ZERO, page.size))
+	var cords := Node2D.new()
+	var lamps := Node2D.new()
+	page.add_child(cords)
+	page.add_child(lamps)
+	var bulbs := PackedVector2Array()
+	for arc in [Vector3(-36, 230, 660), Vector3(590, 250, 750), Vector3(1290, 234, 660),
+			Vector3(-130, 488, 800), Vector3(1210, 445, 850)]:
+		var wire := PackedVector2Array()
+		for i in 25:
+			var t := i / 24.0
+			var point := Vector2(arc.x + t * arc.z, arc.y + sin(t * PI) * 108.0)
+			wire.append(point)
+			if i % 4 == 2:
+				bulbs.append(point + Vector2(0, 11))
+		cords.draw.connect(func(): cords.draw_polyline(wire, Color("111718"), 4, true))
+	lamps.draw.connect(func():
+		for point in bulbs:
+			for radius in [26, 20, 15, 11]:
+				lamps.draw_circle(point, radius, Color(1.0, 0.65, 0.24, 0.045), true, -1, true)
+			lamps.draw_circle(point, 5.5, MARKET_GOLD, true, -1, true)
+			lamps.draw_circle(point, 2.8, MARKET_CREAM, true, -1, true))
+	var twinkle := lamps.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	twinkle.tween_property(lamps, "modulate:a", 0.76, 2.4)
+	twinkle.tween_property(lamps, "modulate:a", 1.0, 2.8)
+
+
 func show_menu() -> void:
 	Engine.time_scale = 1.0
 	paused = false
@@ -2104,91 +2284,163 @@ func show_menu() -> void:
 	options_from_pause = false
 	boss_banner_pending = false
 	banner_panel.hide()
-	var vb := make_overlay(Color("0d1716"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
-	vb.add_child(row)
-	var art := pregame_column(row, 300, 350)
-	art.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_label(art, "SUPERVIVENCIA CALLEJERA", 15, HUD_GOLD)
-	pregame_art(art, tex.get("pastor"), "🌮", Vector2(270, 245))
-	var actions := pregame_column(row, 410, 350)
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_label(actions, "BROCHACHO", 58, HUD_GOLD)
-	add_label(actions, "Diez rondas contra la horda zombi", 19, HUD_MUTED)
-	pregame_button(actions, "Play", "Jugar", begin_selection, true)
-	pregame_button(actions, "HowTo", "Cómo jugar", show_how_to)
-	var extras := HBoxContainer.new()
-	extras.add_theme_constant_override("separation", 10)
-	actions.add_child(extras)
-	pregame_button(extras, "Options", "Opciones", show_options).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pregame_button(extras, "Credits", "Créditos", show_credits).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pregame_button(actions, "Quit", "Salir", func(): get_tree().quit())
-	add_label(actions, "Mejor puntuación: %d" % best, 17, HUD_GOLD)
+	var page := market_root()
+	var card := Rect2(166, 130, 568, 880)
+	var opening := Rect2(card.position + Data.UI_CARD_OPENING.position * card.size, Data.UI_CARD_OPENING.size * card.size)
+	market_place(page, make_panel(), card.grow(-8))
+	var portrait := market_texture("pastor_portrait")
+	var hero := market_art(page, "HeroArt", portrait if portrait != null else tex.get("pastor"), opening.grow(-24))
+	if hero.texture == null:
+		market_label(page, "🌮", opening, 150)
+	var frame := market_art(page, "LoteriaFrame", market_texture("marco_loteria"), card)
+	if frame.texture != null:
+		market_label(page, "1", Rect2(196, 174, 112, 76), 50, MARKET_INK, true)
+		market_label(page, "EL TACO AL PASTOR", Rect2(271, 903, 358, 64), 39, MARKET_INK, true)
+	else:
+		market_label(page, "EL TACO AL PASTOR", Rect2(211, 916, 478, 64), 42)
+	var title := market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(910, 121, 900, 312))
+	if title.texture == null:
+		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
+	var index := 0
+	for item in [["Play", "Jugar", begin_selection], ["HowTo", "Cómo jugar", show_how_to],
+			["Options", "Opciones", show_options], ["Credits", "Créditos", show_credits],
+			["Quit", "Salir", func(): get_tree().quit()]]:
+		var button := make_button(item[0], item[1], item[2])
+		market_place(page, button, Rect2(1108, 437 + index * 102, 504, 86))
+		if index == 0:
+			button.grab_focus()
+		index += 1
+	var plate := Rect2(1143, 947, 434, 69)
+	market_place(page, make_panel("button_normal"), plate)
+	market_label(page, "MEJOR PUNTUACIÓN: %d" % best, plate, 29, MARKET_GOLD).name = "BestScore"
+
+
+func market_section(parent: Control, heading: String, area: Rect2) -> Panel:
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel", market_flat(Color("d8bd8c"), Color("a78854")))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, panel, area)
+	var banner := Rect2(area.size.x / 2 - 146, -24, 292, 49)
+	market_place(panel, make_panel("button_normal"), banner)
+	market_label(panel, "✦  " + heading + "  ✦", banner, 32, MARKET_CREAM, true)
+	return panel
+
+
+func market_control_icon(body: String, width: int, height: int) -> Texture2D:
+	var image := Image.new()
+	image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">%s</svg>' % [width, height, body])
+	return ImageTexture.create_from_image(image)
 
 
 func show_options() -> void:
 	options_from_pause = state == "wave" and paused
-	var body := pregame_column(make_overlay(Color("0d1716")), 450)
-	body.add_theme_constant_override("separation", 16)
-	add_label(body, "Opciones", 46, HUD_GOLD)
-	add_label(body, "AUDIO Y PANTALLA", 15, HUD_MUTED)
-	add_volume_option(body, "Music", "Música")
-	add_volume_option(body, "SFX", "Efectos")
+	var page := market_root()
+	var board := make_panel()
+	market_place(page, board, Rect2(426, 198, 1068, 778))
+	var paper := Panel.new()
+	paper.add_theme_stylebox_override("panel", market_flat(Color("e6cea1"), Color("ad884c"), 3))
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(board, paper, Rect2(33, 34, 1002, 710))
+	var plaque := Rect2(696, 135, 528, 119)
+	market_place(page, make_panel("button_normal"), plaque)
+	market_label(page, "✦  OPCIONES  ✦", plaque, 72, MARKET_GOLD, true)
+	var audio := market_section(board, "AUDIO", Rect2(84, 136, 900, 208))
+	add_volume_option(audio, "Music", "Música", 44)
+	add_volume_option(audio, "SFX", "Efectos", 121)
+	var display := market_section(board, "PANTALLA", Rect2(84, 394, 900, 282))
 	var toggle := CheckButton.new()
 	toggle.name = "Fullscreen"
 	toggle.text = "Pantalla completa (F11)"
 	toggle.set_pressed_no_signal(settings["fullscreen"])
 	toggle.toggled.connect(set_fullscreen)
-	body.add_child(toggle)
-	var display_row := HBoxContainer.new()
-	body.add_child(display_row)
-	var caption := add_label(display_row, "Resolución de ventana")
-	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var selector := OptionButton.new()
-	selector.name = "Resolution"
-	selector.custom_minimum_size = Vector2(145, 42)
+	skin_button(toggle)
+	for mode in ["normal", "hover", "pressed", "hover_pressed"]:
+		toggle.add_theme_stylebox_override(mode, StyleBoxEmpty.new())
+	for mode in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		toggle.add_theme_color_override(mode, MARKET_INK)
+	var square := '<rect x="2" y="2" width="40" height="40" rx="7" fill="#203b40" stroke="#ad884c" stroke-width="3"/>'
+	toggle.add_theme_icon_override("unchecked", market_control_icon(square, 44, 44))
+	toggle.add_theme_icon_override("checked", market_control_icon(square +
+		'<path d="M10 22l8 8 16-17" fill="none" stroke="#edbd64" stroke-width="5"/>', 44, 44))
+	toggle.add_theme_font_size_override("font_size", 30)
+	market_place(display, toggle, Rect2(29, 37, 842, 56))
+	var sizes := PackedStringArray()
 	for size in WINDOW_RESOLUTIONS:
-		selector.add_item("%dx%d" % [size.x, size.y])
-	selector.select(settings["resolution"])
+		sizes.append("%dx%d" % [size.x, size.y])
+	var selector := market_selector(display, "Resolution", "Resolución de ventana", 110,
+		sizes, settings["resolution"], set_resolution)
 	selector.disabled = settings["fullscreen"]
-	selector.item_selected.connect(set_resolution)
-	display_row.add_child(selector)
-	var view_row := HBoxContainer.new()
-	body.add_child(view_row)
-	add_label(view_row, "Vista de la arena").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var view := OptionButton.new()
-	view.name = "ViewMode"
-	view.custom_minimum_size.y = 42
-	for label in VIEW_LABELS:
-		view.add_item(label)
-	view.select(VIEW_MODES.find(settings["view"]))
-	view.item_selected.connect(set_view_mode)
-	view_row.add_child(view)
-	add_label(body, "Los cambios se guardan automáticamente.", 15, HUD_MUTED)
-	pregame_button(body, "CloseOptions", "Atrás", close_options, true)
+	market_selector(display, "ViewMode", "Vista de la arena", 191, PackedStringArray(VIEW_LABELS),
+		VIEW_MODES.find(settings["view"]), set_view_mode)
+	var back := make_button("CloseOptions", "Atrás", close_options)
+	market_place(page, back, Rect2(762, 911, 396, 96))
+	back.grab_focus()
 
 
-func add_volume_option(parent: Control, bus: String, caption: String) -> void:
-	var group := VBoxContainer.new()
-	group.add_theme_constant_override("separation", 8)
-	pause_box(parent, Color("202f2d"), 12).add_child(group)
-	var row := HBoxContainer.new()
-	group.add_child(row)
-	var title := add_label(row, caption)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var percent := add_label(row, "%d %%" % settings[bus], 18, HUD_GOLD)
+func market_field_label(parent: Control, caption: String, rect: Rect2) -> void:
+	market_label(parent, caption, rect, 30, MARKET_INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+
+func market_selector(parent: Control, id: String, title: String, y: int, choices: PackedStringArray,
+		selected: int, change: Callable) -> OptionButton:
+	market_field_label(parent, title, Rect2(29, y, 390, 61))
+	var selector := OptionButton.new()
+	selector.name = id
+	selector.accessibility_name = title
+	for choice in choices:
+		selector.add_item(choice)
+	selector.select(selected)
+	selector.item_selected.connect(change)
+	skin_button(selector)
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var fill := MARKET_TEAL.lightened(0.1) if mode == "hover" else MARKET_TEAL
+		if mode in ["pressed", "hover_pressed", "disabled"]:
+			fill = fill.darkened(0.3)
+		var style := market_flat(fill, MARKET_GOLD if mode == "focus" else Color("997844"), 3)
+		style.draw_center = mode != "focus"
+		style.content_margin_left = 18
+		selector.add_theme_stylebox_override(mode, style)
+	selector.add_theme_font_size_override("font_size", 30)
+	selector.add_theme_constant_override("arrow_margin", 18)
+	selector.add_theme_icon_override("arrow", market_control_icon('<path d="M1 2h22L12 14z" fill="#edbd64"/>', 24, 16))
+	var popup := selector.get_popup()
+	popup.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, MARKET_GOLD))
+	popup.add_theme_stylebox_override("hover", market_flat(Color("405453"), MARKET_GOLD))
+	popup.add_theme_color_override("font_color", MARKET_CREAM)
+	popup.add_theme_color_override("font_hover_color", MARKET_GOLD)
+	popup.add_theme_constant_override("v_separation", 12)
+	market_place(parent, selector, Rect2(465, y, 408, 61))
+	return selector
+
+
+func add_volume_option(parent: Control, bus: String, caption: String, y: int) -> void:
+	market_field_label(parent, caption, Rect2(29, y, 230, 54))
+	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(792, y, 86, 54), 30, MARKET_INK)
 	var slider := HSlider.new()
 	slider.name = bus + "Volume"
+	slider.focus_mode = Control.FOCUS_ALL
+	slider.accessibility_name = caption
+	percent.name = bus + "VolumePercent"
 	slider.max_value = 100.0
 	slider.step = 1.0
 	slider.value = settings[bus]
-	slider.custom_minimum_size.y = 24
-	group.add_child(slider)
+	var track := market_flat(MARKET_TEAL, Color("18292c"), 3)
+	track.content_margin_top = 10
+	track.content_margin_bottom = 10
+	var fill := track.duplicate() as StyleBoxFlat
+	fill.bg_color = MARKET_GOLD
+	slider.add_theme_stylebox_override("slider", track)
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var knob := '<circle cx="22" cy="22" r="19" fill="#edbd64" stroke="#211b15" stroke-width="3"/>'
+	slider.add_theme_icon_override("grabber", market_control_icon(knob, 44, 44))
+	slider.add_theme_icon_override("grabber_highlight", market_control_icon(knob +
+		'<circle cx="22" cy="22" r="12" fill="none" stroke="#fff0c7" stroke-width="3"/>', 44, 44))
+	slider.add_theme_stylebox_override("focus", market_flat(Color.TRANSPARENT, MARKET_GOLD, 3))
+	market_place(parent, slider, Rect2(301, y + 5, 481, 44))
 	slider.value_changed.connect(func(value: float):
 		settings[bus] = int(value)
-		percent.text = "%d %%" % int(value)
+		percent.text = "%d%%" % int(value)
 		apply_volume(bus)
 		save_settings())
 

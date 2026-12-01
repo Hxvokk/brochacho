@@ -2,6 +2,7 @@ extends SceneTree
 const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
+# --ui captures only menu and options at 1920x1080 and 1280x720.
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
@@ -10,11 +11,16 @@ var failures := 0
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 # --weapon-classes captures only the class shop, weapon detail and pause panel.
 # --weapon-anim saves six weapons x six frames; --before names the baseline sheet.
-func snap(name: String) -> void:
+func snap(name: String, expected := Vector2i.ZERO) -> void:
 	await process_frame
 	await process_frame
 	var path := "res://shots/%s.png" % name
-	var result := root.get_viewport().get_texture().get_image().save_png(path)
+	var image := root.get_viewport().get_texture().get_image()
+	if expected != Vector2i.ZERO and image.get_size() != expected:
+		failures += 1
+		push_error("Expected %s for %s, got %s" % [expected, name, image.get_size()])
+		return
+	var result := image.save_png(path)
 	if result != OK:
 		failures += 1
 		push_error("Could not save %s: %s" % [path, error_string(result)])
@@ -30,7 +36,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--weapon-anim" in args:
+	if "--ui" in args:
+		await snap_ui(m)
+	elif "--weapon-anim" in args:
 		await snap_weapon_anim(m, "before" if "--before" in args else "after")
 	elif "--loot-orbs" in args:
 		await snap_loot_orbs(m)
@@ -114,6 +122,21 @@ func snap_weapon_anim(m, label: String) -> void:
 	if sheet.save_png(path) != OK:
 		failures += 1
 		push_error("Could not save " + path)
+
+
+func snap_ui(m) -> void:
+	m.best = 0
+	m.settings["fullscreen"] = false
+	for index in [2, 0]:
+		var target := Vector2i(1920, 1080) if index == 2 else Vector2i(1280, 720)
+		m.settings["resolution"] = index
+		m.apply_window_resolution()
+		# For captures, request the exact framebuffer even when the desktop work area is smaller.
+		root.size = target
+		m.show_menu()
+		await snap("ui_menu_%d" % target.y, target)
+		m.ui.find_child("Options", true, false).pressed.emit()
+		await snap("ui_options_%d" % target.y, target)
 
 
 func snap_menus(m) -> void:

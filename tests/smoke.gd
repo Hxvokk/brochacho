@@ -540,6 +540,7 @@ func _initialize() -> void:
 	check(m.music_catalog.has("music") and m.music_catalog.has("music_menu") and m.music_catalog.has("music_boss"), "music catalog scans the three stems")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
+	await test_menu_skin(m)
 	test_polish(m)
 	test_follow_density(m)
 	test_entity_contact(m)
@@ -1373,11 +1374,78 @@ func test_display_geometry(m) -> void:
 	m.show_menu()
 
 
+func test_menu_skin(m) -> void:
+	var original_size := root.size
+	var original_best: int = m.best
+	m.best = 123
+	m.show_menu()
+	await process_frame
+	for pair in [["Play", "JUGAR"], ["HowTo", "CÓMO JUGAR"], ["Options", "OPCIONES"],
+			["Credits", "CRÉDITOS"], ["Quit", "SALIR"]]:
+		var button := m.ui.find_child(pair[0], true, false) as Button
+		check(button != null and button.text == pair[1], "menu action %s reads %s" % pair)
+	var title := m.ui.find_child("TitlePlaque", true, false) as TextureRect
+	check(title != null and title.texture != null, "menu shows the title plaque texture")
+	var best_score := m.ui.find_child("BestScore", true, false) as Label
+	check(best_score != null and best_score.text == "MEJOR PUNTUACIÓN: 123", "best score plate shows the current score")
+	var play := m.ui.find_child("Play", true, false) as Button
+	check(play != null and play.has_focus(), "JUGAR has focus when the menu opens")
+	check(play != null and play.find_valid_focus_neighbor(SIDE_BOTTOM) == m.ui.find_child("HowTo", true, false),
+		"down from JUGAR moves to CÓMO JUGAR")
+	for asset in ["panel", "button_normal", "button_focused", "button_pressed", "button_disabled",
+			"banderin_de_papel", "marco_loteria", "title_plaque", "pastor_portrait"]:
+		var path := "res://assets/ui/%s.png" % asset
+		check(FileAccess.file_exists(path) and not Image.load_from_file(path).is_empty(), "skin texture loads: " + asset)
+	for mode in ["normal", "focus", "pressed", "disabled"]:
+		var style := play.get_theme_stylebox(mode) as StyleBoxTexture if play != null else null
+		check(slices_fit(style), "button factory provides valid 9-slice: " + mode)
+	if m.has_method("make_panel") and m.has_method("make_button"):
+		var panel: Panel = m.make_panel("panel")
+		check(slices_fit(panel.get_theme_stylebox("panel") as StyleBoxTexture), "panel margins fit its texture")
+		panel.free()
+		var fallback: Button = m.make_button("Fallback", "test", func(): pass, "not_an_asset")
+		var flat := true
+		for mode in ["normal", "focus", "pressed", "disabled"]:
+			flat = flat and fallback.get_theme_stylebox(mode) is StyleBoxFlat
+		check(flat, "missing button textures use the flat skin")
+		fallback.free()
+		panel = m.make_panel("not_an_asset")
+		check(panel.get_theme_stylebox("panel") is StyleBoxFlat, "missing panel texture uses the flat skin")
+		panel.free()
+	else:
+		check(false, "skin exposes reusable panel and button factories")
+	for size in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = size
+		for options in [false, true]:
+			m.show_options() if options else m.show_menu()
+			await process_frame
+			await process_frame
+			var screen := m.ui.find_child("ScreenUI", true, false) as Control
+			check(controls_fit(screen, Rect2(Vector2.ZERO, root.get_visible_rect().size).grow(1)),
+				"%s controls fit at %s" % ["options" if options else "menu", size])
+	root.size = original_size
+	m.best = original_best
+	m.show_menu()
+
+
+func slices_fit(style: StyleBoxTexture) -> bool:
+	return style != null and style.texture != null \
+		and style.texture_margin_left + style.texture_margin_right < style.texture.get_width() \
+		and style.texture_margin_top + style.texture_margin_bottom < style.texture.get_height()
+
+
+func controls_fit(parent: Control, viewport: Rect2) -> bool:
+	for child in parent.get_children():
+		if child is Control and child.visible:
+			if not viewport.encloses(child.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, child.size)):
+				return false
+			if not controls_fit(child, viewport):
+				return false
+	return true
+
+
 func test_polish(m) -> void:
 	var options := m.ui.find_child("Options", true, false) as Button
-	var credits := m.ui.find_child("Credits", true, false) as Button
-	check(options != null and options.text == "Opciones", "menu offers Opciones")
-	check(credits != null and credits.text == "Créditos", "menu offers Créditos")
 	check(m.has_method("load_settings"), "settings can load independently of the best score")
 	check(m.has_method("choose_music_path"), "music loader supports extension priority")
 	check(m.has_method("advance_banner"), "round feedback has a controllable lifecycle")
@@ -1415,6 +1483,10 @@ func test_polish(m) -> void:
 	if music != null and effects != null and fullscreen != null:
 		music.value = 0
 		effects.value = 37
+		var music_percent := m.ui.find_child("MusicVolumePercent", true, false) as Label
+		var effects_percent := m.ui.find_child("SFXVolumePercent", true, false) as Label
+		check(music_percent != null and music_percent.text == "0%" and effects_percent != null
+			and effects_percent.text == "37%", "volume controls immediately update both percent readouts")
 		fullscreen.button_pressed = true
 		m.settings = {}
 		m.load_settings()

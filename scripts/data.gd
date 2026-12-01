@@ -4,6 +4,11 @@ extends RefCounted
 
 const W := 1920
 const H := 1080
+# Night-market texture margins in source pixels (left, top, right, bottom).
+const UI_PANEL_MARGINS := Vector4i(66, 66, 66, 66)
+const UI_BUTTON_MARGINS := Vector4i(44, 19, 44, 19)
+# Straight inner opening, normalized to the trimmed lotería frame.
+const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
 const ARENA_RECT := Rect2(0, 0, 2000, 1500)
 const ARENA_PLAYER_MARGIN := 48.0
 const ARENA_PROJECTILE_MARGIN := 48.0
