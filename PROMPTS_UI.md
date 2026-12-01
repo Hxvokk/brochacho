@@ -100,7 +100,48 @@ A lotería card frame, 512x768, PNG with transparent background: a rounded recta
 
 ---
 
-## 5. Habilidades de los personajes
+## 5. Mejoras al subir de nivel (las «habilidades» que se eligen)
+
+Cada vez que subes de nivel eliges 1 de 4 mejoras permanentes para la partida (pantalla «¡Más nivel!»). Hoy cada una usa un emoji como ícono y una tarjeta lisa. Esta sección es el diseño visual de esas mejoras.
+
+**Las 11 mejoras actuales** (id → archivo `assets/upgrades/<id>.png`, 256×256, PNG con fondo transparente):
+
+| id | Nombre | Efecto base | Idea de ícono |
+|---|---|---|---|
+| `guantes` | Guantes de Cocina | +5 % daño | Guante de cocina grueso en puño, acento rojo. |
+| `pulmones` | Pulmones de Fuego | +1 regeneración | Pulmones con una llama dentro, acento naranja. |
+| `mirilla` | Mirilla de Chile | +3 % crítico | Chile con una mirilla de francotirador, acento verde y rojo. |
+| `delantal` | Delantal Reforzado | +1 armadura | Delantal con placas de metal remachadas, acento azul acero. |
+| `botas` | Botas del Tianguis | +4 % velocidad | Botas gastadas con estela de polvo, acento marrón. |
+| `canasto` | Canasto Imantado | +10 % alcance de recolección | Canasto de mimbre con un imán, acento rojo y azul. |
+| `caldo` | Caldo de Guardia | +6 PS máximos | Olla humeante con un corazón en el vapor, acento naranja cálido. |
+| `batidor` | Batidor Relámpago | +5 % velocidad de ataque | Batidor de cocina con un rayo, acento amarillo. |
+| `salsa` | Salsa Colmillo | +3 % robo de vida | Frasco de salsa con un colmillo y una gota roja, acento rojo oscuro. |
+| `monedero` | Mandil con Bolsillo | +5 % monedas | Mandil con un bolsillo lleno de monedas, acento dorado. |
+| `paso_ligero` | Paso Ligero | +3 % esquiva | Zapatilla de baile con líneas de movimiento, acento celeste. |
+
+**Prompt de estilo para los íconos (pégalo primero):**
+```
+I'm making upgrade icons for "Brochacho", a dark top-down survival shooter with Mexican street-food heroes. The icons are shown on level-up cards and must all share this style: dark graphic-novel look, bold black outlines, hard cel shading, one clear central object readable at 64x64, desaturated colors with ONE strong accent color per icon, a subtle dark circular badge behind the object with a thin gold rim. Square 256x256, PNG with transparent background, no text, no cast shadow outside the badge. I'll ask for them one at a time or in groups.
+Confirm and wait.
+```
+
+**Prompt por ícono** (cambia solo la línea de contenido; ejemplo con `mirilla`):
+```
+Icon "mirilla": a red chili pepper with a sniper-scope crosshair drawn over it, accent colors green and red. Same style as defined.
+```
+Los demás siguen la columna «Idea de ícono» de la tabla.
+
+**Marco de tarjeta por nivel de mejora** (las mejoras suben de nivel I a IV; el color indica el nivel, como las armas: I gris, II azul, III morado, IV rojo). Una sola hoja:
+```
+A sprite sheet of 4 level-up card frames, side by side on one 2048x768 image (each frame 512x768), PNG with transparent background. Same shape in all four: a tall rounded rectangle in dark teal-black with a thick dark outline, thin inner gold line, small lotería-style corner ornaments, an empty circular slot at the top for an icon, an empty banner area below it for the name and an empty area for the effect text. The only difference is the border color and glow: frame 1 gray, frame 2 blue, frame 3 purple, frame 4 red. Flat centers so text can sit on them. No text.
+```
+
+**Qué haré con esto:** al recibir los íconos en `assets/upgrades/`, la tarjeta mostrará el PNG; mientras no existan, se queda el emoji actual como respaldo. Rediseñaré la tarjeta con jerarquía clara: ícono grande, nombre, insignia de nivel, el cambio de la estadística en grande y en color (verde si sube, rojo si baja) y el valor actual → nuevo.
+
+---
+
+## 5b. Habilidades de los personajes (idea aparte, no implementada)
 
 **Estado actual:** los personajes solo tienen estadísticas distintas; **no hay habilidades**. El GDD de referencia pide que cada personaje cambie las reglas, no solo los números (sección 14). Propuesta de una habilidad pasiva por personaje, simple y con ícono:
 
@@ -164,6 +205,7 @@ A sprite sheet of a small explosion for a dark graphic-novel 2D game: 6 frames i
 
 ## 7. Qué necesito que decidas
 
-1. **Habilidades:** ¿las cinco de la tabla de arriba o quieres cambiar alguna? ¿Una pasiva por personaje o también una activa con botón?
-2. **Efectos de armas:** ¿mínimo, medio o completo? (Ver sección 6.)
-3. **Rediseño de UI:** cuando tengas 2 o 3 maquetas que te gusten, pásalas a la carpeta `referencias/ui/` y dime cuál es tu favorita. Yo la adapto a Godot: paneles de 9 cortes, botones con estados, banderín superior y reorganización del menú y de las opciones.
+1. **Mejoras al subir de nivel:** ¿añadimos o quitamos alguna de las 11? Genera los íconos con la sección 5 y déjalos en `assets/upgrades/`.
+2. **Efectos de armas:** ya están en marcha al estilo Brotato (estocada, golpe, giro, retroceso e impacto). Revisa el resultado y dime qué cambiarías.
+3. **Habilidades de los personajes (5b):** solo si las quieres; no se hacen por ahora.
+4. **Rediseño de UI:** cuando tengas 2 o 3 maquetas que te gusten, pásalas a la carpeta `referencias/ui/` y dime cuál es tu favorita. Yo la adapto a Godot: paneles de 9 cortes, botones con estados, banderín superior y reorganización del menú y de las opciones.
