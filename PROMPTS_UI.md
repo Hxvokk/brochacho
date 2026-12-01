@@ -631,7 +631,7 @@ La pantalla tiene 3 niveles (0, 1 y 2) que suben la vida y el daño de los zombi
 
 ## 11. Ilustraciones de los héroes para las cartas de lotería
 
-**Por qué:** las cartas de la selección de personaje (y la del menú de inicio) hoy usan el sprite del juego recortado. Ese sprite está pensado para verse chico y desde arriba, y en una carta alta de lotería no luce. Para que quede mejor, cada héroe necesita **su propia ilustración de carta**: más grande, con una pose heroica y encuadre vertical.
+**Por qué:** las cartas de la selección de personaje (y la del menú de inicio) hoy usan el sprite del juego recortado. Ese sprite está pensado para verse chico y desde arriba, y en una carta alta de lotería no luce. Para que quede mejor, cada héroe necesita **su propia ilustración de carta**: más grande, **de frente, con su arma y una pose imponente**, y encuadre vertical.
 
 **Carpeta y nombres** (PNG con fondo transparente, 1024×1536, vertical 2:3):
 
@@ -647,36 +647,36 @@ La pantalla tiene 3 niveles (0, 1 y 2) que suben la vida y el daño de los zombi
 
 **Prompt de estilo (pégalo primero):**
 ```
-I'm illustrating the 5 heroes of "Brochacho", a dark top-down survival shooter with Mexican street-food warriors. I attached the main menu mockup: each hero will appear on a tall lotería-style card. For every hero I'll attach the hero's existing game sprite: keep EXACTLY the same character design, colors, gear and face, and only redraw it as a large heroic card illustration: dark graphic-novel look, bold black ink outlines, hard cel shading, dramatic rim lighting, gritty and serious (not cute). Vertical 1024x1536, PNG with a fully transparent background, a single character, nothing else, no text, no frame, no floor shadow. Composition rules for the card: the character fills most of the height, standing in a dynamic three-quarter pose facing slightly toward the viewer, feet at about 85% of the height; keep the top-left corner area and the bottom 15% of the image empty of important details (a number badge and a name ribbon will cover them).
+I'm illustrating the 5 heroes of "Brochacho", a dark top-down survival shooter with Mexican street-food warriors. I attached the main menu mockup: each hero will appear on a tall lotería-style card. For every hero I'll attach the hero's existing game sprite: keep EXACTLY the same character design, colors, gear and face, and only redraw it as a large heroic card illustration seen FROM THE FRONT: dark graphic-novel look, bold black ink outlines, hard cel shading, dramatic rim lighting, gritty and serious (not cute). Vertical 1024x1536, PNG with a fully transparent background, a single character, nothing else, no text, no frame, no floor shadow. Composition rules for the card: the character fills most of the height, standing in a powerful, imposing FRONT-FACING pose, body and face looking straight at the viewer (not in three-quarter view and not in profile), a near-symmetrical stance with feet planted wide apart and chest out, holding its weapon clearly visible in front of the body, shot from a slightly low camera angle to look monumental, feet at about 85% of the height; keep the top-left corner area and the bottom 15% of the image empty of important details (a number badge and a name ribbon will cover them).
 Confirm and wait for the first hero.
 ```
 
 **Taco al Pastor → `heroe_pastor.png`**
 ```
-Hero 1: "Taco al Pastor". Attach the Taco al Pastor sprite. Pose: confident wide stance, one scarred fist clenched, the other hand holding a long trompo knife low at his side, the red bandana flowing, glowing orange eyes. Same style as defined.
+Hero 1: "Taco al Pastor". Attach the Taco al Pastor sprite. Pose: facing the viewer straight on, legs wide apart, chest out, one scarred fist clenched at his side and the other hand holding a long trompo knife upright in front of his chest, the red bandana hanging down the front, glowing orange eyes staring at the viewer, an imposing symmetrical stance. Same style as defined.
 ```
 
 **Burrito Tanque → `heroe_burrito.png`**
 ```
-Hero 2: "Burrito Tanque". Attach the Burrito Tanque sprite. Pose: heavy planted stance leaning forward, a dented cast-iron pan held as a shield in front of one arm, the other fist ready, riveted foil armor and pot-lid helmet with a narrow visor slit. Same style as defined.
+Hero 2: "Burrito Tanque". Attach the Burrito Tanque sprite. Pose: facing the viewer straight on like a wall, legs planted wide, a dented cast-iron pan held as a shield in front of one forearm, the other fist clenched at his side, riveted foil armor and pot-lid helmet with a narrow visor slit glowing from the eyes, an imposing symmetrical stance. Same style as defined.
 ```
 
 **Churro Veloz → `heroe_churro.png`**
 ```
-Hero 3: "Churro Veloz". Attach the Churro Veloz sprite. Pose: low crouched lunge, weight forward, a short serrated blade in each hand, cinnamon-sugar sparks trailing like smoke, black face wrap with sharp amber eyes. Same style as defined.
+Hero 3: "Churro Veloz". Attach the Churro Veloz sprite. Pose: facing the viewer straight on, standing tall with legs apart, a short serrated blade in each hand crossed in an X in front of the chest, cinnamon-sugar sparks swirling around like smoke, black face wrap with sharp amber eyes staring at the viewer, an imposing symmetrical stance. Same style as defined.
 ```
 
 **Elote Francotirador → `heroe_elote.png`**
 ```
-Hero 4: "Elote Francotirador". Attach the Elote Francotirador sprite. Pose: steady standing three-quarter stance aiming a long improvised corn-cob rifle toward the right side of the image, one eye behind a cracked tactical goggle, the husk hood and cloak swaying. Same style as defined.
+Hero 4: "Elote Francotirador". Attach the Elote Francotirador sprite. Pose: facing the viewer straight on, standing firm with legs apart, a long improvised corn-cob rifle held diagonally across the chest with both hands, one eye behind a cracked tactical goggle, the husk hood and cloak spreading around the shoulders like a cape, an imposing symmetrical stance. Same style as defined.
 ```
 
 **Quesadilla Curativa → `heroe_quesadilla.png`**
 ```
-Hero 5: "Quesadilla Curativa". Attach the Quesadilla Curativa sprite. Pose: calm protective stance, one hand holding a sizzling cast-iron spatula up like a weapon and the other hand open and offering a glowing vial from the bandolier, melted cheese dripping like a golden beard, cracked respirator mask, medic cross on the breastplate. Same style as defined.
+Hero 5: "Quesadilla Curativa". Attach the Quesadilla Curativa sprite. Pose: facing the viewer straight on, legs apart, one hand raising a sizzling cast-iron spatula like a sword at his side and the other hand holding up a glowing vial taken from the bandolier, melted cheese dripping like a golden beard, cracked respirator mask, medic cross on the breastplate, an imposing symmetrical stance. Same style as defined.
 ```
 
-**Si algo sale mal:** si cambia el diseño del héroe, escribe *«Redo it keeping exactly the same design as the attached sprite.»* Si trae fondo, *«Regenerate it with a fully transparent background (PNG with alpha channel).»* Si queda demasiado caricaturesco, *«Less cute, more gritty and serious, realistic proportions.»*
+**Si algo sale mal:** si cambia el diseño del héroe, escribe *«Redo it keeping exactly the same design as the attached sprite.»* Si trae fondo, *«Regenerate it with a fully transparent background (PNG with alpha channel).»* Si sale de lado o en tres cuartos, escribe *«Redo it facing the viewer straight on, front view, symmetrical imposing stance.»* Si queda demasiado caricaturesco, *«Less cute, more gritty and serious, realistic proportions.»*
 
 **Qué hago cuando los tengas:** los recorto y los escalo con una herramienta (`tools/prepare_ui.py --heroes`) y los pongo en las cartas de la selección de personaje y en la carta rotativa del menú. Mientras no existan, siguen los recortes actuales.
 
