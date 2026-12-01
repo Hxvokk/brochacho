@@ -561,6 +561,9 @@ func _initialize() -> void:
 	test_picante_emblems()
 	test_selection_audio(m)
 	test_selection(m)
+	await test_s34_ribbons(m)
+	await test_s34_weapon_icons(m)
+	test_s34_escape(m)
 	await test_picante_selection(m)
 	await test_selection_skin(m)
 	check(remove_temp_dir(selection_dir), "temporary Picante settings cleaned up")
@@ -3012,6 +3015,199 @@ func test_selection(m) -> void:
 	panel.find_child("Restart", true, false).pressed.emit()
 	check(m.run["danger"] == 2 and m.run["weapons"][0]["id"] == "escopeta_tortillas",
 		"restart preserves danger and starting weapon")
+
+
+func s34_weapon_screen(m) -> void:
+	m.show_menu()
+	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("pastor", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+
+
+func test_s34_ribbons(m) -> void:
+	var original_size := root.size
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		for screen in [["show_credits", ["CRÉDITOS", "INTEGRANTES"]], ["show_how_to", ["CÓMO JUGAR"]],
+				["show_character_select", ["ELIGE TU PERSONAJE"]], ["show_weapon_select", ["ELIGE TU ARMA INICIAL"]],
+				["show_danger_select", ["ELIGE TU PICANTE"]], ["show_pause", ["PAUSA"]]]:
+			s34_weapon_screen(m)
+			if screen[0] == "show_pause":
+				m.new_run("pastor", "cuchillo")
+				m.set_run_paused(true)
+			else:
+				m.call(screen[0])
+			await process_frame
+			for caption in screen[1]:
+				var label: Label = null
+				for node in m.screen_ui.find_children("*", "Label", true, false):
+					if node.text == caption:
+						label = node
+						break
+				var curve := label.get_node_or_null("CurvedTitle") if label != null else null
+				var fits := false
+				if curve != null:
+					var glyphs: Array = curve.glyphs
+					var art: TextureRect = curve.ribbon
+					var scale_by: Vector2 = art.size / art.texture.get_size()
+					var zoom: float = label.get_screen_transform().get_scale().x
+					var limit := Data.SCREEN_RIBBON_SAFE_RADIUS * scale_by.x
+					var radius := Data.SCREEN_RIBBON_SAG_RADIUS * scale_by.x
+					var middle: Dictionary = glyphs[glyphs.size() / 2]
+					fits = label.self_modulate.a == 0.0 and glyphs.size() == caption.length()
+					for glyph in [glyphs.front(), glyphs.back()]:
+						var at: Vector2 = glyph.at
+						var advance: float = curve.font.get_char_size(glyph.code, curve.points).x
+						var expected := Data.SCREEN_RIBBON_SAG * scale_by.y * (pow(at.x / radius, 2) - pow(middle.at.x / radius, 2))
+						fits = fits and (absf(at.x) + advance * 0.5 + curve.outline) * zoom <= limit * zoom + 0.01 \
+							and expected > 0.0 and is_equal_approx(at.y - middle.at.y, expected) and at.x * glyph.angle > 0.0
+				check(fits, "S34: %s fits and follows the ribbon at %s" % [caption, target])
+			if m.paused:
+				m.set_run_paused(false)
+	root.size = original_size
+	m.show_menu()
+	var sample := Control.new()
+	root.add_child(sample)
+	var stem := "hud/liston_ronda"
+	var original: Texture2D = m.market_texture(stem)
+	m.market_textures[stem] = null
+	var no_texture: Label = m.screen_ribbon(sample, "PAUSA", Rect2(0, 0, 610, 222), 104, true)
+	m.market_textures[stem] = original
+	var font: Font = m.display_font
+	m.display_font = ThemeDB.fallback_font
+	var no_font: Label = m.screen_ribbon(sample, "PAUSA", Rect2(0, 0, 610, 222), 104, true)
+	m.display_font = font
+	check(no_texture.visible and no_font.visible and no_texture.text == "PAUSA" and no_font.text == "PAUSA"
+		and not no_texture.has_node("CurvedTitle") and not no_font.has_node("CurvedTitle"), "S34: straight title fallback without ribbon or comic font")
+	sample.free()
+
+
+func s34_texture_width(parent: Node, id: String, width: int) -> bool:
+	for node in parent.find_children("*", "TextureRect", true, false):
+		if node.texture != null and node.texture.resource_path.get_file() == id + ".png" and node.texture.get_width() == width:
+			return true
+	return false
+
+
+func test_s34_weapon_icons(m) -> void:
+	var original_size := root.size
+	var all_icons := true
+	for id in Data.WEAPONS:
+		var path := "res://assets/icons/hires/%s.png" % id
+		var im := Image.new()
+		# Use raw PNGs for the source dimensions and alpha, not the imported cache.
+		all_icons = (FileAccess.file_exists(path) and im.load(path) == OK and im.get_size() == Vector2i(256, 256)
+			and im.detect_alpha() != Image.ALPHA_NONE) and all_icons
+	check(all_icons, "S34: all 40 weapon IDs have 256px PNGs with alpha")
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		s34_weapon_screen(m)
+		await process_frame
+		var card: Node = m.ui.find_child("cuchillo", true, false)
+		var icon := card.get_node("Face/Icon") as TextureRect
+		var drawn := minf(icon.size.x, icon.size.y) * icon.get_screen_transform().get_scale().x
+		check(s34_texture_width(m.screen_ui, "cuchillo", 256) and icon.texture.get_width() == 256
+			and icon.texture.get_image().has_mipmaps() and icon.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			and drawn <= 1.25 * icon.texture.get_width(), "S34: selection card renders the mipmapped hires icon at %s" % target)
+		var preview: Node = m.ui.find_child("WeaponPreview", true, false)
+		check(preview != null and s34_texture_width(preview, "cuchillo", 256), "S34: selection detail uses hires at %s" % target)
+	root.size = original_size
+	m.new_run("pastor", "cuchillo")
+	m.end_wave()
+	m.run["offers"][0] = m.make_offer("weapon", Data.WEAPONS["cuchillo"], 20)
+	m.show_shop()
+	check(s34_texture_width(m.screen_ui, "cuchillo", 256)
+		and s34_texture_width(m.ui.find_child("WeaponSlot0", true, false), "cuchillo", 96), "S34: large shop offers use hires; slots stay 96px")
+	m.start_wave()
+	m.set_run_paused(true)
+	check(s34_texture_width(m.screen_ui, "cuchillo", 96) and not s34_texture_width(m.screen_ui, "cuchillo", 256),
+		"S34: pause weapon rows stay 96px")
+	m.set_run_paused(false)
+	var hires = m.get("weapon_icons_hires")
+	var saved: Texture2D = hires.get("cuchillo") if hires is Dictionary else null
+	if hires is Dictionary:
+		hires.erase("cuchillo")
+	s34_weapon_screen(m)
+	check(saved != null and s34_texture_width(m.ui.find_child("cuchillo", true, false), "cuchillo", 96),
+		"S34: selection falls back to the small icon when hires is unavailable")
+	if saved != null:
+		hires["cuchillo"] = saved
+	m.show_menu()
+
+
+func s34_escape(echo := false) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_ESCAPE
+	key.pressed = true
+	key.echo = echo
+	root.push_input(key)
+	if not echo:
+		key.pressed = false
+		root.push_input(key)
+
+
+func s34_open_back_screen(m, screen: String) -> void:
+	m.show_menu()
+	match screen:
+		"select_character": m.begin_selection()
+		"select_weapon": s34_weapon_screen(m)
+		"select_danger":
+			s34_weapon_screen(m)
+			m.ui.find_child("Next", true, false).pressed.emit()
+		"options": m.show_options()
+		"credits": m.show_credits()
+		"help": m.show_how_to()
+		"pause options":
+			m.new_run("pastor", "cuchillo")
+			m.set_run_paused(true)
+			m.ui.find_child("PauseOptions", true, false).pressed.emit()
+
+
+func test_s34_escape(m) -> void:
+	for entry in [["select_character", "Back", "menu"], ["select_weapon", "Back", "select_character"],
+			["select_danger", "Back", "select_weapon"], ["options", "CloseOptions", "menu"],
+			["credits", "CloseCredits", "menu"], ["help", "CloseHelp", "menu"], ["pause options", "CloseOptions", "wave"]]:
+		s34_open_back_screen(m, entry[0])
+		m.sfx_last_ms.erase("back")
+		var before: int = m.sfx_counts.get("back", 0)
+		m.ui.find_child(entry[1], true, false).pressed.emit()
+		var expected_focus := str(root.gui_get_focus_owner().name) if root.gui_get_focus_owner() != null else ""
+		var expected_sound: int = m.sfx_counts.get("back", 0) - before
+		s34_open_back_screen(m, entry[0])
+		m.sfx_last_ms.erase("back")
+		before = m.sfx_counts.get("back", 0)
+		s34_escape()
+		var owner := root.gui_get_focus_owner()
+		var correct: bool = m.state == entry[2] and m.paused == (entry[0] == "pause options") and not m.options_from_pause
+		s34_escape(true)
+		check(correct and m.state == entry[2] and m.paused == (entry[0] == "pause options")
+			and not m.options_from_pause and root.gui_get_focus_owner() == owner
+			and (str(owner.name) if is_instance_valid(owner) else "") == expected_focus
+			and m.sfx_counts.get("back", 0) - before == expected_sound, "S34: Escape matches Atrás once from %s" % entry[0])
+	m.show_menu()
+	for screen in ["menu", "shop", "levelup", "over"]:
+		match screen:
+			"shop":
+				m.new_run("pastor", "cuchillo")
+				m.end_wave()
+			"levelup":
+				m.new_run("pastor", "cuchillo")
+				m.gain_xp(Data.xp_to_next(1))
+				m.end_wave()
+			"over": m.end_run(false)
+		var page: Node = m.screen_ui
+		var focus := root.gui_get_focus_owner()
+		var before: int = m.sfx_counts.get("back", 0)
+		s34_escape()
+		check(m.state == screen and m.screen_ui == page and root.gui_get_focus_owner() == focus
+			and m.sfx_counts.get("back", 0) == before, "S34: Escape leaves %s unchanged" % screen)
+	m.new_run("pastor", "cuchillo")
+	s34_escape()
+	var paused_once: bool = m.paused and m.state == "wave"
+	s34_escape(true)
+	paused_once = paused_once and m.paused
+	s34_escape()
+	check(paused_once and not m.paused and m.state == "wave", "S34: Escape pauses and resumes with no echo toggle")
 
 
 func open_picante(m) -> GridContainer:

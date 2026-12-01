@@ -27,7 +27,12 @@ func snap(name: String, expected := Vector2i.ZERO) -> void:
 		failures += 1
 		push_error("Expected %s for %s, got %s" % [expected, name, image.get_size()])
 		return
+	# A screenshot viewer or Windows scanner can briefly hold an existing PNG open.
+	# Retry the same framebuffer, not a later frame with different UI state.
 	var result := image.save_png(path)
+	if result == ERR_CANT_OPEN:
+		await create_timer(0.2).timeout
+		result = image.save_png(path)
 	if result != OK:
 		failures += 1
 		push_error("Could not save %s: %s" % [path, error_string(result)])

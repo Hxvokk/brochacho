@@ -7,6 +7,13 @@ const H := 1080
 # Night-market texture margins in source pixels (left, top, right, bottom).
 const UI_PANEL_MARGINS := Vector4i(66, 66, 66, 66)
 const UI_BUTTON_MARGINS := Vector4i(44, 19, 44, 19)
+# liston_ronda.png (248×80), shared by blue titles and their red recolor.
+# Gold trim midpoint: y=22.5 at x=124, y≈32.5 at x=48/200. Keep 5 px inside those folds.
+const SCREEN_RIBBON_CENTER := 22.5
+const SCREEN_RIBBON_INK_HEIGHT := 31.0  # 39 px between the gold trim centers, less 4 px per edge.
+const SCREEN_RIBBON_SAG := 10.0
+const SCREEN_RIBBON_SAG_RADIUS := 76.0
+const SCREEN_RIBBON_SAFE_RADIUS := 71.0
 # Member plate nine-slice and safe text/badge rectangles in source pixels.
 const CREDIT_PLATE_MARGINS := Vector4i(126, 20, 44, 20)
 const CREDIT_PLATE_AREAS := {"badge": Rect2(28, 36, 65, 88), "text": Rect2(131, 28, 463, 104)}

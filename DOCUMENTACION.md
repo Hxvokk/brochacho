@@ -19,6 +19,7 @@
 - **Menú y opciones:** estética de mercado nocturno, papel picado, marco de lotería y controles dorados sobre verde petróleo y papel crema.
 - **Tienda:** cabecera de mercado, cartas de pergamino por rareza, precios dorados y ranuras visibles. `python tools/prepare_ui.py --shop` genera las 19 piezas; si falta alguna, se conserva la interfaz plana. Usa `tests/shot.gd -- --shop` para capturar la tienda completa a 1080p y 720p.
 - **Créditos, Cómo jugar y Pausa:** placas de integrantes, seis instrucciones ilustradas y una pausa con columnas de acciones, armas y estadísticas. `python tools/prepare_ui.py --screens` genera la placa y los iconos; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
+- **Listones e iconos de armas:** los títulos siguen la curva del listón. Las vistas grandes usan iconos de 256×256 con mipmaps (`python -B tools/make_icons.py --hires`); las pequeñas conservan los de 96×96.
 - **Selección de personaje, arma inicial y Picante:** cartas de lotería, fichas de estadísticas y seis niveles de Picante en una sola fila. `python tools/prepare_ui.py --picante` genera los seis emblemas; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
 - **Marcos de mejora I–IV:** `python tools/prepare_ui.py --card-frames` corta la hoja original y prepara cuatro marcos de 360×540 en `assets/ui/`; si falta uno, se dibuja la tarjeta anterior.
 - **Texturas de interfaz:** `python tools/prepare_ui.py` prepara las piezas de `referencias/ui/`. Con `--new-upgrades` genera `salsa`, `monedero` y `paso_ligero` a 256×256 en `assets/upgrades/` sin modificar los originales. `python tools/prepare_stat_icons.py` corta la hoja de 16 en `assets/icons/stats/<stat_id>.png`; si falta un archivo, solo se muestra el texto. Usa `-- --levelup-cards` con `tests/shot.gd` para capturar cartas, tienda y pausa en ambas resoluciones.
@@ -172,6 +173,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | W A S D o flechas | Mover al personaje |
 | (automático) | Las armas apuntan al enemigo más cercano y atacan solas: barrido cuerpo a cuerpo o disparo con retroceso y destello |
 | P o Esc | Abrir la pausa o continuar durante una ronda |
+| Esc | Atrás en la selección, Opciones, Créditos y Cómo jugar. Si abriste Opciones desde Pausa, vuelve a Pausa. |
 | F11 | Alternar el modo de pantalla completa |
 | Opciones (menú principal o pausa) | Ajustar Música y Efectos por separado (0–100 %; 0 silencia) y activar o desactivar la pantalla completa; en modo ventana también puedes elegir la resolución. Se guarda automáticamente en `user://settings.cfg`. |
 | Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |

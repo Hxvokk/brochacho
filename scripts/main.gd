@@ -70,7 +70,9 @@ var upgrade_rng := RandomNumberGenerator.new()
 var combat_rng := RandomNumberGenerator.new()
 var item_icons := {}
 var stats_tab := 0
+const WEAPON_ICON_HIRES_DIR := "res://assets/icons/hires/"
 var weapon_icons := {}       # weapon id -> optional Texture2D
+var weapon_icons_hires := {}
 var tex := {}                # name -> Texture2D (assets/art)
 var anim_t := 0.0            # global animation clock
 const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss", "cursor", "confirm", "back"]
@@ -239,6 +241,9 @@ func load_art() -> void:
 			weapon_icons[id] = load(path)
 		elif path != fallback and ResourceLoader.exists(fallback, "Texture2D"):
 			weapon_icons[id] = load(fallback)
+		var hires: String = WEAPON_ICON_HIRES_DIR + id + ".png"
+		if ResourceLoader.exists(hires, "Texture2D"):
+			weapon_icons_hires[id] = load(hires)
 
 	if ResourceLoader.exists("res://assets/items/tamal.png", "Texture2D"):
 		tamal_icon = load("res://assets/items/tamal.png")
@@ -2141,6 +2146,10 @@ func pregame_column(panel: Control, width: float, height := 0.0) -> VBoxContaine
 	return col
 
 
+func large_weapon_icon(id: String) -> Texture2D:
+	return weapon_icons_hires.get(id, weapon_icons.get(id))
+
+
 func pregame_art(parent: Control, icon: Texture2D, fallback: String, extent: Vector2) -> void:
 	if icon == null:
 		var label := add_label(parent, fallback, int(minf(extent.x, extent.y) * 0.55))
@@ -2150,6 +2159,8 @@ func pregame_art(parent: Control, icon: Texture2D, fallback: String, extent: Vec
 		return
 	var preview := TextureRect.new()
 	preview.texture = icon
+	if icon.resource_path.begins_with(WEAPON_ICON_HIRES_DIR):
+		preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	preview.custom_minimum_size = extent
@@ -2637,6 +2648,74 @@ func close_options() -> void:
 		show_menu()
 
 
+class CurvedRibbonTitle extends Control:
+	var ribbon: TextureRect
+	var font: Font
+	var points: int
+	var outline: int
+	var glyphs: Array[Dictionary] = []
+
+	func fit(label: Label, art: TextureRect) -> void:
+		ribbon = art
+		font = label.get_theme_font("font")
+		points = label.get_theme_font_size("font_size")
+		outline = label.get_theme_constant("outline_size")
+		var scale_by := art.size / art.texture.get_size()
+		var half_width := Data.SCREEN_RIBBON_SAFE_RADIUS * scale_by.x
+		var radius := Data.SCREEN_RIBBON_SAG_RADIUS * scale_by.x
+		var sag := Data.SCREEN_RIBBON_SAG * scale_by.y
+		var codes := label.text.to_utf32_buffer().to_int32_array()
+		var width := 0.0
+		var ink := Vector2.ZERO
+		while true:
+			width = 0.0
+			for code in codes:
+				width += font.get_char_size(code, points).x
+			# Extra room for italic overhang and the rotated outline.
+			if width * 0.5 + outline + points * 0.17 <= half_width or points == 1:
+				ink = ink_height(codes)
+				if ink.y - ink.x + outline <= Data.SCREEN_RIBBON_INK_HEIGHT * scale_by.y or points == 1:
+					break
+			points -= 1
+		var baseline := Data.SCREEN_RIBBON_CENTER * scale_by.y - (ink.x + ink.y) * 0.5
+		var x := -width * 0.5
+		for code in codes:
+			var half_advance := font.get_char_size(code, points).x * 0.5
+			var u := x + half_advance
+			glyphs.append({"code": code, "at": Vector2(u, baseline + sag * pow(u / radius, 2)),
+				"angle": atan(2.0 * sag * u / (radius * radius)), "advance": half_advance})
+			x += 2.0 * half_advance
+		size = art.size
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name = "CurvedTitle"
+
+	# Unlike line metrics, the ink bounds include the raised accents in CRÉDITOS and CÓMO.
+	func ink_height(codes: PackedInt32Array) -> Vector2:
+		var server := TextServerManager.get_primary_interface()
+		var rid := font.get_rids()[0]
+		var key := Vector2i(points, 0)
+		var top := 0.0
+		var bottom := 0.0
+		for code in codes:
+			var glyph := server.font_get_glyph_index(rid, points, code, 0)
+			server.font_render_glyph(rid, key, glyph)
+			var y := server.font_get_glyph_offset(rid, key, glyph).y
+			top = minf(top, y)
+			bottom = maxf(bottom, y + server.font_get_glyph_size(rid, key, glyph).y)
+		return Vector2(top, bottom)
+
+	func _draw() -> void:
+		for draw_outline in [true, false]:
+			for glyph in glyphs:
+				draw_set_transform(Vector2(size.x * 0.5, 0) + glyph.at, glyph.angle)
+				var start := Vector2(-glyph.advance, 0)
+				if draw_outline:
+					font.draw_char_outline(get_canvas_item(), start, glyph.code, points, outline, MARKET_INK)
+				else:
+					font.draw_char(get_canvas_item(), start, glyph.code, points, MARKET_GOLD)
+		draw_set_transform(Vector2.ZERO)
+
+
 func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, red := false) -> Label:
 	var art := market_art(parent, "Ribbon", market_texture("hud/liston_ronda"), area)
 	art.stretch_mode = TextureRect.STRETCH_SCALE
@@ -2656,6 +2735,11 @@ func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, r
 	var label := market_label(parent, caption, Rect2(area.position, area.size * Vector2(1, 0.66)), points, MARKET_GOLD, red)
 	label.add_theme_color_override("font_outline_color", MARKET_INK)
 	label.add_theme_constant_override("outline_size", 8 if red else 4)
+	if art.texture != null and (not red or (display_font != null and display_font != ThemeDB.fallback_font)):
+		var curve := CurvedRibbonTitle.new()
+		curve.fit(label, art)
+		label.add_child(curve)
+		label.self_modulate.a = 0.0  # The full caption stays on the original Label.
 	return label
 
 
@@ -3164,7 +3248,7 @@ func show_weapon_select() -> void:
 	var preview := pregame_column(row, 280, 360)
 	for wid: String in c["weapons"]:
 		var w: Dictionary = Data.WEAPONS[wid]
-		pregame_tile(grid, wid, w["name"], weapon_icons.get(wid), w["emoji"], Vector2(109, 139),
+		pregame_tile(grid, wid, w["name"], large_weapon_icon(wid), w["emoji"], Vector2(109, 139),
 			choose_weapon.bind(wid, grid, preview))
 	choose_weapon(selected_weapon, grid, preview)
 	selection_next(vb, "Next", "Continuar", show_danger_select)
@@ -3193,7 +3277,7 @@ func show_market_weapon_select(c: Dictionary) -> void:
 		market_art(face, "CommonFrame", strip, Rect2(0, 0, 298, 242)).stretch_mode = TextureRect.STRETCH_SCALE
 		market_art(face, "NameStrip", paper, Rect2(0, 242, 298, 76)).stretch_mode = TextureRect.STRETCH_SCALE
 		market_label(face, "COMÚN", Rect2(75, 1, 148, 41), 25)
-		selection_icon(face, weapon_icons.get(id), w["emoji"], Rect2(51, 50, 196, 185))
+		selection_icon(face, large_weapon_icon(id), w["emoji"], Rect2(51, 50, 196, 185))
 		var title := market_label(face, w["name"].to_upper(), Rect2(15, 244, 268, 38), 26, MARKET_INK)
 		selection_fit(title, 264, 26)
 		title.size = Vector2(268, 38)
@@ -3209,7 +3293,9 @@ func weapon_select_type(w: Dictionary) -> String:
 
 func selection_icon(parent: Control, icon: Texture2D, fallback: String, area: Rect2) -> void:
 	if icon != null:
-		market_art(parent, "Icon", icon, area)
+		var image := market_art(parent, "Icon", icon, area)
+		if icon.resource_path.begins_with(WEAPON_ICON_HIRES_DIR):
+			image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	else:
 		market_label(parent, fallback, area, 64).mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -3223,7 +3309,7 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	preview.add_child(portrait)
 	shop_panel(portrait, "ranura", Rect2(0, 0, 248, 232))
-	selection_icon(portrait, weapon_icons.get(w["id"]), w["emoji"], Rect2(18, 13, 212, 204))
+	selection_icon(portrait, large_weapon_icon(w["id"]), w["emoji"], Rect2(18, 13, 212, 204))
 	var kind: Dictionary = Data.WEAPON_CLASSES[w["class"]]
 	var lines := [["dmg", "", "Daño: %s" % w["dmg"], MARKET_CREAM],
 		["atk_speed", "◷", "Recarga: %.2f s" % w["cd"], MARKET_CREAM],
@@ -3259,7 +3345,7 @@ func choose_weapon(id: String, grid: GridContainer, preview: VBoxContainer) -> v
 		show_market_weapon_preview(preview, w)
 		return
 	var melee: bool = w["type"] == "melee"
-	pregame_art(preview, weapon_icons.get(id), w["emoji"], Vector2(0, 105))
+	pregame_art(preview, large_weapon_icon(id), w["emoji"], Vector2(0, 105))
 	var title := add_label(preview, w["name"], 25, HUD_GOLD)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_label(preview, "Cuerpo a cuerpo" if melee else "A distancia", 16, HUD_MUTED)
@@ -4053,7 +4139,8 @@ func tier_weapon_art(parent: Control, w: Dictionary, tier: int, extent: Vector2)
 	art.custom_minimum_size = extent
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(art)
-	pregame_art(art, weapon_icons.get(w["id"]), w["emoji"], extent)
+	var icon := large_weapon_icon(w["id"]) if minf(extent.x, extent.y) > 100.0 else weapon_icons.get(w["id"]) as Texture2D
+	pregame_art(art, icon, w["emoji"], extent)
 	var badge := shop_line(art, Data.WEAPON_TIERS[tier - 1], 12, Data.RARITY_COLORS[tier - 1])
 	badge.name = "TierBadge"
 	badge.add_theme_constant_override("outline_size", 6)
@@ -4628,10 +4715,26 @@ func _notification(what: int) -> void:
 		set_run_paused(true)
 
 
+const ESCAPE_BACK_BUTTONS := {
+	"select_character": "Back", "select_weapon": "Back", "select_danger": "Back",
+	"options": "CloseOptions", "credits": "CloseCredits", "help": "CloseHelp",
+}
+
+
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F11:
 		set_fullscreen(not settings["fullscreen"])
 		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_ESCAPE:
+		var id: String = "CloseOptions" if options_from_pause else ESCAPE_BACK_BUTTONS.get(state, "")
+		if not id.is_empty():
+			var back := screen_ui.find_child(id, true, false) as Button
+			if back != null and not back.disabled:
+				# Consume before the button builds and focuses the destination screen.
+				get_viewport().set_input_as_handled()
+				back.pressed.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -4662,9 +4765,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			if choose_upgrade(event.keycode - KEY_1):
 				get_viewport().set_input_as_handled()
-		elif options_from_pause and event.keycode == KEY_ESCAPE:
-			close_options()
-			get_viewport().set_input_as_handled()
 		elif not options_from_pause and (event.keycode == KEY_P or event.keycode == KEY_ESCAPE) and state == "wave":
 			set_run_paused(not paused)
 			get_viewport().set_input_as_handled()

@@ -1,7 +1,8 @@
 """Export weapon sheet cells in CHARACTERS weapon order (Python + Pillow).
 
-Run: python -B tools/make_icons.py
+Run: python -B tools/make_icons.py [--hires]
 """
+import argparse
 import json
 import re
 
@@ -46,7 +47,13 @@ def cell_edges(mask, count):
     return [*edges, width]
 
 
-def icons(sheet, row_count=2):
+def clean_faint_pixels(icon, threshold):
+    keep = icon.getchannel("A").point(lambda alpha: 255 if alpha > threshold else 0)
+    return Image.composite(icon, Image.new("RGBA", icon.size), keep)
+
+
+def icons(sheet, row_count=2, *, hires=False):
+    size = 256 if hires else SIZE
     mask = alpha_mask(sheet)
     rows = cell_edges(mask.transpose(Image.Transpose.TRANSPOSE), row_count)
     for top, bottom in zip(rows, rows[1:]):
@@ -59,24 +66,39 @@ def icons(sheet, row_count=2):
             if bbox is None:
                 raise ValueError(f"Empty icon cell at ({left}, {top})")
             icon = row.crop(cell).crop(bbox)
-            scale = SIZE / max(icon.size)
+            if hires:
+                icon = clean_faint_pixels(icon, 20)
+            # Two pixels of transparent bleed on each edge in the mipmapped output.
+            scale = (size - (4 if hires else 0)) / max(icon.size)
             icon = icon.resize(tuple(max(1, round(side * scale)) for side in icon.size), Image.Resampling.LANCZOS)
-            canvas = Image.new("RGBA", (SIZE, SIZE))
-            canvas.paste(icon, ((SIZE - icon.width) // 2, (SIZE - icon.height) // 2))
+            if hires:
+                icon = clean_faint_pixels(icon, 8)
+            canvas = Image.new("RGBA", (size, size))
+            canvas.paste(icon, ((size - icon.width) // 2, (size - icon.height) // 2))
             yield canvas
 
 
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hires", action="store_true", help="export only mipmapped 256 px icons to assets/icons/hires")
+    hires = parser.parse_args().hires
+    out = OUT / "hires" if hires else OUT
+    out.mkdir(parents=True, exist_ok=True)
     for character, ids in character_weapons():
         source = SRC / f"weapons_{character}.png"
         try:
             with Image.open(source) as im:
-                frames = list(icons(im.convert("RGBA")))
+                frames = list(icons(im.convert("RGBA"), hires=hires))
         except ValueError as error:
             raise ValueError(f"{source.name}: {error}") from error
         for name, icon in zip(ids, frames, strict=True):
-            icon.save(OUT / f"{name}.png", optimize=True)
+            icon.save(out / f"{name}.png", optimize=True)
+            if hires:
+                # Seed the import preset; Godot fills in the UID and cache paths on first import.
+                preset = out / f"{name}.png.import"
+                if not preset.exists():
+                    preset.write_text('[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n'
+                                      '[params]\n\nmipmaps/generate=true\n', encoding="utf-8")
         print(f"{character}: {', '.join(ids)}")
 
 
