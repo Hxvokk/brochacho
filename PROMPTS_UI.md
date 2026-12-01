@@ -18,7 +18,7 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | ~~Íconos pequeños de estadística (hoja de 16)~~ | ✅ integrados en cartas de mejora, tienda y pausa |
 | ~~Hojas de efectos de armas (`slash_6f`, `muzzle_4f`, `impact_5f`, `trail`, `explosion_6f`)~~ | ✅ integradas desde `assets/fx_game/` |
 
-Lo tachado más abajo ya está hecho.
+Lo tachado más abajo ya está hecho. Las piezas del HUD y de la tienda (sección 8) también están hechas e integradas. Falta solo lo de la sección 9 (maquetas de créditos, cómo jugar, elige personaje, elige arma, pausa y picante, y 3 piezas pequeñas).
 
 ---
 
@@ -184,17 +184,17 @@ Icon 7 of 11, "Caldo de Guardia": A steaming cooking pot full of broth, the stea
 Icon 8 of 11, "Batidor Relámpago": A metal whisk (kitchen batidor) with a yellow lightning bolt crossing through its wires. Accent color: yellow. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 9. Salsa Colmillo → `salsa.png` ⏳ pendiente
+### ~~9. Salsa Colmillo~~ ✅ hecho (`assets/upgrades/salsa.png`)
 ```
 Icon 9 of 11, "Salsa Colmillo": A glass bottle of dark red hot sauce with a sharp fang drawn on the label and one red drop falling from the tip. Accent color: dark red. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 10. Mandil con Bolsillo → `monedero.png` ⏳ pendiente
+### ~~10. Mandil con Bolsillo~~ ✅ hecho (`assets/upgrades/monedero.png`)
 ```
 Icon 10 of 11, "Mandil con Bolsillo": A small cook apron with a front pocket stuffed with gold coins, a few coins spilling out. Accent color: gold. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 11. Paso Ligero → `paso_ligero.png` ⏳ pendiente
+### ~~11. Paso Ligero~~ ✅ hecho (`assets/upgrades/paso_ligero.png`)
 ```
 Icon 11 of 11, "Paso Ligero": A light dancing shoe in mid-step with three curved speed lines behind it. Accent color: light blue. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
@@ -203,12 +203,12 @@ Icon 11 of 11, "Paso Ligero": A light dancing shoe in mid-step with three curved
 
 **Si sale con fondo:** escribe `Regenerate it with a fully transparent background (PNG with alpha channel).`
 
-**Marco de tarjeta por nivel de mejora** ⏳ pendiente (las mejoras suben de nivel I a IV; el color indica el nivel, como las armas: I gris, II azul, III morado, IV rojo). Una sola hoja:
+**~~Marco de tarjeta por nivel de mejora~~** ✅ hecho (`referencias/ui/marco_tarjeta_nivel.png`, ya usado en las tarjetas) (las mejoras suben de nivel I a IV; el color indica el nivel, como las armas: I gris, II azul, III morado, IV rojo). Una sola hoja:
 ```
 A sprite sheet of 4 level-up card frames, side by side on one 2048x768 image (each frame 512x768), PNG with transparent background. Same shape in all four: a tall rounded rectangle in dark teal-black with a thick dark outline, thin inner gold line, small lotería-style corner ornaments, an empty circular slot at the top for an icon, an empty banner area below it for the name and an empty area for the effect text. The only difference is the border color and glow: frame 1 gray, frame 2 blue, frame 3 purple, frame 4 red. Flat centers so text can sit on them. No text.
 ```
 
-**Iconos pequeños de estadística** ⏳ pendiente (como en las referencias de Brotato: un icono de color junto a cada línea, tanto en la tarjeta de mejora como en el panel de estadísticas). Una sola hoja de 16 iconos, 4×4, cada uno de 128×128 en una imagen de 512×512, PNG con fondo transparente:
+**~~Iconos pequeños de estadística~~** ✅ hecho (`assets/icons/iconos_stats.png`, ya usados en cartas, tienda y pausa) (como en las referencias de Brotato: un icono de color junto a cada línea, tanto en la tarjeta de mejora como en el panel de estadísticas). Una sola hoja de 16 iconos, 4×4, cada uno de 128×128 en una imagen de 512×512, PNG con fondo transparente:
 ```
 A sprite sheet of 16 small stat icons for a dark graphic-novel 2D game, arranged in a 4x4 grid on a 512x512 image (each cell 128x128), PNG with transparent background. Each icon is one simple bold symbol with a thick dark outline and flat cel shading, readable at 24x24, in its own color. Order left to right, top to bottom: 1 max health (green heart), 2 health regeneration (green heart with a plus), 3 life steal (red fang with a drop), 4 damage (red fist), 5 melee damage (white sword), 6 ranged damage (pink gun), 7 attack speed (hourglass), 8 critical chance (red star burst), 9 armor (yellow shield), 10 dodge (light-blue swirl of wind), 11 move speed (white winged boot), 12 pickup range (magnet), 13 coin gain (gold coin), 14 harvest (wheat ear), 15 experience (green star), 16 luck (white die). No text, no grid lines.
 ```
@@ -270,29 +270,29 @@ Icon 5 "Queso Fundido": a puddle of melted cheese dripping from a quesadilla, ac
 
 Si el generador no respeta el tamaño exacto, no pasa nada: yo recorto y reescalo con una herramienta (`tools/prepare_fx.py`). Lo que importa es que los cuadros estén **en una sola fila, igual de anchos, con fondo transparente**. Si quieres una variante por clase de arma (por ejemplo, gotas de queso para las Curativas), repite el nombre con la clase: `slash_curativas_6f.png`, `impact_picantes_5f.png`. Mientras no existan los archivos, el juego sigue usando los efectos dibujados por código.
 
-**Prompts para generar hojas de efectos (fondo transparente)** ⏳ pendiente (las animaciones y efectos por código ya están implementados; estas hojas son un extra opcional):
+**~~Prompts para generar hojas de efectos (fondo transparente)~~** ✅ hechas (`assets/fx/`, ya integradas) (las animaciones y efectos por código ya están implementados; estas hojas son un extra opcional):
 
-### 1. Estela de golpe cuerpo a cuerpo → `assets/fx/slash_6f.png`
+### ~~1. Estela de golpe cuerpo a cuerpo~~ ✅ hecho (`assets/fx/slash_6f.png`)
 ```
 A sprite sheet of a melee weapon slash effect for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, a bright white-and-pale-gold curved slash arc that appears, sweeps and fades, thin dark outline on the arc edges, no character, no weapon, transparent background (PNG with alpha), no text, no frame borders. Facing right.
 ```
 
-### 2. Fogonazo del arma a distancia → `assets/fx/muzzle_4f.png`
+### ~~2. Fogonazo del arma a distancia~~ ✅ hecho (`assets/fx/muzzle_4f.png`)
 ```
 A sprite sheet of a muzzle flash for a 2D top-down shooter: 4 frames in one horizontal row on a 2048x512 image, each frame 512x512, a short orange-yellow burst with a white core pointing right, hard-edged cel shading, transparent background (PNG with alpha), no text, no frame borders.
 ```
 
-### 3. Impacto al golpear → `assets/fx/impact_5f.png`
+### ~~3. Impacto al golpear~~ ✅ hecho (`assets/fx/impact_5f.png`)
 ```
 A sprite sheet of a hit impact effect: 5 frames in one horizontal row on a 2560x512 image, each frame 512x512, a small star-shaped burst of white and yellow sparks that expands and fades, a few dark outlined shards, transparent background (PNG with alpha), no text, no frame borders.
 ```
 
-### 4. Estela del proyectil → `assets/fx/trail.png`
+### ~~4. Estela del proyectil~~ ✅ hecho (`assets/fx/trail.png`)
 ```
 A tileable projectile trail strip for a 2D game: 256x64 PNG with transparent background, a fading streak from solid warm white-yellow on the right to transparent on the left, slightly jagged edges, graphic-novel style, no text.
 ```
 
-### 5. Explosión pequeña → `assets/fx/explosion_6f.png`
+### ~~5. Explosión pequeña~~ ✅ hecho (`assets/fx/explosion_6f.png`)
 ```
 A sprite sheet of a small explosion for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, an orange-and-red fireball with dark smoke edges that expands then dissipates, hard cel shading, transparent background (PNG with alpha), no text, no frame borders.
 ```
@@ -604,10 +604,10 @@ Using the attached mockup as the exact style reference, create ONLY a sprite she
 | Maqueta de elige personaje | `referencias/ui/elige_personaje.png` | ⏳ |
 | Maqueta de elige arma | `referencias/ui/elige_arma.png` | ⏳ |
 | Maqueta de pausa | `referencias/ui/pausa.png` | ⏳ |
-| Maqueta de peligro | `referencias/ui/peligro.png` | ⏳ |
+| Maqueta de picante (antes peligro) | `referencias/ui/peligro.png` | ⏳ (la pantalla ya funciona con el estilo actual: 6 niveles) |
 | Placa de integrante | `referencias/ui/piezas/creditos_placa_integrante.png` | ⏳ |
 | Íconos de cómo jugar | `referencias/ui/piezas/ayuda_iconos.png` | ⏳ |
-| Emblemas de dificultad | `referencias/ui/piezas/peligro_emblemas.png` | ⏳ |
+| Emblemas de los 6 niveles de picante | `referencias/ui/piezas/peligro_emblemas.png` | ⏳ |
 
 ---
 
