@@ -72,6 +72,9 @@ static func spawn_params(n: int) -> Dictionary:
 		mix.append("spitter")
 	if round_index >= 5:
 		mix.append("armored")
+	for type in ENEMIES:
+		if round_index >= ENEMIES[type].get("first_wave", INF):
+			mix.append(type)
 	return {
 		"interval": (0.84 - (round_index - 1) * 0.038) * (1.0 if wave_untimed(round_index) else SPAWN_PACE),
 		"batch": 2 if round_index >= 5 else 1,
@@ -167,6 +170,14 @@ const ENEMIES := {
 		"shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
 	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
 		"group_size": 3, "group_offset": 20.0},
+	"looter": {"name": "Zombi Costalero", "hp": 18.0, "speed": 120.0, "dmg": 0, "size": 15.0, "coin": 8, "xp": 3,
+		"max_alive": 1, "first_wave": 3, "flee_range": 700.0, "escape_time": 14.0, "wander_speed": 35.0, "walk_fps": 10.0},
+	"charger": {"name": "Zombi Embestidor", "hp": 32.0, "speed": 62.0, "dmg": 11, "size": 20.0, "coin": 2, "xp": 2,
+		"max_alive": 3, "first_wave": 5, "charge_range": 520.0, "telegraph": 0.8, "dash_speed": 560.0,
+		"dash_time": 0.55, "recover": 0.7, "cooldown": 4.0},
+	"summoner": {"name": "Zombi Invocador", "hp": 26.0, "speed": 52.0, "dmg": 4, "size": 17.0, "coin": 3, "xp": 3,
+		"max_alive": 2, "first_wave": 7, "near": 260.0, "far": 380.0, "summon_period": 7.0,
+		"summon_count": 2, "summon_radius": 120.0, "summon_limit": 6, "walk_fps": 4.0},
 }
 
 # Durable stationary-fixture spawn remains available to the weapon tests.

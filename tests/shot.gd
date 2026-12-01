@@ -3,6 +3,7 @@ const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
+# --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 func snap(name: String) -> void:
@@ -25,7 +26,11 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if OS.get_environment("BROCHACHO_SHOT_T24") == "1":
+	if "--new-enemies" in args:
+		await snap_new_enemies(m)
+	elif "--density" in args and "--arena" in args:
+		measure_density(m)
+	elif OS.get_environment("BROCHACHO_SHOT_T24") == "1":
 		await snap_harvest_shop(m)
 	else:
 		var full := not "--arena" in args and not "--coin-reserve" in args
@@ -80,8 +85,12 @@ func snap_menus(m) -> void:
 
 func measure_density(m) -> void:
 	var view: String = m.settings["view"]
+	var sounds: Dictionary = m.sfx
 	m.settings["view"] = "follow"
+	# This tight replay never yields audio frames; don't queue playback for it.
+	m.sfx = {}
 	var samples := sample_density(m)
+	m.sfx = sounds
 	m.settings["view"] = view
 	for wave in samples:
 		print("DENSITY wave=%d at 10/20/30s: visible=%s warnings=%s" %
@@ -110,6 +119,26 @@ static func sample_density(m) -> Dictionary:
 				warnings.append(m.run["spawn_warnings"].filter(func(entry): return visible.has_point(entry["enemy"]["pos"])).size())
 		samples[wave] = {"active": active, "warnings": warnings}
 	return samples
+
+
+func snap_new_enemies(m) -> void:
+	m.settings["view"] = "follow"
+	m.set_process(false)
+	m.new_run("pastor")
+	m.run["wave"] = 6
+	m.start_wave()
+	m.run["spawn_t"] = 99.0
+	m.run["weapons"][0]["t"] = 99.0
+	var center: Vector2 = m.run["p"]["pos"]
+	m.set_ground_variant(0)
+	m.spawn_enemy("summoner", "", center + Vector2(345, -120))
+	m.step(6.7, Vector2.ZERO)
+	m.spawn_enemy("charger", "", center + Vector2(-245, -65))
+	m.spawn_enemy("looter", "", center + Vector2(-50, 180))
+	m.step(0.45, Vector2.ZERO)
+	m.advance_banner(3.0)
+	m.advance_banner(3.0)
+	await unpaused_snap(m, "game_new_enemies")
 
 
 func snap_coin_reserve(m) -> void:

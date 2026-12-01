@@ -29,6 +29,7 @@
 | 🧀 Quesadilla Curativa | Regenera 3 vida/s, −10% daño | Espátula |
 
 **Enemigos:** Zombi (básico), Corredor (rápido, más frecuente desde la ronda 3), Hinchado (resistente y lento, desde la ronda 4), Zombi Enjambre (grupos de tres, desde la ronda 3), Zombi Escupidor (ataque a distancia, desde la ronda 4) y Zombi Acorazado (resiste el empuje, desde la ronda 5). Hay tres jefes: Zombi Carnicero (cuerpo a cuerpo), Mariachi Zombi (a distancia) y Luchador Zombi (saltos y carreras). Solo uno se elige al azar al empezar cada partida y llega con seis escoltas en la ronda 10.
+El **Costalero** (ronda 3, máx. 1) huye con el botín y escapa a los 14 s; el **Embestidor** (ronda 5, máx. 3) avisa con un carril rojo antes de cargar; el **Invocador** (ronda 7, máx. 2) mantiene distancia e invoca pares de zombis Enjambre anunciados con una X.
 
 **Armas (40)**  
 Cada personaje tiene 8 armas propias: 4 cuerpo a cuerpo y 4 a distancia. El jugador elige con cuál empezar; el arma de la tabla queda preseleccionada. La ficha compara el daño, la recarga, el alcance y los efectos especiales. Entre rondas la tienda ofrece solo armas de ese personaje, además de 32 objetos inspirados en la comida callejera, el tianguis y la lucha libre. La mayoría intercambia una ventaja por una desventaja. Cada arma tiene un nivel de I a IV, identificado por el marco y la insignia en su icono.

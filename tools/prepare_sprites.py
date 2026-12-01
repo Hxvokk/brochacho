@@ -25,11 +25,20 @@ SPRITES = (
     ("Zombie Acorazado.png", "armored", "armored", 200),
     ("Zombie Escupidor.png", "spitter", "spitter", 192),
     ("Zombie Enjambre.png", "swarm", "swarm", 128),
+    ("Zombie Costalero.png", "looter", "looter", 192),
+    ("Zombie Embestidor.png", "charger", "charger", 200),
+    ("Zombie Invocador.png", "summoner", "summoner", 208),
     ("Jefe Zombie.png", "boss", "boss", 320),
     ("Mariachi Zombie.png", "mariachi", "mariachi", 320),
     ("Luchador Zombie.png", "luchador", "luchador", 320),
 )
 OPTIONAL_BOSSES = ("mariachi", "luchador")
+# Static destructible props: source file, output name (prop_<name>.png), target height.
+PROPS = (
+    ("Caja.png", "crate", 160),
+    ("Pinata.png", "pinata", 176),
+    ("Canasta.png", "basket", 150),
+)
 
 
 def alpha_mask(im):
@@ -186,6 +195,16 @@ def main():
             frame.save(args.out / f"{name}_walk{index}.png", optimize=True)
         print(f"{name}: four walk frames, {frames[0].size}")
 
+
+    for filename, name, height in PROPS:
+        source = args.src / filename
+        if not source.is_file():
+            continue
+        with Image.open(source) as im:
+            rgba = im.convert("RGBA")
+            prop = resize_h(rgba.crop(alpha_mask(rgba).getbbox()), height)
+        prop.save(args.out / f"prop_{name}.png", optimize=True)
+        print(f"prop_{name}: {prop.size}")
 
     for id in ("boss", *OPTIONAL_BOSSES):
         source = args.src / f"{id}_attack.png"

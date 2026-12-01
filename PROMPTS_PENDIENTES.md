@@ -10,8 +10,9 @@ Estado: todo el arte está integrado, incluidos los zombis nuevos. La música es
 - [x] **Suelo de la arena** — [prompt de suelo](#suelo). 4 variaciones (`assets/arena/ground_var1-4.png`, preparadas con `tools/prepare_extras.py`); cada ronda elige una al azar sin repetir la anterior. Las más claras se oscurecen un poco por código para que zombis y proyectiles se lean bien.
 - [x] **Tamal de curación** — [prompt de tamal](#tamal). Icono `assets/items/tamal.png` (desde `assets/sprites/tamal_suerte.png`), dibujado a 36 px con sombra. No es el icono de tienda `assets/items/tamal_suerte.png`.
 
+- [x] **3 zombis con comportamiento distinto** (costalero, embestidor, invocador) — sprites y caminatas integrados en `assets/art/`. Véanse [PROMPTS_SPRITES.md, sección 3c](PROMPTS_SPRITES.md) y [PROMPTS_ANIMACION.md, secciones 12 a 14](PROMPTS_ANIMACION.md).
+
 ## Pendiente
-- [ ] **3 zombis con comportamiento distinto** (costalero, embestidor, invocador) — sprites en [PROMPTS_SPRITES.md, sección 3c](PROMPTS_SPRITES.md) (`Zombie Costalero.png`, `Zombie Embestidor.png`, `Zombie Invocador.png`) y caminatas en [PROMPTS_ANIMACION.md, secciones 12 a 14](PROMPTS_ANIMACION.md) (`looter_walk.png`, `charger_walk.png`, `summoner_walk.png`). Guárdalos en `assets/sprites/`.
 - [ ] **3 objetos destructibles** (caja, piñata, canasta) — [PROMPTS_SPRITES.md, sección 3d](PROMPTS_SPRITES.md) (`Caja.png`, `Pinata.png`, `Canasta.png`). Sin animación.
 - [ ] **Música nueva** (menú, partida y un tema por jefe; la tienda queda en silencio) — prompts en [Estilo_musical.md](Estilo_musical.md). Aún no hay pistas en `assets/audio/`.
 

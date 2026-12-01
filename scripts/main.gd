@@ -540,6 +540,10 @@ func start_wave() -> void:
 # ------------------------------------------------------------------ enemies
 # The live wave queues a telegraph; immediate placement is available for combat fixtures.
 func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF, warn := false) -> void:
+	if type != "boss":
+		var limit: int = Data.ENEMIES[type].get("max_alive", 0)
+		if limit > 0 and count_live_enemies(func(e): return e["type"] == type) >= limit:
+			type = "zombie"
 	var bounds := Data.ARENA_RECT.grow(-Data.ARENA_SPAWN_INSET)
 	var player: Vector2 = run["p"]["pos"]
 	var pos := spawn_at
@@ -585,10 +589,11 @@ func pick_spawn_position(bounds: Rect2, player: Vector2, minimum: float, maximum
 	return farthest
 
 
-func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool) -> Dictionary:
+func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, owner_id := -1) -> Dictionary:
 	var rules: Dictionary = Data.DANGER[run["danger"]]
 	var elite := false
-	if type != "boss":
+	# Personal summons are regular swarm; they do not advance the scheduled elite cadence.
+	if type != "boss" and owner_id == -1:
 		run["spawn_count"] += 1
 		elite = rules["elites"] and run["wave"] >= Data.ELITE["first_wave"] and run["spawn_count"] % Data.ELITE["every"] == 0
 	if elite:
@@ -614,6 +619,8 @@ func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool) ->
 		enemy["boss_id"] = boss_id
 		enemy["ai"] = {"phase": "idle", "move": "", "elapsed": 0.0, "index": 0, "clock": 0.0, "rush_left": 0,
 			"summon_at": t.get("summon_period", INF)}
+	if owner_id != -1:
+		enemy["owner_id"] = owner_id
 	if warn:
 		run["spawn_warnings"].append({"enemy": enemy, "due": run["spawn_clock"] + Data.ARENA_SPAWN_WARNING})
 	else:
@@ -626,6 +633,17 @@ func activate_spawn_warnings() -> void:
 	var pending: Array = run["spawn_warnings"]
 	while not pending.is_empty() and pending[0]["due"] <= run["spawn_clock"] + 0.000001:
 		run["enemies"].append(pending.pop_front()["enemy"])
+
+
+func count_live_enemies(matches: Callable) -> int:
+	var count := 0
+	for e in run["enemies"]:
+		if e["hp"] > 0.0 and matches.call(e):
+			count += 1
+	for w in run["spawn_warnings"]:
+		if matches.call(w["enemy"]):
+			count += 1
+	return count
 
 
 func enemy_spawn_room() -> int:
@@ -1145,6 +1163,113 @@ func update_shockwaves(dt: float) -> void:
 			run["shockwaves"].remove_at(i)
 
 
+func looter_velocity(e: Dictionary, to_player: Vector2, bounds: Rect2, dt: float) -> Vector2:
+	var t: Dictionary = e["t"]
+	var at: Vector2 = e["pos"]
+	var fleeing: bool = to_player.length() <= t["flee_range"]
+	var away := -to_player.normalized() if not to_player.is_zero_approx() else Vector2.RIGHT
+	var velocity := away * float(t["speed"]) if fleeing else (
+		Vector2.from_angle(e["ph"] + 0.9 * e["age"]) * float(t["wander_speed"]))
+	var wanted := at + velocity * dt
+	var clamped := wanted.clamp(bounds.position, bounds.end)
+	if fleeing and dt > 0.0:
+		var blocked := wanted - clamped
+		var tangent: Vector2 = e.get("wall_tangent", Vector2.ZERO)
+		if not tangent.is_zero_approx() and not is_zero_approx(blocked.cross(tangent)):
+			var slide := (at + tangent * velocity.length() * dt).clamp(bounds.position, bounds.end)
+			if not slide.is_equal_approx(at):
+				return tangent * velocity.length()
+		e.erase("wall_tangent")
+		if clamped.is_equal_approx(at) and not blocked.is_zero_approx():
+			# With no forward progress, commit to a tangent instead of bouncing at the corner.
+			var axis := Vector2.DOWN if absf(blocked.x) >= absf(blocked.y) else Vector2.RIGHT
+			var along := (bounds.get_center() - at).dot(axis)
+			tangent = axis * (-1.0 if along < 0.0 else 1.0)
+			e["wall_tangent"] = tangent
+			return tangent * velocity.length()
+	else:
+		e.erase("wall_tangent")
+	return velocity
+
+
+func charger_bounds(e: Dictionary) -> Rect2:
+	return Data.ARENA_RECT.grow(-e["t"]["size"])
+
+
+func charge_end(at: Vector2, direction: Vector2, distance: float, bounds: Rect2) -> Vector2:
+	var wall := bounds.end
+	if direction.x < 0.0:
+		wall.x = bounds.position.x
+	if direction.y < 0.0:
+		wall.y = bounds.position.y
+	if not is_zero_approx(direction.x):
+		distance = minf(distance, (wall.x - at.x) / direction.x)
+	if not is_zero_approx(direction.y):
+		distance = minf(distance, (wall.y - at.y) / direction.y)
+	return (at + direction * maxf(0.0, distance)).clamp(bounds.position, bounds.end)
+
+
+func update_charger(e: Dictionary, dt: float, move_ratio: float) -> void:
+	var bounds := charger_bounds(e)
+	var t: Dictionary = e["t"]
+	var player: Vector2 = run["p"]["pos"]
+	var phase: String = e.get("charge_phase", "chase")
+	var left: float = e.get("charge_left", 0.0)
+	var cooldown: float = e.get("charge_cd", 0.0)
+	while dt > 0.000001:
+		var at: Vector2 = e["pos"]
+		if phase == "chase":
+			var to := player - at
+			if cooldown > 0.000001 or to.length() > t["charge_range"]:
+				var walk := minf(dt, cooldown) if cooldown > 0.000001 else dt
+				e["pos"] = at.move_toward(player, t["speed"] * walk * move_ratio).clamp(bounds.position, bounds.end)
+				cooldown -= walk
+				dt -= walk
+				continue
+			phase = "telegraph"
+			left = t["telegraph"]
+			cooldown = t["cooldown"]
+			e["charge_dir"] = to.normalized() if not to.is_zero_approx() else Vector2.RIGHT
+			e["charge_hit"] = false
+		var elapsed := minf(left, dt)
+		if phase == "dash":
+			var end := charge_end(at, e["charge_dir"], t["dash_speed"] * elapsed, bounds)
+			e["pos"] = end
+			var nearest := at if at == end else Geometry2D.get_closest_point_to_segment(player, at, end)
+			if not e["charge_hit"] and nearest.distance_to(player) < (t["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE:
+				e["charge_hit"] = true
+				hurt_player(e["dmg"])
+		dt -= elapsed
+		left -= elapsed
+		cooldown -= elapsed
+		if left <= 0.000001:
+			match phase:
+				"telegraph":
+					phase = "dash"
+					left = t["dash_time"]
+				"dash":
+					phase = "recover"
+					left = t["recover"]
+				"recover":
+					phase = "chase"
+	e["charge_phase"] = phase
+	e["charge_left"] = left
+	e["charge_cd"] = maxf(0.0, cooldown)
+
+
+func update_summoner(e: Dictionary, dt: float, bounds: Rect2) -> void:
+	var t: Dictionary = e["t"]
+	var elapsed: float = e.get("summon_elapsed", 0.0) + dt
+	if elapsed + 0.000001 >= t["summon_period"]:
+		elapsed = fposmod(elapsed + 0.000001, t["summon_period"])
+		var owned := count_live_enemies(func(child): return child.get("owner_id") == e["id"])
+		var count := mini(t["summon_count"], mini(t["summon_limit"] - owned, enemy_spawn_room()))
+		for i in count:
+			var at: Vector2 = e["pos"] + Vector2.from_angle(randf() * TAU) * (sqrt(randf()) * t["summon_radius"])
+			spawn_one_enemy("swarm", "", at.clamp(bounds.position, bounds.end), true, e["id"])
+	e["summon_elapsed"] = elapsed
+
+
 func step(dt: float, dir: Vector2) -> void:
 	if state != "wave" or paused:
 		return
@@ -1217,11 +1342,33 @@ func step(dt: float, dir: Vector2) -> void:
 			update_boss(e, dt, moving_time - 0.5 * slowed_time)
 			e["kb"] *= pow(0.001, dt)
 			continue
+		var t: Dictionary = e["t"]
+		var move_time := moving_time - 0.5 * slowed_time
+		var enemy_bounds := Rect2(Data.ARENA_RECT.position, Data.ARENA_RECT.size - Vector2.ONE)
+		if e["type"] == "charger":
+			update_charger(e, dt, move_time / dt if dt > 0.0 else 0.0)
+			e["kb"] *= pow(0.001, dt)
+			continue
 		var to: Vector2 = p["pos"] - e["pos"]
 		var direction := to.normalized()
-		var travel: float = e["t"]["speed"] * (moving_time - 0.5 * slowed_time)
-		if e["type"] == "spitter":
-			var t: Dictionary = e["t"]
+		var travel: float = t["speed"] * move_time
+		if e["type"] == "looter":
+			e["age"] = e.get("age", 0.0) + dt
+			if e["age"] + 0.000001 >= t["escape_time"]:
+				add_combat_fx({"kind": "puff", "pos": e["pos"], "r": t["size"], "life": 0.3, "max": 0.3})
+				run["enemies"].remove_at(j)
+				continue
+			var velocity := looter_velocity(e, to, enemy_bounds, move_time)
+			direction = velocity.normalized()
+			travel = velocity.length() * move_time
+		elif e["type"] == "summoner":
+			var distance := to.length()
+			if distance < t["near"]:
+				direction = -direction if distance > 0.0 else Vector2.RIGHT
+				travel = minf(travel, t["near"] - distance)
+			else:
+				travel = minf(travel, maxf(0.0, distance - t["far"]))
+		elif e["type"] == "spitter":
 			var to_range := maxf(0.0, to.length() - t["shot_range"])
 			if to_range <= travel:
 				var aiming_time := moving_time if to_range == 0.0 else moving_time * (1.0 - to_range / travel)
@@ -1232,10 +1379,12 @@ func step(dt: float, dir: Vector2) -> void:
 				e["shot_elapsed"] = elapsed
 				travel = to_range
 		e["pos"] += direction * travel + e["kb"] * moving_time
-		e["pos"] = e["pos"].clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end - Vector2.ONE)
+		e["pos"] = e["pos"].clamp(enemy_bounds.position, enemy_bounds.end)
 		e["kb"] *= pow(0.001, dt)
-		var contact: float = (e["t"]["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE
-		if p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < contact:
+		if e["type"] == "summoner":
+			update_summoner(e, dt, enemy_bounds)
+		var contact: float = (t["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE
+		if e["dmg"] > 0.0 and p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < contact:
 			hurt_player(e["dmg"])
 
 	fire_weapons(dt)
@@ -3223,6 +3372,25 @@ func draw_tamal(at: Vector2) -> void:
 	draw_line(at + Vector2(12, -15), at + Vector2(12, -7), Color("8effb9"), 2, true)
 
 
+func draw_charge_lane(origin: Vector2, target: Vector2, width: float, fill: Color, edge: Color) -> void:
+	var angle := origin.angle_to_point(target)
+	var zone := PackedVector2Array()
+	for i in 13:
+		zone.append(target + Vector2.from_angle(angle - PI / 2.0 + PI * i / 12.0) * width)
+	for i in 13:
+		zone.append(origin + Vector2.from_angle(angle + PI / 2.0 + PI * i / 12.0) * width)
+	var arena := Data.ARENA_RECT
+	var frame := PackedVector2Array([arena.position, Vector2(arena.end.x, arena.position.y),
+		arena.end, Vector2(arena.position.x, arena.end.y)])
+	for part in Geometry2D.intersect_polygons(zone, frame):
+		draw_colored_polygon(part, fill)
+		var outline: PackedVector2Array = part.duplicate()
+		outline.append(part[0])
+		draw_polyline(outline, Color(edge, 0.6), 2.0, true)
+	draw_line(origin, target, Color("66141e"), 10.0, true)
+	draw_dashed_line(origin, target, edge, 3.0, 12.0, true, true)
+
+
 func draw_boss_mark(e: Dictionary, offset: Vector2) -> Vector2:
 	var ai: Dictionary = e["ai"]
 	var phase: String = ai["phase"]
@@ -3237,23 +3405,7 @@ func draw_boss_mark(e: Dictionary, offset: Vector2) -> Vector2:
 	var edge := Color("ff7d78")
 	var label_pos := origin + Vector2(0, -86)
 	if move in ["charge", "rush"]:
-		var width: float = e["t"]["size"] + 14.0
-		var angle := origin.angle_to_point(target)
-		var zone := PackedVector2Array()
-		for i in 13:
-			zone.append(target + Vector2.from_angle(angle - PI / 2.0 + PI * i / 12.0) * width)
-		for i in 13:
-			zone.append(origin + Vector2.from_angle(angle + PI / 2.0 + PI * i / 12.0) * width)
-		var arena := Data.ARENA_RECT
-		var frame := PackedVector2Array([arena.position, Vector2(arena.end.x, arena.position.y),
-			arena.end, Vector2(arena.position.x, arena.end.y)])
-		for part in Geometry2D.intersect_polygons(zone, frame):
-			draw_colored_polygon(part, fill)
-			var outline: PackedVector2Array = part.duplicate()
-			outline.append(part[0])
-			draw_polyline(outline, Color(edge, 0.6), 2.0, true)
-		draw_line(origin, target, Color("66141e"), 10.0, true)
-		draw_dashed_line(origin, target, edge, 3.0, 12.0, true, true)
+		draw_charge_lane(origin, target, e["t"]["size"] + 14.0, fill, edge)
 	elif move == "triple":
 		for i in [-1, 0, 1]:
 			var dir := Vector2.from_angle(ai["angle"] + 0.23 * i)
@@ -3371,6 +3523,12 @@ func _draw() -> void:
 			warning_pos = draw_boss_mark(e, offset)
 			if warning_pos != Vector2.INF:
 				warning_label = Data.BOSS_MOVES[e["ai"]["move"]]["label"]
+		elif e.get("charge_phase") == "telegraph":
+			var t: Dictionary = e["t"]
+			var at: Vector2 = e["pos"]
+			var end := charge_end(at, e["charge_dir"], t["dash_speed"] * t["dash_time"], charger_bounds(e))
+			var pulse := 0.5 + 0.5 * sin(e["charge_left"] * 19.0)
+			draw_charge_lane(at + offset, end + offset, t["size"], Color(0.53, 0.035, 0.065, 0.42 + 0.16 * pulse), Color("ff7d78"))
 	for ring in run["shockwaves"]:
 		draw_circle(ring["pos"] + offset, ring["r"], Color(0.55, 0.03, 0.10, 0.55), false, 18.0, true)
 		draw_circle(ring["pos"] + offset, ring["r"], Color("ff9c87"), false, 3.0, true)
@@ -3390,7 +3548,9 @@ func _draw() -> void:
 		if e.has("ai"):
 			draw_boss_sprite(e, pp, offset)
 			continue
-		var et: Texture2D = walk_frame(e["type"], (anim_t + e["ph"]) * (10.0 if e["type"] in ["runner", "swarm"] else 6.0))
+		var fps: float = e["t"].get("walk_fps", 10.0 if e["type"] in ["runner", "swarm"] else 6.0)
+		var et: Texture2D = tex.get(e["type"]) if e.get("charge_phase") in ["telegraph", "recover"] else (
+			walk_frame(e["type"], (anim_t + e["ph"]) * fps))
 		var eh: float = e["t"]["size"] * 3.4 * Data.ENTITY_VISUAL_SCALE
 		var pos: Vector2 = e["pos"] + offset
 		var base_tint: Color = Data.ELITE["tint"] if e["elite"] else Color.WHITE

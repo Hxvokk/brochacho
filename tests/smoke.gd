@@ -316,8 +316,8 @@ func test_normal_variants(m) -> void:
 
 	check(Data.ENEMIES["zombie"]["speed"] < Data.ENEMIES["swarm"]["speed"]
 		and Data.ENEMIES["swarm"]["speed"] == 90.0
-		and Data.ENEMIES.values().all(func(enemy): return enemy == Data.ENEMIES["runner"] or enemy["speed"] < Data.ENEMIES["runner"]["speed"]),
-		"swarm moves at 90, between zombie and runner, with runner fastest")
+		and Data.ENEMIES.keys().all(func(type): return type in ["runner", "looter"] or Data.ENEMIES[type]["speed"] < Data.ENEMIES["runner"]["speed"]),
+		"swarm moves at 90, between zombie and runner, with runner the fastest pursuer")
 	var counts_ok := Data.ENEMIES.has("swarm")
 	if counts_ok:
 		for wave in [3, 4, 6, 10]:
@@ -350,6 +350,178 @@ func test_normal_variants(m) -> void:
 		m.step(0.01, Vector2.ZERO)
 		check(moved_correctly and is_equal_approx(p["hp"], hp - previous[2]), previous[0] + ": preserves pursuit speed and contact damage")
 
+func test_t26(m) -> void:
+	var types := {
+		"looter": ["Zombi Costalero", 18.0, 120.0, 0, 15.0, 8, 3, 1, 3],
+		"charger": ["Zombi Embestidor", 32.0, 62.0, 11, 20.0, 2, 2, 3, 5],
+		"summoner": ["Zombi Invocador", 26.0, 52.0, 4, 17.0, 3, 3, 2, 7],
+	}
+	var limits_ok := true
+	var mix_ok := true
+	var stats_ok := true
+	for type in types:
+		var expected: Array = types[type]
+		var actual := []
+		for stat in ["name", "hp", "speed", "dmg", "size", "coin", "xp", "max_alive"]:
+			actual.append(Data.ENEMIES.get(type, {}).get(stat))
+		stats_ok = stats_ok and actual == expected.slice(0, 8)
+		for wave in range(1, 11):
+			mix_ok = mix_ok and Data.spawn_params(wave)["mix"].count(type) == int(wave >= expected[8])
+		if not Data.ENEMIES.has(type):
+			limits_ok = false
+			continue
+		setup_normal_enemies(m, expected[8])
+		m.run["spawn_params"]["mix"] = [type]
+		m.spawn_scheduled(expected[7] + 1)
+		var pending: Array = m.run["spawn_warnings"]
+		limits_ok = limits_ok and pending.size() == expected[7] + 1 and pending.back()["enemy"]["type"] == "zombie"
+		limits_ok = limits_ok and pending.filter(func(w): return w["enemy"]["type"] == type).size() == expected[7]
+		m.step(0.6, Vector2.ZERO)
+		m.spawn_scheduled(1)
+		limits_ok = limits_ok and pending.size() == 1 and pending[0]["enemy"]["type"] == "zombie"
+	check(stats_ok, "T26 exact enemy stats and data-driven limits")
+	check(mix_ok, "T26 mix adds one entry from each debut round, including the boss round")
+	check(limits_ok, "T26 capped picks fall back to zombies, with pending and active enemies both counted")
+	check(m.tex.get("looter") is Texture2D and m.tex.get("charger_walk0") is Texture2D
+		and m.tex.get("summoner_walk3") is Texture2D, "T26 loads all three sprite sets")
+	check(test_looter(m), "T26 looter flees, wanders, escapes without rewards and drops 8 coins/3 XP on death")
+	check(test_charger(m), "T26 charger locks its lane, sweeps once, respects dodge/iframes, recovers and cools down")
+	check(test_summoner(m), "T26 summoner holds its band and warns before spawning scaled, capped, independent summons")
+
+
+func test_looter(m) -> bool:
+	if not Data.ENEMIES.has("looter"):
+		return false
+	setup_normal_enemies(m, 3)
+	var p: Dictionary = m.run["p"]
+	var center: Vector2 = p["pos"]
+	m.spawn_enemy("looter", "", center + Vector2(100, 0), true)
+	m.step(0.6, Vector2.ZERO)
+	var e: Dictionary = m.run["enemies"][0]
+	m.step(0.5, Vector2.ZERO)
+	var ok: bool = e["pos"].distance_to(center) > 150.0
+	e["pos"] = center + Vector2(800, 0)
+	var far: Vector2 = e["pos"]
+	m.step(0.5, Vector2.ZERO)
+	ok = ok and e["pos"].distance_to(far) > 0.0 and e["pos"].distance_to(far) < 60.0
+	e["pos"] = Data.ARENA_RECT.end - Vector2.ONE
+	p["pos"] = e["pos"] - Vector2(100, 100)
+	var hp: float = p["hp"]
+	m.step(0.2, Vector2.ZERO)
+	ok = ok and Data.ARENA_RECT.has_point(e["pos"]) and e["pos"].distance_to(Data.ARENA_RECT.end) > 5.0
+	p["pos"] = e["pos"]
+	m.step(0.01, Vector2.ZERO)
+	ok = ok and p["hp"] == hp and p["inv"] == 0.0
+	p["pos"] = center
+	m.step(12.78, Vector2.ZERO)
+	ok = ok and e in m.run["enemies"]
+	m.step(0.02, Vector2.ZERO)
+	ok = ok and e not in m.run["enemies"] and m.run["drops"].is_empty() and m.run["kills"] == 0
+	ok = ok and m.state == "wave" and m.run["fx"].any(func(f): return f["kind"] == "puff")
+	m.spawn_enemy("looter", "", center + Vector2(300, 0))
+	m.damage_enemy(m.run["enemies"].back(), 999.0, Vector2.ZERO)
+	ok = ok and m.run["drops"].any(func(d): return d.get("v") == 8) and m.run["drops"].any(func(d): return d.get("xp") == 3)
+	setup_normal_enemies(m, 10)
+	m.run["spawn_warnings"].clear()
+	m.spawn_enemy("looter")
+	m.check_wave_end()
+	return ok and m.state != "wave"
+
+
+func test_charger(m) -> bool:
+	if not Data.ENEMIES.has("charger"):
+		return false
+	setup_normal_enemies(m, 5)
+	var p: Dictionary = m.run["p"]
+	var center: Vector2 = p["pos"]
+	var origin := center - Vector2(200, 0)
+	m.spawn_enemy("charger", "", origin)
+	var e: Dictionary = m.run["enemies"][0]
+	var hp: float = p["hp"]
+	m.step(0.1, Vector2.ZERO)
+	p["pos"] = origin + Vector2(0, 15)
+	m.step(0.69, Vector2.ZERO)
+	var ok: bool = e["pos"] == origin and p["hp"] == hp
+	p["pos"] = center + Vector2(0, 15)
+	m.step(0.56, Vector2.ZERO)
+	var finish := origin + Vector2(308, 0)
+	ok = ok and e["pos"].is_equal_approx(finish) and is_equal_approx(p["hp"], hp - e["dmg"])
+	p["pos"] = finish
+	p["inv"] = 0.0
+	m.step(0.7, Vector2.ZERO)
+	ok = ok and e["pos"].is_equal_approx(finish) and is_equal_approx(p["hp"], hp - e["dmg"])
+	p["pos"] = finish + Vector2(260, 0)
+	m.step(0.5, Vector2.ZERO)
+	ok = ok and is_equal_approx(e["pos"].x, finish.x + 31.0)
+	m.step(1.45, Vector2.ZERO) # 4 seconds from lock; another telegraph may begin.
+	var second_origin: Vector2 = e["pos"]
+	m.step(0.79, Vector2.ZERO)
+	ok = ok and e["pos"] == second_origin
+	for dodge in [false, true]:
+		setup_normal_enemies(m, 5)
+		p = m.run["p"]
+		p["pos"].x = Data.ARENA_RECT.end.x - Data.ARENA_PLAYER_MARGIN
+		m.spawn_enemy("charger", "", p["pos"] - Vector2(100, 0))
+		hp = p["hp"]
+		p["inv"] = 0.0 if dodge else 2.0
+		m.run["bonus"]["dodge"] = 0.6 if dodge else 0.0
+		m.combat_rng.seed = 1
+		var roll_state: int = m.combat_rng.state
+		while dodge and m.combat_rng.randf() >= 0.6:
+			roll_state = m.combat_rng.state
+		m.combat_rng.state = roll_state
+		m.step(0.98, Vector2.ZERO)
+		ok = ok and p["hp"] == hp
+		# The same dash cannot retry contact after immunity or dodge ends.
+		p["inv"] = 0.0
+		m.run["bonus"]["dodge"] = 0.0
+		m.step(0.37, Vector2.ZERO)
+		ok = ok and p["hp"] == hp and Data.ARENA_RECT.has_point(m.run["enemies"][0]["pos"])
+	return ok
+
+
+func test_summoner(m) -> bool:
+	if not Data.ENEMIES.has("summoner"):
+		return false
+	setup_normal_enemies(m, 7, 2)
+	var p: Dictionary = m.run["p"]
+	var center: Vector2 = p["pos"]
+	m.spawn_enemy("summoner", "", center + Vector2(450, 0))
+	var e: Dictionary = m.run["enemies"][0]
+	m.step(2.0, Vector2.ZERO)
+	var ok: bool = is_equal_approx(e["pos"].distance_to(center), 380.0)
+	p["pos"] = e["pos"] + Vector2(100, 0)
+	m.step(4.99, Vector2.ZERO)
+	var pending: Array = m.run["spawn_warnings"]
+	ok = ok and is_equal_approx(e["pos"].distance_to(p["pos"]), 260.0) and pending.is_empty()
+	# Next scheduled spawn is eligible for an elite; summoned swarm must be regular.
+	m.run["spawn_count"] = 9
+	p["inv"] = 60.0
+	m.step(0.01, Vector2.ZERO)
+	ok = ok and pending.size() == 2 and m.run["enemies"].size() == 1
+	for w in pending:
+		var child: Dictionary = w["enemy"]
+		ok = ok and child["type"] == "swarm" and child.get("owner_id") == e["id"] and not child["elite"]
+		ok = ok and is_equal_approx(child["hp"], 4.0 * Data.DANGER[2]["hp"] * m.run["spawn_params"]["hp"])
+		ok = ok and is_equal_approx(child["dmg"], 3.0 * m.run["spawn_params"]["damage"])
+		ok = ok and child["pos"].distance_to(e["pos"]) <= 120.01
+	m.step(0.59, Vector2.ZERO)
+	ok = ok and pending.size() == 2
+	m.step(0.01, Vector2.ZERO)
+	ok = ok and pending.is_empty() and m.run["enemies"].size() == 3
+	for i in 3:
+		m.step(7.0, Vector2.ZERO)
+	ok = ok and pending.is_empty() and m.run["enemies"].size() == 7
+	m.damage_enemy(e, 999.0, Vector2.ZERO)
+	m.step(0.01, Vector2.ZERO)
+	ok = ok and m.run["enemies"].size() == 6 and m.run["enemies"].all(func(child): return child.get("owner_id") == e["id"])
+	m.spawn_enemy("summoner", "", center)
+	for i in (Data.TIMED_ROUND_ENEMY_CAP - m.run["enemies"].size()):
+		m.spawn_enemy("zombie", "", center)
+	m.step(7.0, Vector2.ZERO)
+	return ok and pending.is_empty() and m.run["enemies"].size() == Data.TIMED_ROUND_ENEMY_CAP
+
+
 func _initialize() -> void:
 	seed(2389)
 	var m = load("res://main.tscn").instantiate()
@@ -369,6 +541,7 @@ func _initialize() -> void:
 	await test_media(m)
 	await test_bosses(m)
 	test_normal_variants(m)
+	test_t26(m)
 	m.show_menu()
 	seed(2389)
 	test_selection(m)
@@ -1989,6 +2162,7 @@ func test_arena_and_rounds(m) -> void:
 		prior = current
 	check(increasing, "round spawn rate and damage increase monotonically")
 	var counts := []
+	var boss_live := 0
 	for wave in range(1, 11):
 		m.new_run("pastor")
 		m.run["wave"] = wave - 1
@@ -2017,6 +2191,7 @@ func test_arena_and_rounds(m) -> void:
 			for i in int(Data.WAVE_TIME / 0.05) + 40:
 				m.step(0.05, Vector2.ZERO)
 			check(m.state == "wave" and not m.run["enemies"].is_empty(), "boss round keeps going past one minute until the boss dies")
+			boss_live = m.run["enemies"].size() + m.run["spawn_warnings"].size()
 			for e in m.run["enemies"]:
 				if e.has("ai"):
 					e["hp"] = 0.0
@@ -2030,8 +2205,8 @@ func test_arena_and_rounds(m) -> void:
 	var first_wave := Data.spawn_params(1)
 	var batches := 1 + floori((Data.WAVE_TIME - 0.5) / first_wave["interval"])
 	var first_budget := floori(batches * first_wave["batch"] * Data.ARENA_SPAWN_BOOST)
-	check(counts[0] == mini(first_budget, Data.TIMED_ROUND_ENEMY_CAP) and counts[9] == Data.BOSS_ROUND_ENEMY_CAP,
-		"round 1 capped spawn budget vs round 10 cap: %s" % [counts])
+	check(counts[0] == mini(first_budget, Data.TIMED_ROUND_ENEMY_CAP) and boss_live == Data.BOSS_ROUND_ENEMY_CAP,
+		"round 1 capped spawn budget vs round 10 live cap (%d): %s" % [boss_live, counts])
 
 	# The untimed boss round stops adding regular enemies once the live count reaches the cap.
 	m.new_run("pastor")
