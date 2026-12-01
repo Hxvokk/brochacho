@@ -2412,6 +2412,22 @@ func market_number(parent: Control, digit: String, badge: Rect2, points: int, co
 	return number
 
 
+func hero_card_texture(id: String) -> Texture2D:
+	for suffix in ["_card", "_portrait"]:
+		var art := market_texture(id + suffix)
+		if art != null:
+			return art
+	return tex.get(id)
+
+
+func hero_card_area(card: Rect2) -> Rect2:
+	var opening := Data.UI_CARD_OPENING
+	var top := maxf(opening.position.y, Data.UI_CARD_BADGE.end.y + Data.UI_CARD_ART_GAP)
+	var bottom := minf(opening.end.y, Data.UI_CARD_RIBBON.position.y - Data.UI_CARD_ART_GAP)
+	return Rect2(card.position + Vector2(opening.position.x, top) * card.size,
+		Vector2(opening.size.x, bottom - top) * card.size)
+
+
 func make_menu_hero(index: int, id: String) -> Control:
 	var layer := Control.new()
 	layer.name = id
@@ -2419,11 +2435,10 @@ func make_menu_hero(index: int, id: String) -> Control:
 	menu_card_host.add_child(layer)
 	var hero: Dictionary = Data.CHARACTERS[index]
 	var card := MENU_CARD_RECT
-	var opening := Rect2(card.position + Data.UI_CARD_OPENING.position * card.size, Data.UI_CARD_OPENING.size * card.size)
-	var portrait := market_texture(hero.id + "_portrait")
-	var art := market_art(layer, "HeroArt", portrait if portrait != null else tex.get(hero.id), opening.grow(-24))
+	var area := hero_card_area(card)
+	var art := market_art(layer, "HeroArt", hero_card_texture(hero.id), area)
 	if art.texture == null:
-		market_label(layer, hero.emoji, opening, 150)
+		market_label(layer, hero.emoji, area, 150)
 	var framed := market_texture("marco_loteria") != null
 	var number := market_number(layer, str(index + 1), Rect2(189, 176, 112, 76), 50,
 		MARKET_INK if framed else MARKET_CREAM)
@@ -3060,7 +3075,7 @@ func show_market_character_select() -> void:
 		var tile := selection_card(grid, id, extent, choose_character.bind(c, grid, preview, next))
 		var face := tile.get_node("Face") as Control
 		market_place(face, make_panel(), Rect2(10, 8, 288, 405))
-		market_art(face, "Portrait", market_texture(id + "_portrait"), Rect2(23, 37, 262, 334))
+		market_art(face, "Portrait", hero_card_texture(id), hero_card_area(Rect2(Vector2.ZERO, extent)))
 		market_art(face, "Loteria", market_texture("marco_loteria"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
 		market_number(face, str(i + 1), Rect2(14, 12, 57, 55), 37, MARKET_INK).name = "Number"
 		var title := market_label(face, c["card_title"], Rect2(51, 368, 206, 30), 24, MARKET_INK)
@@ -3107,10 +3122,7 @@ func show_market_character_preview(preview: VBoxContainer, c: Dictionary) -> voi
 
 func show_character_select() -> void:
 	state = "select_character"
-	var stems := ["marco_loteria"]
-	for c in Data.CHARACTERS:
-		stems.append(c["id"] + "_portrait")
-	if selection_has_art(stems):
+	if selection_has_art(["marco_loteria"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
 		show_market_character_select()
 		return
 	var vb := selection_layout(1, "Elige tu personaje", show_menu)

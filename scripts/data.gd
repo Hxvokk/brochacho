@@ -23,6 +23,10 @@ const CREDITS_MEMBERS := [
 ]
 # Straight inner opening, normalized to the trimmed lotería frame.
 const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
+# Baked badge and ribbon bounds (including their trim and folded ends).
+const UI_CARD_BADGE := Rect2(0.04, 0.025, 0.20, 0.14)
+const UI_CARD_RIBBON := Rect2(0.10, 0.81, 0.80, 0.16)
+const UI_CARD_ART_GAP := 0.002
 # Measured on the trimmed HUD exports (source pixels, left/top/right/bottom).
 const HUD_MARGINS := {"panel_vida": Vector4i(27, 29, 27, 29),
 	"panel_ronda": Vector4i(45, 50, 45, 50), "cadena_panel": Vector4i(19, 29, 19, 29),

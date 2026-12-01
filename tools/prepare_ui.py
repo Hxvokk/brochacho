@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --screens or --picante
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens or --picante
 """
 from collections import deque
 from pathlib import Path
@@ -245,6 +245,22 @@ def prepare_portraits():
         canvas.save(OUT / f"{stem}_portrait.png", optimize=True)
 
 
+def prepare_heroes():
+    OUT.mkdir(parents=True, exist_ok=True)
+    width, height = 520, 780
+    margin = 12
+    for stem in ("pastor", "burrito", "churro", "elote", "quesadilla"):
+        with Image.open(ROOT / "assets/sprites" / f"heroe_{stem}.png") as original:
+            art = trim(original.convert("RGBA"))
+        # Share the silhouette height unless a wider pose hits the side margins.
+        scale = min((height - 2 * margin) / art.height, (width - 2 * margin) / art.width)
+        art = art.resize((round(art.width * scale), round(art.height * scale)), RESAMPLE)
+        darken_transparent_fringe(art)
+        canvas = Image.new("RGBA", (width, height))
+        canvas.paste(art, ((width - art.width) // 2, height - margin - art.height))
+        canvas.save(OUT / f"{stem}_card.png", optimize=True)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save(trim(source("panel")), "panel", (384, 384))
@@ -281,6 +297,8 @@ if __name__ == "__main__":
         prepare_shop()
     elif sys.argv[1:] == ["--portraits"]:
         prepare_portraits()
+    elif sys.argv[1:] == ["--heroes"]:
+        prepare_heroes()
     elif sys.argv[1:] == ["--screens"]:
         prepare_screens()
     elif sys.argv[1:] == ["--picante"]:

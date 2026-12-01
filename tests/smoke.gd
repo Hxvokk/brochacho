@@ -542,6 +542,7 @@ func _initialize() -> void:
 	test_display_geometry(m)
 	await test_menu_skin(m)
 	await test_menu_rotation()
+	test_hero_cards(m)
 	m.show_menu()
 	test_polish(m)
 	test_textured_hud(m)
@@ -1599,16 +1600,16 @@ func test_menu_rotation() -> void:
 	m.set_process(false)
 	m.show_menu()
 	var focus := root.gui_get_focus_owner()
-	var pastor := Image.load_from_file("res://assets/ui/pastor_portrait.png").get_size()
+	var pastor := Image.load_from_file("res://assets/ui/pastor_card.png").get_size()
 	for i in 6:
 		var hero: Dictionary = Data.CHARACTERS[i % 5]
 		var card: Node = m.ui.find_child("MenuHero", true, false)
 		var art := card.get_node("HeroArt") as TextureRect
 		check(card.get_node("HeroTitle").text == titles[i % 5] and card.get_node("HeroNumber").text == str(i % 5 + 1),
 			"menu hero %d shows the expected number and title" % i)
-		var path := "res://assets/ui/%s_portrait.png" % hero.id
-		check(FileAccess.file_exists(path) and art.texture != null and art.texture == m.market_texture(hero.id + "_portrait")
-			and art.texture.get_size() == Vector2(pastor), "menu uses the matching, same-size portrait")
+		var path := "res://assets/ui/%s_card.png" % hero.id
+		check(FileAccess.file_exists(path) and art.texture != null and art.texture == m.market_texture(hero.id + "_card")
+			and art.texture.get_size() == Vector2(pastor), "menu uses the matching, same-size card illustration")
 		if i == 5:
 			break
 		m.advance_menu_card(29.6 if i != 0 else 29.0)
@@ -1640,12 +1641,71 @@ func test_menu_rotation() -> void:
 		m.advance_menu_card(0.2)
 		check(m.ui.find_child("MenuHeroOutgoing", true, false) == null and incoming.modulate.a == 1.0
 			and root.gui_get_focus_owner() == focus, "fade finishes without disturbing keyboard focus")
-	var portrait: Texture2D = m.market_texture("pastor_portrait")
+	m.market_textures["pastor_card"] = null
 	m.market_textures["pastor_portrait"] = null
 	m.show_menu()
-	check(m.ui.find_child("HeroArt", true, false).texture == m.tex["pastor"], "missing portrait uses existing hero art")
-	m.market_textures["pastor_portrait"] = portrait
+	check(m.ui.find_child("HeroArt", true, false).texture == m.tex["pastor"], "missing card and portrait use existing hero art")
 	m.free()
+
+
+func test_hero_cards(m) -> void:
+	var files_ok := true
+	var mapping_ok := true
+	var geometry_ok := true
+	m.show_menu()
+	for i in Data.CHARACTERS.size():
+		var id: String = Data.CHARACTERS[i].id
+		var path := "res://assets/ui/%s_card.png" % id
+		var image := Image.load_from_file(path) if FileAccess.file_exists(path) else null
+		files_ok = files_ok and image != null and image.get_size() == Vector2i(520, 780) \
+			and image.detect_alpha() == Image.ALPHA_BLEND and image.get_used_rect().end.y == 768
+		var art: TextureRect = m.ui.find_child("MenuHero", true, false).get_node("HeroArt")
+		mapping_ok = mapping_ok and art.texture != null and art.texture == m.market_texture(id + "_card")
+		geometry_ok = hero_art_fits(art, m.ui.find_child("LoteriaFrame", true, false),
+			art.get_parent().get_node("HeroNumber"), art.get_parent().get_node("HeroTitle")) and geometry_ok
+		m.advance_menu_card(Data.MENU_CARD_PERIOD + 0.4)
+	m.show_character_select()
+	for hero in Data.CHARACTERS:
+		var face: Control = m.ui.find_child("CharacterGrid", true, false).get_node("%s/Face" % hero.id)
+		var art := face.get_node("Portrait") as TextureRect
+		mapping_ok = mapping_ok and art.texture != null \
+			and art.texture == m.market_texture(hero.id + "_card")
+		geometry_ok = hero_art_fits(art, face.get_node("Loteria"), face.get_node("Number"),
+			face.get_children().back()) and geometry_ok
+	check(files_ok, "five 520×780 hero cards have alpha and the same baseline")
+	check(mapping_ok, "menu and selector use each hero's matching card illustration")
+	check(geometry_ok, "hero art fits inside the frame and clears badges and ribbons at 1080p and 720p")
+	var saved: Dictionary = m.market_textures.duplicate()
+	var fallback_ok := true
+	var portrait: Texture2D = m.market_texture("pastor_portrait")
+	m.market_textures["pastor_card"] = null
+	for expected in [portrait, m.tex["pastor"]]:
+		m.show_menu()
+		var menu: TextureRect = m.ui.find_child("MenuHero", true, false).get_node("HeroArt")
+		m.show_character_select()
+		var select: TextureRect = m.ui.find_child("CharacterGrid", true, false).get_node_or_null("pastor/Face/Portrait")
+		fallback_ok = fallback_ok and expected != null and menu.texture == expected and select != null and select.texture == expected
+		m.market_textures["pastor_portrait"] = null
+	m.market_textures = saved
+	check(fallback_ok, "both screens fall back from a missing card to the portrait, then to hero art")
+
+
+func hero_art_fits(art: Control, frame: Control, badge: Control, ribbon: Control) -> bool:
+	var frame_rect := frame.get_global_rect()
+	var opening := Rect2(frame_rect.position + frame_rect.size * Data.UI_CARD_OPENING.position,
+		frame_rect.size * Data.UI_CARD_OPENING.size)
+	var badge_area := Rect2(frame_rect.position + frame_rect.size * Data.UI_CARD_BADGE.position,
+		frame_rect.size * Data.UI_CARD_BADGE.size).merge(badge.get_global_rect())
+	var ribbon_area := Rect2(frame_rect.position + frame_rect.size * Data.UI_CARD_RIBBON.position,
+		frame_rect.size * Data.UI_CARD_RIBBON.size).merge(ribbon.get_global_rect())
+	for target in [Vector2(1920, 1080), Vector2(1280, 720)]:
+		var scale: Vector2 = target / Vector2(Data.W, Data.H)
+		var screen := Transform2D(0.0, scale, 0.0, Vector2.ZERO)
+		var placed := screen * art.get_global_rect()
+		if not (screen * opening).encloses(placed) or placed.intersects(screen * badge_area) \
+			or placed.intersects(screen * ribbon_area):
+			return false
+	return true
 
 
 func test_menu_skin(m) -> void:
@@ -2933,7 +2993,10 @@ func test_selection_skin(m) -> void:
 	check(rules_fit, "measured Picante rule text fits within all six cards")
 	check(bounds_ok, "all three card groups and footer buttons fit both viewport sizes without overlap")
 	var art: Dictionary = m.market_textures.duplicate()
+	var churro: Texture2D = m.tex["churro"]
+	m.market_textures["churro_card"] = null
 	m.market_textures["churro_portrait"] = null
+	m.tex["churro"] = null
 	m.market_textures["shop/carta_comun"] = null
 	m.market_textures["screens/picante_6"] = null
 	m.show_menu()
@@ -2946,6 +3009,7 @@ func test_selection_skin(m) -> void:
 	check(flat_hero and flat_weapon and m.ui.find_child("DangerGrid", true, false).columns == 3,
 		"missing art restores all three flat selectors")
 	m.market_textures = art
+	m.tex["churro"] = churro
 
 
 func test_picante_emblems() -> void:
