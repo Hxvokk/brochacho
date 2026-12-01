@@ -4,6 +4,8 @@ var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --ui captures only menu and options at 1920x1080 and 1280x720.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
+# --shop captures the full shop on the secondary tab at both sizes.
+# BROCHACHO_SHOP_CAPTURES_ONLY=1 refreshes only shop images in the legacy modes.
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
@@ -16,6 +18,8 @@ var failures := 0
 func snap(name: String, expected := Vector2i.ZERO) -> void:
 	await process_frame
 	await process_frame
+	if OS.get_environment("BROCHACHO_SHOP_CAPTURES_ONLY") == "1" and not (name.begins_with("shop") or name.begins_with("stat_icons_shop")):
+		return
 	var path := "res://shots/%s.png" % name
 	var image := root.get_viewport().get_texture().get_image()
 	if expected != Vector2i.ZERO and image.get_size() != expected:
@@ -38,7 +42,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--hud" in args:
+	if "--shop" in args:
+		await snap_shop_cases(m)
+	elif "--hud" in args:
 		await snap_leveling(m, false)
 		await snap_coin_reserve(m)
 		await snap_hud_cases(m)
@@ -63,6 +69,8 @@ func _initialize() -> void:
 		measure_density(m)
 	elif OS.get_environment("BROCHACHO_SHOT_T24") == "1":
 		await snap_harvest_shop(m)
+	elif args.is_empty() and OS.get_environment("BROCHACHO_SHOP_CAPTURES_ONLY") == "1":
+		await snap_shop(m)
 	else:
 		var full := not "--arena" in args and not "--coin-reserve" in args
 		if full:
@@ -640,6 +648,41 @@ func snap_harvest_shop(m) -> void:
 	await snap("shop_t24")
 	m.ui.find_child("StatsTabs", true, false).current_tab = 1
 	await snap("shop_t24_stats")
+
+
+func snap_shop_cases(m) -> void:
+	m.set_process(false)
+	m.new_run("pastor", "cuchillo")
+	m.run["wave"] = 3
+	m.end_wave()
+	m.advance_banner(3.0)
+	m.run["coins"] = 5000
+	for i in range(1, Data.MAX_WEAPONS):
+		var w: Dictionary = Data.WEAPONS[m.run["ch"]["weapons"][i]]
+		m.run["offers"][0] = m.make_offer("weapon", w, w["price"], i % 4 + 1)
+		if not m.buy(0):
+			failures += 1
+			push_error("Could not equip shop capture weapon %s" % w["id"])
+	for i in [0, 2, 6, 8, 10, 16, 24]:
+		var item: Dictionary = Data.ITEMS[i]
+		m.run["offers"][0] = m.make_offer("item", item, Data.ITEM_PRICES[item["rarity"] - 1])
+		if not m.buy(0):
+			failures += 1
+			push_error("Could not buy shop capture item %s" % item["id"])
+	m.run["offers"] = [m.make_offer("weapon", Data.WEAPONS["cuchillo"], 20),
+		m.make_offer("weapon", Data.WEAPONS["escopeta_tortillas"], 29, 2),
+		m.make_offer("item", Data.ITEMS[18], 44),
+		m.make_offer("weapon", Data.WEAPONS["bomba_salsa_roja"], 44, 4)]
+	m.toggle_lock(0)
+	m.run["coins"] = 141
+	m.run["harvest_paid"] = 22
+	m.run["coin_reserve"] = 12
+	m.run["msg"] = ""
+	m.stats_tab = 1
+	m.show_shop()
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		await snap("shop_showcase_%d" % target.y, target)
 
 
 func snap_shop(m) -> void:

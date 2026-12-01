@@ -434,7 +434,7 @@ Using the attached UI mockup as the exact style reference (same palette, outline
 Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: the same card frame as the common one, same shape and layout, but epic rarity: purple frame and a flat purple upper area. Empty tab, empty parchment lower area. No text, no icons. Image size 768x1152 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
 ```
 
-### 11. Carta de oferta: Legendario (rojo) → `referencias/ui/piezas/tienda_carta_legendario.png`
+### 11. Carta de oferta: Legendario (rojo) → `referencias/ui/piezas/tienda_carta_legendaria.png`
 ```
 Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: the same card frame as the common one, same shape and layout, but legendary rarity: red frame and a flat red upper area. Empty tab, empty parchment lower area. No text, no icons. Image size 768x1152 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
 ```
@@ -494,24 +494,24 @@ Using the attached UI mockup as the exact style reference (same palette, outline
 | Nodo de progreso vacío | `hud_nodo_vacio.png` | ✅ |
 | Nodo de progreso completado | `hud_nodo_lleno.png` | ✅ |
 | Calavera de «ronda final» | `hud_calavera_final.png` | ✅ |
-| Barra de cabecera de la tienda | `tienda_cabecera.png` | ⏳ |
-| Placa de título tipo pergamino | `tienda_titulo_pergamino.png` | ⏳ |
-| Botón dorado grande (SIGUIENTE RONDA y precios) | `tienda_boton_dorado.png` | ⏳ |
-| Botón de bronce (REPETIR) | `tienda_boton_bronce.png` | ⏳ |
-| Botón cuadrado para estadísticas | `tienda_boton_icono.png` | ⏳ |
-| Botón pequeño «Bloquear» | `tienda_boton_bloquear.png` | ⏳ |
-| Ícono de candado | `icono_candado.png` | ⏳ |
-| Carta de oferta: Común (gris) | `tienda_carta_comun.png` | ⏳ |
-| Carta de oferta: Raro (azul) | `tienda_carta_raro.png` | ⏳ |
-| Carta de oferta: Épico (morado) | `tienda_carta_epico.png` | ⏳ |
-| Carta de oferta: Legendario (rojo) | `tienda_carta_legendario.png` | ⏳ |
-| Placa de precio | `tienda_precio.png` | ⏳ |
-| Marco del panel de estadísticas | `tienda_panel_stats.png` | ⏳ |
-| Pestaña activa | `tienda_pestana_activa.png` | ⏳ |
-| Pestaña inactiva | `tienda_pestana_inactiva.png` | ⏳ |
-| Panel de inventario (Objetos / Armas) | `tienda_panel_inventario.png` | ⏳ |
-| Ranura de inventario | `tienda_ranura.png` | ⏳ |
-| Tira de clases | `tienda_tira_clases.png` | ⏳ |
-| Chip de clase | `tienda_chip_clase.png` | ⏳ |
+| Barra de cabecera de la tienda | `tienda_cabecera.png` | ✅ |
+| Placa de título tipo pergamino | `tienda_titulo_pergamino.png` | ✅ |
+| Botón dorado grande (SIGUIENTE RONDA y precios) | `tienda_boton_dorado.png` | ✅ |
+| Botón de bronce (REPETIR) | `tienda_boton_bronce.png` | ✅ |
+| Botón cuadrado para estadísticas (pieza disponible; sin atajo en la tienda) | `tienda_boton_icono.png` | ✅ |
+| Botón pequeño «Bloquear» | `tienda_boton_bloquear.png` | ✅ |
+| Ícono de candado | `icono_candado.png` | ✅ |
+| Carta de oferta: Común (gris) | `tienda_carta_comun.png` | ✅ |
+| Carta de oferta: Raro (azul) | `tienda_carta_raro.png` | ✅ |
+| Carta de oferta: Épico (morado) | `tienda_carta_epico.png` | ✅ |
+| Carta de oferta: Legendario (rojo) | `tienda_carta_legendaria.png` | ✅ |
+| Placa de precio | `tienda_precio.png` | ✅ |
+| Marco del panel de estadísticas | `tienda_panel_stats.png` | ✅ |
+| Pestaña activa | `tienda_pestana_activa.png` | ✅ |
+| Pestaña inactiva | `tienda_pestana_inactiva.png` | ✅ |
+| Panel de inventario (Objetos / Armas) | `tienda_panel_inventario.png` | ✅ |
+| Ranura de inventario | `tienda_ranura.png` | ✅ |
+| Tira de clases | `tienda_tira_clases.png` | ✅ |
+| Chip de clase | `tienda_chip_clase.png` | ✅ |
 
 Cuando termines, avísame; las proceso con una herramienta (`tools/prepare_ui.py`) y las uso para armar el HUD y la tienda. Con las piezas ya hechas puedo avanzar por partes: el HUD completo necesita las 11 primeras y la tienda las 19 siguientes. Mientras tanto, el trabajo sigue con las texturas que ya tenemos.

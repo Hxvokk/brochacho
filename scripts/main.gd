@@ -144,6 +144,7 @@ func _ready() -> void:
 	hud_bold.base_font = body_font
 	hud_bold.variation_opentype = {weight: 900}
 	load_hud_art()
+	load_shop_art()
 	if DisplayServer.get_name() == "headless":
 		tamal_rng.seed = 4712
 	else:
@@ -3066,7 +3067,112 @@ func show_levelup() -> void:
 		footer, 25, MARKET_INK).name = "UpgradeHint"
 
 
+const SHOP_FOLDER := "res://assets/ui/shop"
+const SHOP_FRAMES := ["carta_comun", "carta_raro", "carta_epico", "carta_legendario"]
+var shop_art := {}
+
+
+func load_shop_art(folder := SHOP_FOLDER) -> void:
+	shop_art.clear()
+	var pieces := Data.SHOP_MARGINS.keys() + SHOP_FRAMES + ["titulo_pergamino", "boton_icono", "candado", "ranura"]
+	for stem in pieces:
+		var path := folder.path_join(stem + ".png")
+		if not ResourceLoader.exists(path, "Texture2D"):
+			shop_art.clear()
+			return
+		shop_art[stem] = load(path)
+
+
+func shop_style(stem: String, tint := Color.WHITE, padding := 0) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = shop_art[stem]
+	style.modulate_color = tint
+	var margins: Vector4i = Data.SHOP_MARGINS.get(stem, Vector4i.ZERO)
+	for side in 4:
+		style.set_texture_margin(side, margins[side])
+		style.set_content_margin(side, padding)
+	return style
+
+
+func shop_button_skin(button: Button, stem: String, points: int, ink := MARKET_CREAM, lit := false) -> void:
+	button.custom_minimum_size = Vector2.ZERO
+	button.add_theme_font_size_override("font_size", points)
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var tint := Color.WHITE if mode == "normal" else Color(1.15, 1.12, 1.05)
+		if lit:
+			tint *= Color(1.35, 1.18, 0.82)
+		if mode == "disabled":
+			tint = Color(0.58, 0.58, 0.58)
+		button.add_theme_stylebox_override(mode, shop_style(stem, tint))
+	for state_color in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state_color, ink)
+
+
+func shop_panel(parent: Control, stem: String, area: Rect2, id := "") -> Panel:
+	var panel := Panel.new()
+	if id != "":
+		panel.name = id
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", shop_style(stem))
+	market_place(parent, panel, area)
+	return panel
+
+
+func show_textured_shop() -> void:
+	var page := market_root()
+	var paper := page.get_node("PapelPicado") as TextureRect
+	paper.stretch_mode = TextureRect.STRETCH_SCALE
+	paper.position = Vector2(66, 116)
+	paper.size = Vector2(1788, 90)
+	shop_panel(page, "cabecera", Rect2(48, 34, 1824, 133))
+	market_art(page, "ShopTitlePlate", shop_art["titulo_pergamino"], Rect2(76, 50, 636, 100))
+	market_label(page, "TIENDA (RONDA %d)" % run["wave"], Rect2(134, 57, 520, 86), 54, MARKET_INK, true)
+	market_art(page, "ShopCoin", market_texture("hud/moneda"), Rect2(1115, 52, 50, 50))
+	var wallet := market_label(page, "%d monedas  ·  PS %d/%d" % [
+		run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())], Rect2(1174, 49, 358, 55), 27, MARKET_GOLD)
+	wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if run["harvest_paid"] > 0:
+		market_label(page, harvest_caption(), Rect2(1106, 103, 180, 42), 19, MARKET_GOLD)
+	if run["coin_reserve"] > 0:
+		market_label(page, "Reserva: %d" % run["coin_reserve"], Rect2(1290, 103, 182, 42), 19, MARKET_GOLD).name = "CoinReserve"
+	var repeat := pregame_button(page, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
+	shop_button_skin(repeat, "boton_bronce", 29, MARKET_INK)
+	repeat.position = Vector2(1516, 62)
+	repeat.size = Vector2(324, 76)
+
+	var offers := Control.new()
+	offers.name = "Offers"
+	offers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(page, offers, Rect2(62, 226, 1240, 622))
+	for i in run["offers"].size():
+		shop_card(offers, i, true)
+	var message: String = run["msg"]
+	market_label(page, message if not message.is_empty() else "Haz clic en una oferta para comprarla.",
+		Rect2(62, 845, 1240, 36), 22, MARKET_GOLD)
+	var inventory := HBoxContainer.new()
+	inventory.name = "ShopInventory"
+	inventory.add_theme_constant_override("separation", 18)
+	market_place(page, inventory, Rect2(62, 888, 1240, 157))
+	shop_inventory(inventory, true)
+
+	var stats := shop_panel(page, "panel_stats", Rect2(1334, 220, 530, 570))
+	var contents := VBoxContainer.new()
+	market_place(stats, contents, Rect2(33, 28, 464, 510))
+	build_stats(contents, 464, true)
+	var classes := shop_panel(page, "tira_clases", Rect2(1334, 802, 530, 136))
+	var class_body := VBoxContainer.new()
+	market_place(classes, class_body, Rect2(24, 7, 482, 122))
+	add_class_summary(class_body, false, true)
+	var next := pregame_button(page, "NextWave", "Ir (Ronda %d)" % (run["wave"] + 1), func(): play_sfx("click"); start_wave(), true)
+	shop_button_skin(next, "boton_dorado", 32, MARKET_INK)
+	next.position = Vector2(1334, 953)
+	next.size = Vector2(530, 92)
+
+
 func show_shop() -> void:
+	if not shop_art.is_empty():
+		show_textured_shop()
+		return
 	var page := make_overlay(Color("111b1a"))
 	page.add_theme_constant_override("separation", 12)
 	var header := HBoxContainer.new()
@@ -3124,19 +3230,29 @@ func shop_line(parent: Control, caption: String, size_px: int, color: Color, wra
 	return line
 
 
-func shop_card(parent: Control, i: int) -> void:
-	var slot := VBoxContainer.new()
-	slot.add_theme_constant_override("separation", 5)
-	parent.add_child(slot)
+func shop_card(parent: Control, i: int, textured := false) -> void:
+	var slot: Control
+	if textured:
+		slot = Control.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(parent, slot, Rect2(i * 313, 0, 301, 622))
+	else:
+		slot = VBoxContainer.new()
+		slot.add_theme_constant_override("separation", 5)
+		parent.add_child(slot)
 	var offer: Dictionary = run["offers"][i]
 	var ref: Dictionary = offer["ref"]
 	var is_weapon: bool = offer["kind"] == "weapon"
 	var tier: int = offer.get("tier", 1)
-	var accent: Color = Data.RARITY_COLORS[(tier if is_weapon else ref["rarity"]) - 1]
+	var rarity: int = tier if is_weapon else ref["rarity"]
+	var accent: Color = Data.RARITY_COLORS[rarity - 1]
 	var card := pregame_button(slot, "Offer%d" % i, "", func(): buy(i); show_shop())
 	card.custom_minimum_size = Vector2(168, 296)
 	card.disabled = offer["sold"]
-	if is_weapon:
+	if textured:
+		shop_button_skin(card, SHOP_FRAMES[rarity - 1], 22)
+		card.size = Vector2(301, 580)
+	elif is_weapon:
 		frame_weapon_button(card, accent)
 	else:
 		for mode in ["normal", "hover", "pressed"]:
@@ -3154,7 +3270,25 @@ func shop_card(parent: Control, i: int) -> void:
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_theme_constant_override("separation", 2)
 	var icon: Texture2D = (weapon_icons if is_weapon else item_icons).get(ref["id"])
-	if is_weapon:
+	if textured:
+		var regions := Data.SHOP_CARD_AREAS
+		var rarity_area: Rect2 = regions["tab"]
+		market_label(card, Data.RARITY_NAMES[rarity - 1].to_upper(),
+			Rect2(rarity_area.position * card.size, rarity_area.size * card.size), 19)
+		var icon_area: Rect2 = regions["icon"]
+		var art := Control.new()
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(card, art, Rect2(icon_area.position * card.size, icon_area.size * card.size))
+		var extent := art.size - Vector2(22, 14)
+		if is_weapon:
+			tier_weapon_art(art, ref, tier, extent).position = Vector2(11, 7)
+		else:
+			pregame_art(art, icon, ref["emoji"], extent)
+		var parchment: Rect2 = regions["parchment"]
+		body.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		body.position = parchment.position * card.size
+		body.size = parchment.size * card.size
+	elif is_weapon:
 		tier_weapon_art(body, ref, tier, Vector2(58, 46)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	elif icon != null:
 		pregame_art(body, icon, ref["emoji"], Vector2(0, 46))
@@ -3174,14 +3308,17 @@ func shop_card(parent: Control, i: int) -> void:
 		emoji.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		emoji.pivot_offset = Vector2(22, 14)
 		emoji.scale = Vector2(2.2, 2.2)
-	var title := shop_line(body, ref["name"], 16, Color.WHITE, true)
+	var title := shop_line(body, String(ref["name"]).to_upper() if textured else ref["name"], 16, Color.WHITE, true)
 	title.custom_minimum_size.y = 46
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if is_weapon:
 		shop_line(body, weapon_tier_tag(ref, tier), 12, accent).name = "WeaponTierTag"
 		add_weapon_class_tag(body, ref, "WeaponClassTag")
 	else:
-		shop_line(body, "Objeto · %s" % Data.RARITY_NAMES[ref["rarity"] - 1], 13, accent)
+		var kind := shop_line(body, "Objeto · %s" % Data.RARITY_NAMES[ref["rarity"] - 1], 13, accent)
+		if textured:
+			kind.name = "ShopItemTag"
+			kind.add_theme_color_override("font_color", MARKET_CREAM)
 	var stats := VBoxContainer.new()
 	stats.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3201,9 +3338,13 @@ func shop_card(parent: Control, i: int) -> void:
 		if ref.has("special"):
 			shop_line(stats, Data.SPECIAL_TEXT[ref["special"]], 13, STAT_POSITIVE, true)
 		card.tooltip_text = item_tooltip(ref)
-	var badge := pause_box(body, Color("171d1b"), 3)
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shop_line(badge, "VENDIDO" if offer["sold"] else "%d monedas" % offer["price"], 15, accent).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if textured:
+		shop_card_ink(body, title, stats)
+		add_shop_price(card, offer, i)
+	else:
+		var badge := pause_box(body, Color("171d1b"), 3)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shop_line(badge, "VENDIDO" if offer["sold"] else "%d monedas" % offer["price"], 15, accent).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var locked: bool = offer.get("locked", false)
 	var lock_button := pregame_button(slot, "Lock%d" % i, "🔒 Bloqueado" if locked else "Bloquear",
 		func(): toggle_lock(i); show_shop(), locked)
@@ -3212,6 +3353,64 @@ func shop_card(parent: Control, i: int) -> void:
 	lock_button.toggle_mode = true
 	lock_button.set_pressed_no_signal(locked)
 	lock_button.disabled = offer["sold"]
+	if textured:
+		shop_button_skin(lock_button, "boton_bloquear", 20, MARKET_CREAM, locked)
+		lock_button.text = "Bloqueado" if locked else "Bloquear"
+		lock_button.icon = shop_art["candado"]
+		lock_button.add_theme_constant_override("icon_max_width", 26)
+		lock_button.add_theme_color_override("icon_normal_color", Color.WHITE if locked else Color(0.8, 0.8, 0.8))
+		lock_button.size = Vector2(156, 42)
+		lock_button.position = Data.SHOP_CARD_AREAS["lock"] * card.size - lock_button.size * 0.5
+
+
+func shop_card_ink(body: VBoxContainer, title: Label, stats: VBoxContainer) -> void:
+	title.custom_minimum_size.y = 36
+	body.add_theme_constant_override("separation", 1)
+	stats.add_theme_constant_override("separation", 0)
+	for line in body.find_children("*", "Label", true, false):
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var tint: Color = line.get_theme_color("font_color")
+		if line.name in [&"WeaponClassTag", &"ShopItemTag"]:
+			line.add_theme_stylebox_override("normal", shop_style("chip_clase", Color.WHITE, 2))
+		else:
+			line.add_theme_color_override("font_color", Color("245d31") if tint == STAT_POSITIVE else (
+				Color("8d3024") if tint == STAT_NEGATIVE else MARKET_INK))
+		var points := 18
+		if line == title:
+			points = 23
+			line.add_theme_font_override("font", display_font)
+		elif line.get_parent() == stats:
+			line.add_theme_font_override("font", ui_theme.default_font)
+			points = 18 if stats.get_child_count() <= 4 else (17 if stats.get_child_count() <= 6 else 15)
+		var font: Font = line.get_theme_font("font")
+		var height_limit := 130.0 / maxi(stats.get_child_count(), 1) if line.get_parent() == stats else INF
+		while points > 12 and (font.get_height(points) > height_limit or
+				font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > body.size.x - 8):
+			points -= 1
+		line.add_theme_font_size_override("font_size", points)
+		line.autowrap_mode = TextServer.AUTOWRAP_OFF
+
+
+func add_shop_price(card: Button, offer: Dictionary, i: int) -> void:
+	var price := PanelContainer.new()
+	price.name = "Price%d" % i
+	price.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price.add_theme_stylebox_override("panel", shop_style("precio"))
+	var available: bool = run["coins"] >= offer["price"] and not offer["sold"]
+	if not available:
+		price.self_modulate = Color(0.65, 0.65, 0.65)
+	var extent := Vector2(196, 57)
+	market_place(card, price, Rect2(Data.SHOP_CARD_AREAS["price"] * card.size - extent * 0.5, extent))
+	var inner := Control.new()
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price.add_child(inner)
+	if not offer["sold"]:
+		market_art(inner, "Coin", market_texture("hud/moneda"), Rect2(38, 10, 38, 38))
+	var caption := "VENDIDO" if offer["sold"] else str(offer["price"])
+	var amount := market_label(inner, caption, Rect2(0 if offer["sold"] else 66, 0,
+		196 if offer["sold"] else 88, 57), 29, MARKET_INK if available else Color("4d1310"))
+	amount.name = "PriceAmount%d" % i
+	amount.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func weapon_tier_tag(w: Dictionary, tier: int) -> String:
@@ -3251,11 +3450,18 @@ func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> v
 	shop_line(parent, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
 
 
-func add_class_summary(parent: Control, active_only: bool) -> void:
+func add_class_summary(parent: Control, active_only: bool, textured := false) -> void:
 	var title := "Clases activas" if active_only else "Clases"
 	var prefix := "PauseClass_" if active_only else "ShopClass_"
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 2)
+	var chips := GridContainer.new()
+	if textured:
+		add_label(section, title.to_upper(), 16, MARKET_CREAM)
+		chips.columns = 2
+		section.add_child(chips)
+	else:
+		chips.free()
 	for id in Data.WEAPON_CLASSES:
 		var count: int = run["class_counts"].get(id, 0)
 		if count == 0:
@@ -3270,8 +3476,23 @@ func add_class_summary(parent: Control, active_only: bool) -> void:
 		if not active_only:
 			caption += "  %d/%d" % [count, Data.MAX_WEAPONS]
 		if bonus > 0.0:
-			caption += "  ·  " + Data.mod_text(weapon_class["stat"], bonus)
-		shop_line(section, caption, 13, weapon_class["color"] if bonus > 0.0 else HUD_MUTED).name = prefix + id
+			caption += ("\n" if textured else "  ·  ") + Data.mod_text(weapon_class["stat"], bonus)
+		var host: Control = section
+		if textured:
+			host = PanelContainer.new()
+			host.custom_minimum_size = Vector2(236, 32)
+			host.add_theme_stylebox_override("panel", shop_style("chip_clase", Color.WHITE, 1))
+			chips.add_child(host)
+		var line := shop_line(host, caption, 14 if textured else 13, weapon_class["color"] if bonus > 0.0 else HUD_MUTED)
+		line.name = prefix + id
+		if textured:
+			line.tooltip_text = caption
+			line.mouse_filter = Control.MOUSE_FILTER_STOP
+			line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			line.add_theme_constant_override("line_spacing", -3)
+			if bonus > 0.0:
+				line.add_theme_font_size_override("font_size", 13)
+			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if section.get_child_count() > 0:
 		parent.add_child(section)
 	else:
@@ -3309,22 +3530,39 @@ func item_tooltip(item: Dictionary) -> String:
 	return details + ("\nLímite: %d" % item["max"] if item.has("max") else "")
 
 
-func shop_inventory(parent: Control) -> void:
+func shop_inventory(parent: Control, textured := false) -> void:
 	for is_weapon in [false, true]:
 		var panel := pause_box(parent, Color("202f2d"), 8)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var content := VBoxContainer.new()
-		content.custom_minimum_size.y = 170
+		content.custom_minimum_size.y = 0 if textured else 170
 		panel.add_child(content)
 		var caption := "Armas (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS] if is_weapon else "Objetos"
-		shop_line(content, caption, 20, HUD_GOLD)
+		var heading := shop_line(content, caption, 24 if textured else 20, HUD_GOLD)
 		var grid := GridContainer.new()
-		grid.columns = 2 if is_weapon else 7
+		grid.columns = 2 if is_weapon and not textured else (Data.MAX_WEAPONS if is_weapon else 7)
+		if textured:
+			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			panel.add_theme_stylebox_override("panel", shop_style("panel_inventario", Color.WHITE, 17))
+			grid.add_theme_constant_override("h_separation", 7)
+			grid.name = "ShopWeaponSlots" if is_weapon else "ShopItemSlots"
+			var scroll := ScrollContainer.new()
+			scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if is_weapon else ScrollContainer.SCROLL_MODE_AUTO
+			scroll.custom_minimum_size.y = 73
+			scroll.follow_focus = true
+			content.add_child(scroll)
+			var center := CenterContainer.new()
+			center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			scroll.add_child(center)
+			center.add_child(grid)
 		if is_weapon:
-			var equipped := HBoxContainer.new()
-			equipped.add_theme_constant_override("separation", 10)
-			content.add_child(equipped)
-			equipped.add_child(grid)
+			var equipped: HBoxContainer
+			if not textured:
+				equipped = HBoxContainer.new()
+				equipped.add_theme_constant_override("separation", 10)
+				content.add_child(equipped)
+				equipped.add_child(grid)
 			for i in run["weapons"].size():
 				var slot: Dictionary = run["weapons"][i]
 				var w: Dictionary = Data.WEAPONS[slot["id"]]
@@ -3333,16 +3571,35 @@ func shop_inventory(parent: Control) -> void:
 				tile.custom_minimum_size = Vector2(72, 40)
 				tile.tooltip_text = "%s\n%s\n%s" % [w["name"], weapon_tier_tag(w, tier), class_caption(Data.WEAPON_CLASSES[w["class"]])]
 				frame_weapon_button(tile, Data.RARITY_COLORS[tier - 1])
-				tier_weapon_art(tile, w, tier, Vector2(52, 37)).position = Vector2(10, 1)
-			add_class_summary(equipped, false)
+				if textured:
+					tile.custom_minimum_size = Vector2(73, 73)
+					add_slot_art(tile, Vector2(73, 73))
+					tier_weapon_art(tile, w, tier, Vector2(61, 61)).position = Vector2(6, 6)
+				else:
+					tier_weapon_art(tile, w, tier, Vector2(52, 37)).position = Vector2(10, 1)
+			if not textured:
+				add_class_summary(equipped, false)
 		else:
-			content.add_child(grid)
-			if run["items"].is_empty():
+			if not textured:
+				content.add_child(grid)
+			if not textured and run["items"].is_empty():
 				shop_line(content, "Aún no tienes objetos.", 14, HUD_MUTED)
 			for item in Data.ITEMS:
 				var count: int = run["items"].get(item["id"], 0)
 				if count > 0:
-					inventory_tile(grid, item, item_icons.get(item["id"]), item_tooltip(item), count, Data.RARITY_COLORS[item["rarity"] - 1])
+					inventory_tile(grid, item, item_icons.get(item["id"]), item_tooltip(item), count,
+						Data.RARITY_COLORS[item["rarity"] - 1], textured)
+		if textured:
+			while grid.get_child_count() < grid.columns:
+				var empty := Control.new()
+				empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				empty.custom_minimum_size = Vector2(73, 73)
+				grid.add_child(empty)
+				add_slot_art(empty, empty.custom_minimum_size)
+
+
+func add_slot_art(tile: Control, extent: Vector2) -> void:
+	market_art(tile, "SlotArt", shop_art["ranura"], Rect2(Vector2.ONE * 3, extent - Vector2.ONE * 6))
 
 
 func open_weapon_popup(i: int) -> void:
@@ -3435,7 +3692,8 @@ func open_weapon_popup(i: int) -> void:
 		clampf(at.position.y - extent.y - 8, 8, bounds.y - extent.y - 8))
 
 
-func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, details: String, count: int, accent: Color) -> void:
+func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, details: String, count: int, accent: Color,
+		textured := false) -> void:
 	var tile := pause_box(grid, Color("141d1c"), 2)
 	var border := tile.get_theme_stylebox("panel") as StyleBoxFlat
 	border.border_color = accent.darkened(0.55)
@@ -3443,23 +3701,44 @@ func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, detai
 	tile.tooltip_text = details
 	var art := Control.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.custom_minimum_size = Vector2(42, 30)
+	art.custom_minimum_size = Vector2(69, 69) if textured else Vector2(42, 30)
 	tile.add_child(art)
-	pregame_art(art, icon, ref["emoji"], Vector2(42, 30))
+	if textured:
+		border.border_color = accent
+		border.set_border_width_all(2)
+		add_slot_art(art, art.custom_minimum_size)
+		var holder := Control.new()
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(art, holder, Rect2(9, 7, 51, 51))
+		pregame_art(holder, icon, ref["emoji"], holder.size)
+	else:
+		pregame_art(art, icon, ref["emoji"], Vector2(42, 30))
 	if count > 1:
 		var stack := shop_line(art, "×%d" % count, 11, accent)
 		stack.add_theme_constant_override("outline_size", 5)
-		stack.position = Vector2(2, 19)
+		stack.position = Vector2(5, 50) if textured else Vector2(2, 19)
 
 
-func build_stats(panel: Control, width: float) -> void:
+func build_stats(panel: Control, width: float, textured := false) -> void:
 	var stats := VBoxContainer.new()
 	stats.custom_minimum_size.x = width
 	panel.add_child(stats)
-	add_label(stats, "Estadísticas", 21, HUD_GOLD)
+	if textured:
+		stats.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	else:
+		add_label(stats, "Estadísticas", 21, HUD_GOLD)
 	var tabs := TabContainer.new()
 	tabs.name = "StatsTabs"
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if textured:
+		tabs.tab_alignment = TabBar.ALIGNMENT_CENTER
+		tabs.add_theme_stylebox_override("tab_selected", shop_style("pestana_activa", Color.WHITE, 25))
+		tabs.add_theme_stylebox_override("tab_unselected", shop_style("pestana_inactiva", Color.WHITE, 25))
+		tabs.add_theme_stylebox_override("tab_hovered", shop_style("pestana_inactiva", Color(1.2, 1.2, 1.2), 25))
+		tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		tabs.add_theme_color_override("font_selected_color", MARKET_INK)
+		tabs.add_theme_color_override("font_unselected_color", MARKET_CREAM)
+		tabs.add_theme_font_size_override("font_size", 26)
 	stats.add_child(tabs)
 	var groups := [
 		["level", "hp", "regen", "dmg", "melee_dmg", "ranged_dmg", "atk_speed", "crit"],
@@ -3468,21 +3747,26 @@ func build_stats(panel: Control, width: float) -> void:
 	for i in groups.size():
 		var entries := VBoxContainer.new()
 		entries.name = ["Principal", "Secundaria"][i]
-		entries.add_theme_constant_override("separation", 8)
+		entries.add_theme_constant_override("separation", 11 if textured else 8)
 		tabs.add_child(entries)
+		if textured:
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 5
+			entries.add_child(gap)
 		for key in groups[i]:
 			var line := HBoxContainer.new()
 			entries.add_child(line)
-			var icon := add_stat_icon(line, key, 13.0) # 22 px at the 1080p UI scale.
+			var icon := add_stat_icon(line, key, 27.0 if textured else 13.0)
 			if icon != null:
 				icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var value: float = harvest_income() if key == "harvest" else effective_stat(key)
-			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], 13, HUD_MUTED)
+			var points := 23 if textured else 13
+			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], points, MARKET_CREAM if textured else HUD_MUTED)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var number := Data.stat_value(key, value) if key != "level" else str(run["level"])
 			if key == "hp":
 				number = str(roundi(max_hp()))
-			add_label(line, number, 13, stat_color(value)).name = "StatValue_" + key
+			add_label(line, number, points, stat_color(value)).name = "StatValue_" + key
 	tabs.current_tab = stats_tab
 	tabs.tab_changed.connect(func(index: int): stats_tab = index)
 

@@ -543,6 +543,7 @@ func _initialize() -> void:
 	await test_menu_skin(m)
 	test_polish(m)
 	test_textured_hud(m)
+	await test_textured_shop(m)
 	test_follow_density(m)
 	test_entity_contact(m)
 	await test_media(m)
@@ -1276,6 +1277,99 @@ func test_timed_enemy_cap(m) -> void:
 	check(capped and m.run["enemies"].size() == 120 and m.run["spawn_warnings"].is_empty()
 		and m.run["spawn_count"] == spawned and m.run["spawn_slots"] == 0 and not m.run["swarm_pending"]
 		and not m.run["horde_pending"], "timed live cap includes warnings and discards scheduled and horde overflow")
+
+
+func test_textured_shop(m) -> void:
+	var sizes := {"cabecera": Vector2i(1024, 128), "titulo_pergamino": Vector2i(630, 96),
+		"boton_dorado": Vector2i(480, 96), "boton_bronce": Vector2i(320, 76),
+		"boton_icono": Vector2i(80, 80), "boton_bloquear": Vector2i(144, 36),
+		"candado": Vector2i(48, 48), "precio": Vector2i(196, 60), "panel_stats": Vector2i(480, 480),
+		"pestana_activa": Vector2i(216, 52), "pestana_inactiva": Vector2i(216, 52),
+		"panel_inventario": Vector2i(560, 140), "ranura": Vector2i(72, 72),
+		"tira_clases": Vector2i(480, 58), "chip_clase": Vector2i(120, 32)}
+	var frames := ["carta_comun", "carta_raro", "carta_epico", "carta_legendario"]
+	for stem in frames:
+		sizes[stem] = Vector2i(330, 500)
+	var bad := PackedStringArray()
+	for stem in sizes:
+		var path := "res://assets/ui/shop/%s.png" % stem
+		var art := Image.load_from_file(path) if FileAccess.file_exists(path) else null
+		if art == null or art.get_size() != sizes[stem]:
+			bad.append(stem)
+	check(bad.is_empty(), "shop textures have the expected sizes: " + ", ".join(bad))
+	var margins := Data.SHOP_MARGINS
+	var geometry := Data.SHOP_CARD_AREAS
+	var valid := margins.size() == 11
+	for stem in margins:
+		var edge: Vector4i = margins[stem]
+		valid = valid and sizes.has(stem) and mini(mini(edge.x, edge.y), mini(edge.z, edge.w)) > 0 \
+			and edge.x + edge.z < sizes[stem].x and edge.y + edge.w < sizes[stem].y
+	var previous := 0.0
+	for key in ["tab", "icon", "parchment"]:
+		var area: Rect2 = geometry.get(key, Rect2())
+		valid = valid and area.has_area() and Rect2(0, 0, 1, 1).encloses(area) and area.position.y >= previous
+		previous = area.end.y
+	for key in ["lock", "price"]:
+		var anchor: Vector2 = geometry.get(key, Vector2.ZERO)
+		valid = valid and anchor.x > 0 and anchor.x < 1 and anchor.y >= previous and anchor.y <= 1
+		previous = anchor.y
+	check(valid, "shop slice margins and ordered card regions stay within their textures")
+	m.new_run("pastor", "cuchillo")
+	m.end_wave()
+	m.run["weapons"][0]["tier"] = 2
+	m.run["coins"] = 30
+	for i in 4:
+		m.run["offers"][i] = m.make_offer("weapon", Data.WEAPONS["cuchillo"], 10, i + 1)
+	m.run["offers"][0]["locked"] = true
+	m.show_shop()
+	var correct := true
+	for i in 4:
+		var card := m.ui.find_child("Offer%d" % i, true, false) as Button
+		var frame := card.get_theme_stylebox("normal") as StyleBoxTexture
+		correct = correct and frame != null and frame.texture.resource_path.get_file() == frames[i] + ".png"
+	check(correct, "four shop rarities use four distinct frames")
+	var cheap := m.ui.find_child("Price0", true, false) as PanelContainer
+	var steep := m.ui.find_child("Price3", true, false) as PanelContainer
+	var amount := m.ui.find_child("PriceAmount3", true, false) as Label
+	var cheap_amount := m.ui.find_child("PriceAmount0", true, false) as Label
+	check(cheap != null and steep != null and amount != null and cheap_amount != null
+		and cheap.self_modulate == Color.WHITE and steep.self_modulate.v < 1.0
+		and cheap_amount.text == str(m.run["offers"][0]["price"]) and int(cheap_amount.text) <= m.run["coins"]
+		and amount.text == str(m.run["offers"][3]["price"]) and int(amount.text) > m.run["coins"]
+		and amount.get_theme_color("font_color").r > amount.get_theme_color("font_color").g * 2,
+		"affordable shop price stays bright and unaffordable price dims with a red amount")
+	var lock := m.ui.find_child("Lock0", true, false) as Button
+	check(lock.button_pressed and "Bloqueado" in lock.text and lock.icon != null, "locked shop offer has a pressed padlock and caption")
+	var slots := m.ui.find_child("ShopWeaponSlots", true, false) as GridContainer
+	var tile := m.ui.find_child("WeaponSlot0", true, false) as Button
+	var border := tile.get_theme_stylebox("normal") as StyleBoxFlat
+	check(slots != null and slots.get_child_count() == 6 and border != null and border.border_color == Data.RARITY_COLORS[1]
+		and slots.find_children("SlotArt", "TextureRect", true, false).size() == 6
+		and slots.find_children("WeaponSlot*", "Button", false, false).size() == 1,
+		"shop displays six textured weapon slots and preserves the filled-slot rarity border")
+	var tabs := m.ui.find_child("StatsTabs", true, false) as TabContainer
+	tabs.current_tab = 1
+	check(tabs.get_theme_stylebox("tab_selected") is StyleBoxTexture and tabs.get_theme_stylebox("tab_unselected") is StyleBoxTexture
+		and tabs.get_child(1).visible and not tabs.get_child(0).visible, "textured shop tabs switch to secondary stats")
+	var original_size := root.size
+	var fits := true
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		await check_screen_layout(m, "shop at %s" % target)
+		var offers := m.ui.find_child("Offers", true, false) as Control
+		var inventory := m.ui.find_child("ShopInventory", true, false) as Control
+		fits = fits and inventory != null and not offers.get_global_rect().intersects(inventory.get_global_rect())
+	check(fits, "shop offers and bottom inventory do not overlap at either size")
+	root.size = original_size
+	if m.has_method("load_shop_art"):
+		m.load_shop_art("res://missing-shop-art/")
+	m.show_shop()
+	var fallback := m.ui.find_child("Offer0", true, false) as Button
+	check(correct and fallback.get_theme_stylebox("normal") is StyleBoxFlat and fallback.focus_mode != Control.FOCUS_NONE,
+		"missing shop textures fall back to usable flat controls")
+	if m.has_method("load_shop_art"):
+		m.load_shop_art()
+	m.show_menu()
 
 
 func check_screen_layout(m, caption: String) -> void:
@@ -3175,9 +3269,10 @@ func test_weapon_tiers(m) -> void:
 		m.show_shop()
 		var card := m.ui.find_child("Offer0", true, false) as Button
 		var tag := card.find_child("WeaponTierTag", true, false) as Label
-		var frame := card.get_theme_stylebox("normal") as StyleBoxFlat
-		check(tag != null and tag.text == "A distancia · Nivel II" and frame.border_color == Data.RARITY_COLORS[1]
-			and frame.border_width_left > 0 and card.find_child("TierBadge", true, false).text == "II", ch["id"] + ": shop tier tag, frame and icon badge")
+		var frame := card.get_theme_stylebox("normal") as StyleBoxTexture
+		check(tag != null and tag.text == "A distancia · Nivel II" and frame != null
+			and frame.texture.resource_path.ends_with("/carta_raro.png")
+			and card.find_child("TierBadge", true, false).text == "II", ch["id"] + ": shop tier tag, frame and icon badge")
 
 	m.new_run("pastor", "cuchillo")
 	m.end_wave()

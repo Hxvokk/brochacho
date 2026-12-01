@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames or --hud
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud or --shop
 """
 from collections import deque
 from pathlib import Path
@@ -107,14 +107,55 @@ def prepare_hud():
             texture.paste(art, ((size[0] - art.width) // 2, (size[1] - art.height) // 2))
         else:
             texture = art.resize(size, RESAMPLE)
-        # All pieces have dark outlines. Remove gray RGB from the near-zero
-        # fringe but preserve coverage, including the chain ends on node tiles.
-        pixels = texture.load()
-        for y in range(texture.height):
-            for x in range(texture.width):
-                r, g, b, a = pixels[x, y]
-                if a < 24:
-                    pixels[x, y] = (r * a // 24, g * a // 24, b * a // 24, a)
+        darken_transparent_fringe(texture)
+        texture.save(folder / f"{stem}.png", optimize=True)
+
+
+def darken_transparent_fringe(texture):
+    # The pieces have dark outlines. Remove gray RGB without changing alpha.
+    pixels = texture.load()
+    for y in range(texture.height):
+        for x in range(texture.width):
+            r, g, b, a = pixels[x, y]
+            if a < 24:
+                pixels[x, y] = (r * a // 24, g * a // 24, b * a // 24, a)
+
+
+def prepare_shop():
+    folder = OUT / "shop"
+    folder.mkdir(parents=True, exist_ok=True)
+    sizes = {"cabecera": (1024, 128), "titulo_pergamino": (630, 96),
+             "boton_dorado": (480, 96), "boton_bronce": (320, 76),
+             "boton_icono": (80, 80), "boton_bloquear": (144, 36),
+             "candado": (48, 48), "precio": (196, 60), "panel_stats": (480, 480),
+             "pestana_activa": (216, 52), "pestana_inactiva": (216, 52),
+             "panel_inventario": (560, 140), "ranura": (72, 72),
+             "tira_clases": (480, 58), "chip_clase": (120, 32)}
+    # Bottom of the tab and icon area, measured on each trimmed source.
+    card_splits = {"carta_comun": (.090, .548), "carta_raro": (.090, .504),
+                   "carta_epico": (.094, .503), "carta_legendario": (.085, .504)}
+    for stem in card_splits:
+        sizes[stem] = (330, 500)
+    for stem, size in sizes.items():
+        original = {"candado": "icono_candado", "carta_legendario": "tienda_carta_legendaria"}.get(stem, f"tienda_{stem}")
+        art = trim(source(f"piezas/{original}"))
+        if stem in card_splits:
+            # Resample the three contiguous bands onto shared overlay geometry.
+            tab, divider = (round(y * art.height) for y in card_splits[stem])
+            src = (0, tab, divider, art.height)
+            dst = (0, 46, 235, size[1])
+            texture = Image.new("RGBA", size)
+            for i in range(3):
+                band = art.resize((size[0], dst[i + 1] - dst[i]), RESAMPLE,
+                                  box=(0, src[i], art.width, src[i + 1]))
+                texture.paste(band, (0, dst[i]))
+        elif stem == "candado":
+            art.thumbnail(size, RESAMPLE)
+            texture = Image.new("RGBA", size)
+            texture.paste(art, ((size[0] - art.width) // 2, (size[1] - art.height) // 2))
+        else:
+            texture = art.resize(size, RESAMPLE)
+        darken_transparent_fringe(texture)
         texture.save(folder / f"{stem}.png", optimize=True)
 
 
@@ -158,5 +199,7 @@ if __name__ == "__main__":
         prepare_card_frames()
     elif sys.argv[1:] == ["--hud"]:
         prepare_hud()
+    elif sys.argv[1:] == ["--shop"]:
+        prepare_shop()
     else:
         main()
