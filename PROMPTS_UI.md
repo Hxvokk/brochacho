@@ -6,6 +6,22 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 
 ---
 
+## Estado de los diseños (actualizado)
+
+| Pieza | Estado |
+|---|---|
+| Maquetas de pantalla (inicio x2, opciones, HUD, tienda, subida de nivel) | ✅ hechas, en `referencias/ui/` |
+| Texturas de UI (panel, botón, banderín, marco de lotería) | ✅ hechas, en `referencias/ui/` |
+| Íconos de mejora: guantes, pulmones, mirilla, delantal, botas, canasto, caldo, batidor | ✅ hechos, en `assets/upgrades/` |
+| Íconos de mejora: salsa colmillo, mandil con bolsillo, paso ligero | ⏳ pendientes |
+| Marcos de tarjeta por nivel de mejora (I a IV) | ⏳ pendientes |
+| Íconos pequeños de estadística (hoja de 16) | ⏳ pendientes |
+| Hojas de efectos de armas (estela, fogonazo, impacto, explosión) | ⏳ pendientes (opcional; ya hay efectos por código) |
+
+Lo tachado más abajo ya está hecho.
+
+---
+
 ## 1. Dónde sacar referencias de UI
 
 | Fuente | Qué buscar | Nota |
@@ -47,27 +63,27 @@ I'm designing the UI of "Brochacho", a dark top-down survival shooter (like Brot
 Confirm and wait for the first screen.
 ```
 
-**Pantalla de inicio**
+**~~Pantalla de inicio~~** ✅ hecho (`referencias/ui/inicio_var1.png`, `inicio_var2.png`)
 ```
 Screen 1: Main menu of Brochacho. Left side: a large framed lotería-card style panel with the hero "Taco al Pastor" illustration area (leave it as a placeholder silhouette). Right side: the game title "BROCHACHO" in a bold comic lettering on a lucha-libre-poster banner, and below it a vertical stack of 5 buttons labeled "Jugar", "Cómo jugar", "Opciones", "Créditos", "Salir". The first button is focused (gold outline, slightly larger). A thin papel picado banner runs along the top edge. A small "Mejor puntuación" label at the bottom. Dark market-at-night background, subtle vignette. Same style as defined.
 ```
 
-**Pantalla de opciones**
+**~~Pantalla de opciones~~** ✅ hecho (`referencias/ui/opciones.png`)
 ```
 Screen 2: Options screen of Brochacho. A centered panel with a title banner "OPCIONES". Inside, grouped sections with small headers: "Audio" (two sliders: "Música" and "Efectos" with percentage readouts), "Pantalla" (a toggle "Pantalla completa (F11)", a dropdown "Resolución de ventana" showing 1280x720, a dropdown "Vista de la arena"), and a wide "Atrás" button at the bottom. Sliders and toggles have clear filled/empty states in gold. Same style as defined.
 ```
 
-**HUD en partida**
+**~~HUD en partida~~** ✅ hecho (`referencias/ui/hud_ingame.png`)
 ```
 Screen 3: In-game HUD of Brochacho over a dark dirt arena with a few zombie silhouettes. Top-left: a compact stack with a red health bar (52/52), a teal XP bar ("LV.3"), and a coin counter with a gold coin icon. Top-center or top-right: round label "RONDA 5" and a large countdown "51". A slim vertical progress strip of 10 dots on the right edge with a skull on the last dot. Everything semi-transparent dark panels with thin gold borders so the arena stays visible. Same style as defined.
 ```
 
-**Tienda**
+**~~Tienda~~** ✅ hecho (`referencias/ui/tienda.png`)
 ```
 Screen 4: Shop screen between rounds. Four item cards in a row (weapon icon on top, name, class tag, three stat lines, price button at the bottom), each with a "Bloquear" lock button under it. Right column: a statistics panel with tabs "Principal" and "Secundaria". Bottom: two panels "Objetos" and "Armas (4/6)" with small icon slots, and a "Clases" strip. Header with "TIENDA (RONDA 3)", coins and a "REPETIR - 4" reroll button. Rarity is shown by border color (gray, blue, purple, red). Same style as defined.
 ```
 
-**Subida de nivel**
+**~~Subida de nivel~~** ✅ hecho (`referencias/ui/level_up.png`)
 ```
 Screen 5: Level-up screen with four vertical upgrade cards side by side (icon, title, one-line effect), the title "¡SUBISTE DE NIVEL!" on top, a small "Repetir" reroll button and a hint line at the bottom. Same style as defined.
 ```
@@ -78,22 +94,22 @@ Screen 5: Level-up screen with four vertical upgrade cards side by side (icon, t
 
 Estas sí pueden usarse en el juego. Pídelas aparte, en PNG con fondo transparente.
 
-**Panel**
+**~~Panel~~** ✅ hecho (`referencias/ui/panel.png`)
 ```
 A 9-slice friendly UI panel texture, 256x256, PNG with transparent background: dark teal-black filled rectangle with a thick dark outline, a thin inner gold line, subtle paper grain, and small ornate lotería-style corners. The center area must be a flat or very subtle texture so it can stretch. Corners and edges must be symmetric. No text, no shadow outside the shape.
 ```
 
-**Botón (4 estados en una hoja)**
+**~~Botón (4 estados en una hoja)~~** ✅ hecho (`referencias/ui/botón.png`)
 ```
 A sprite sheet of one UI button in 4 states stacked vertically on one 512x512 image, PNG with transparent background: normal, focused (gold outline, slightly brighter), pressed (darker, inset), disabled (desaturated). Ticket-stub / boleto shape with a small notch on each side, dark fill, thin gold border, flat center so it can stretch horizontally. No text.
 ```
 
-**Banderín de papel picado (decoración superior)**
+**~~Banderín de papel picado (decoración superior)~~** ✅ hecho (`referencias/ui/banderin_de_papel.png`)
 ```
 A tileable horizontal papel picado banner strip, 1024x96, PNG with transparent background: a line of cut-paper flags in muted red, green, gold and teal with simple cut-out patterns, hanging from a thin string, dark outlines, graphic-novel style. The left and right edges must connect seamlessly. No text.
 ```
 
-**Marco de carta tipo lotería (para el retrato del héroe y las cartas de la tienda)**
+**~~Marco de carta tipo lotería~~** ✅ hecho (`referencias/ui/marco_loteria.png`)
 ```
 A lotería card frame, 512x768, PNG with transparent background: a rounded rectangular border in dark teal and gold with a numbered label area at the top-left (leave blank), a name banner area at the bottom (leave blank), and an empty transparent center. Decorative cut-corners, thin double outline, graphic-novel style. No text.
 ```
@@ -128,57 +144,57 @@ Confirm and wait.
 
 **Prompts por ícono.** Cada uno está completo: pega primero el prompt de estilo de arriba (una sola vez por conversación), luego pega uno por uno estos. Guarda cada resultado con el nombre de archivo indicado en `assets/upgrades/`.
 
-### 1. Guantes de Cocina → `guantes.png`
+### ~~1. Guantes de Cocina~~ ✅ hecho (`assets/upgrades/guantes.png`)
 ```
 Icon 1 of 11, "Guantes de Cocina": A heavy padded oven mitt clenched into a fist, quilted dark fabric with a worn red stripe and scorch marks. Accent color: red. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 2. Pulmones de Fuego → `pulmones.png`
+### ~~2. Pulmones de Fuego~~ ✅ hecho (`assets/upgrades/pulmones.png`)
 ```
 Icon 2 of 11, "Pulmones de Fuego": A pair of lungs with a bright flame burning in the middle between them, glowing orange cracks along the lung edges. Accent color: orange. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 3. Mirilla de Chile → `mirilla.png`
+### ~~3. Mirilla de Chile~~ ✅ hecho (`assets/upgrades/mirilla.png`)
 ```
 Icon 3 of 11, "Mirilla de Chile": A red chili pepper with a thin sniper-scope crosshair circle drawn over it, green stem. Accent colors: red and green. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 4. Delantal Reforzado → `delantal.png`
+### ~~4. Delantal Reforzado~~ ✅ hecho (`assets/upgrades/delantal.png`)
 ```
 Icon 4 of 11, "Delantal Reforzado": A cook apron reinforced with riveted steel plates over the chest, leather straps, a few scratches. Accent color: steel blue-gray. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 5. Botas del Tianguis → `botas.png`
+### ~~5. Botas del Tianguis~~ ✅ hecho (`assets/upgrades/botas.png`)
 ```
 Icon 5 of 11, "Botas del Tianguis": A pair of worn street-market boots with scuffed leather and a small cloud of dust trailing behind. Accent color: brown. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 6. Canasto Imantado → `canasto.png`
+### ~~6. Canasto Imantado~~ ✅ hecho (`assets/upgrades/canasto.png`)
 ```
 Icon 6 of 11, "Canasto Imantado": A woven wicker basket with a big horseshoe magnet attached to its front, small gold coins being pulled toward it. Accent colors: red and blue. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 7. Caldo de Guardia → `caldo.png`
+### ~~7. Caldo de Guardia~~ ✅ hecho (`assets/upgrades/caldo.png`)
 ```
 Icon 7 of 11, "Caldo de Guardia": A steaming cooking pot full of broth, the steam curling into the shape of a heart. Accent color: warm orange. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 8. Batidor Relámpago → `batidor.png`
+### ~~8. Batidor Relámpago~~ ✅ hecho (`assets/upgrades/batidor.png`)
 ```
 Icon 8 of 11, "Batidor Relámpago": A metal whisk (kitchen batidor) with a yellow lightning bolt crossing through its wires. Accent color: yellow. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 9. Salsa Colmillo → `salsa.png`
+### 9. Salsa Colmillo → `salsa.png` ⏳ pendiente
 ```
 Icon 9 of 11, "Salsa Colmillo": A glass bottle of dark red hot sauce with a sharp fang drawn on the label and one red drop falling from the tip. Accent color: dark red. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 10. Mandil con Bolsillo → `monedero.png`
+### 10. Mandil con Bolsillo → `monedero.png` ⏳ pendiente
 ```
 Icon 10 of 11, "Mandil con Bolsillo": A small cook apron with a front pocket stuffed with gold coins, a few coins spilling out. Accent color: gold. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
 
-### 11. Paso Ligero → `paso_ligero.png`
+### 11. Paso Ligero → `paso_ligero.png` ⏳ pendiente
 ```
 Icon 11 of 11, "Paso Ligero": A light dancing shoe in mid-step with three curved speed lines behind it. Accent color: light blue. One central object only, thick dark outline, hard cel shading, dark circular badge behind it with a thin gold rim, readable at 64x64. Square 256x256, PNG with transparent background, no text. Same style as defined.
 ```
@@ -187,12 +203,12 @@ Icon 11 of 11, "Paso Ligero": A light dancing shoe in mid-step with three curved
 
 **Si sale con fondo:** escribe `Regenerate it with a fully transparent background (PNG with alpha channel).`
 
-**Marco de tarjeta por nivel de mejora** (las mejoras suben de nivel I a IV; el color indica el nivel, como las armas: I gris, II azul, III morado, IV rojo). Una sola hoja:
+**Marco de tarjeta por nivel de mejora** ⏳ pendiente (las mejoras suben de nivel I a IV; el color indica el nivel, como las armas: I gris, II azul, III morado, IV rojo). Una sola hoja:
 ```
 A sprite sheet of 4 level-up card frames, side by side on one 2048x768 image (each frame 512x768), PNG with transparent background. Same shape in all four: a tall rounded rectangle in dark teal-black with a thick dark outline, thin inner gold line, small lotería-style corner ornaments, an empty circular slot at the top for an icon, an empty banner area below it for the name and an empty area for the effect text. The only difference is the border color and glow: frame 1 gray, frame 2 blue, frame 3 purple, frame 4 red. Flat centers so text can sit on them. No text.
 ```
 
-**Iconos pequeños de estadística** (como en las referencias de Brotato: un icono de color junto a cada línea, tanto en la tarjeta de mejora como en el panel de estadísticas). Una sola hoja de 16 iconos, 4×4, cada uno de 128×128 en una imagen de 512×512, PNG con fondo transparente:
+**Iconos pequeños de estadística** ⏳ pendiente (como en las referencias de Brotato: un icono de color junto a cada línea, tanto en la tarjeta de mejora como en el panel de estadísticas). Una sola hoja de 16 iconos, 4×4, cada uno de 128×128 en una imagen de 512×512, PNG con fondo transparente:
 ```
 A sprite sheet of 16 small stat icons for a dark graphic-novel 2D game, arranged in a 4x4 grid on a 512x512 image (each cell 128x128), PNG with transparent background. Each icon is one simple bold symbol with a thick dark outline and flat cel shading, readable at 24x24, in its own color. Order left to right, top to bottom: 1 max health (green heart), 2 health regeneration (green heart with a plus), 3 life steal (red fang with a drop), 4 damage (red fist), 5 melee damage (white sword), 6 ranged damage (pink gun), 7 attack speed (hourglass), 8 critical chance (red star burst), 9 armor (yellow shield), 10 dodge (light-blue swirl of wind), 11 move speed (white winged boot), 12 pickup range (magnet), 13 coin gain (gold coin), 14 harvest (wheat ear), 15 experience (green star), 16 luck (white die). No text, no grid lines.
 ```
@@ -242,7 +258,7 @@ Icon 5 "Queso Fundido": a puddle of melted cheese dripping from a quesadilla, ac
 - [itch.io, efectos de golpe y estelas](https://itch.io/game-assets/free/tag-vfx): busca `slash`, `hit effect`, `muzzle flash`, `impact`.
 - Charla de referencia sobre "game feel": *Juice it or lose it* (Jan Willem Nijman) y *The art of screenshake* (Vlambeer), en YouTube.
 
-**Prompts para generar hojas de efectos (fondo transparente):**
+**Prompts para generar hojas de efectos (fondo transparente):** ⏳ pendiente (las animaciones y efectos por código ya están implementados; estas hojas serían un extra opcional)
 ```
 A sprite sheet of a melee weapon slash effect for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, a bright white-and-pale-gold curved slash arc that appears, sweeps and fades, thin dark outline on the arc edges, no character, no weapon, transparent background (PNG with alpha), no text, no frame borders. Facing right.
 ```
