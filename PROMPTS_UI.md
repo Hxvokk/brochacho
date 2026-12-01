@@ -14,7 +14,7 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | Texturas de UI (panel, botón, banderín, marco de lotería) | ✅ hechas, en `referencias/ui/` |
 | Íconos de mejora: guantes, pulmones, mirilla, delantal, botas, canasto, caldo, batidor | ✅ hechos, en `assets/upgrades/` |
 | ~~Íconos de mejora: salsa colmillo, mandil con bolsillo, paso ligero~~ | ✅ integrados en `assets/upgrades/` |
-| Marcos de tarjeta por nivel de mejora (I a IV) | ⏳ integración pendiente |
+| ~~Marcos de tarjeta por nivel de mejora (I a IV)~~ | ✅ integrados en `assets/ui/` |
 | ~~Íconos pequeños de estadística (hoja de 16)~~ | ✅ integrados en cartas de mejora, tienda y pausa |
 | ~~Hojas de efectos de armas (`slash_6f`, `muzzle_4f`, `impact_5f`, `trail`, `explosion_6f`)~~ | ✅ integradas desde `assets/fx_game/` |
 
@@ -309,3 +309,209 @@ A sprite sheet of a small explosion for a dark graphic-novel 2D game: 6 frames i
 2. **Efectos de armas:** ya están en marcha al estilo Brotato (estocada, golpe, giro, retroceso e impacto). Revisa el resultado y dime qué cambiarías.
 3. **Habilidades de los personajes (5b):** solo si las quieres; no se hacen por ahora.
 4. **Rediseño de UI:** cuando tengas 2 o 3 maquetas que te gusten, pásalas a la carpeta `referencias/ui/` y dime cuál es tu favorita. Yo la adapto a Godot: paneles de 9 cortes, botones con estados, banderín superior y reorganización del menú y de las opciones.
+
+---
+
+## 8. Piezas sueltas del HUD y de la tienda
+
+**Para qué sirve.** Tus maquetas `hud_ingame.png` y `tienda.png` tienen todo pintado en una sola imagen. Para implementarlas necesito cada pieza por separado, vacía (sin textos ni valores), para que el juego ponga encima los números, nombres y barras de color. Generas cada pieza **adjuntando la maqueta correspondiente como referencia de estilo** y pegando el prompt de abajo.
+
+**Cómo usarlo:**
+1. Abre una conversación de ChatGPT nueva para el HUD y otra para la tienda (así mantiene el estilo).
+2. En cada mensaje **adjunta la maqueta**: `referencias/ui/hud_ingame.png` para las piezas del HUD y `referencias/ui/tienda.png` para las de la tienda.
+3. Pega el prompt de la pieza (los prompts ya dicen «usa la imagen adjunta como referencia de estilo»).
+4. Descarga en PNG con fondo transparente y guarda cada pieza en la carpeta **`referencias/ui/piezas/`** con el nombre exacto que dice el título.
+5. Si el resultado trae fondo, escribe: *«Regenerate it with a fully transparent background (PNG with alpha channel).»* Si trae texto o números, escribe: *«Remove all text and numbers; leave the area empty.»* Si queda distinto al resto: *«Redo it keeping exactly the same style as the attached mockup and the previous pieces.»*
+
+Los tamaños son orientativos: si salen de otro tamaño, yo los recorto y reescalo. Lo importante es que la pieza esté **sola, vacía, centrada y con fondo transparente**, y que las piezas «estirables» tengan el centro liso.
+
+### Piezas del HUD (adjunta `hud_ingame.png`)
+
+### 1. Panel de vida, nivel y monedas → `referencias/ui/piezas/hud_panel_vida.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a wide rectangular HUD panel with a thick dark outline, a thin gold inner line, small riveted corner ornaments and a dark teal-black flat center. The center must be flat so it can stretch. Leave it completely empty (no bars, no icons, no text). Image size 1024x384 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 2. Marco de barra (vida y XP) → `referencias/ui/piezas/hud_barra_marco.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty horizontal bar frame: a dark inset trough with a thin gold rim and a dark outline, rounded ends, a slightly glossy inner border. The inside of the trough is empty and dark (the colored fill will be drawn by code). No text. Image size 1024x128 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 3. Ícono de vida → `referencias/ui/piezas/hud_corazon.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a single red heart with a small white-and-gold medical cross on its lower right, thick dark outline, hard cel shading, readable at 48x48. Image size 256x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 4. Ícono de moneda → `referencias/ui/piezas/hud_moneda.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a single gold coin seen slightly from the side, a simple embossed center mark, thick dark outline, hard cel shading, readable at 48x48. No skull, no text. Image size 256x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 5. Chapa de nivel → `referencias/ui/piezas/hud_chapa_nivel.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty teal badge plate that sits at the left end of the XP bar: a rounded rectangle in teal with a gold rim and dark outline, and a small gold-outlined star on its left side. Leave the right part empty and flat for the text "LV. 3" that code will draw. No text. Image size 384x160 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 6. Panel de ronda y cuenta regresiva → `referencias/ui/piezas/hud_panel_ronda.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a wide HUD panel with a thick dark outline, thin gold inner line, ornamental star-and-burst corners and dotted borders, and a flat dark teal-black center that can stretch. Leave the center empty and also leave the top-center area clean, since a ribbon banner will be placed over it. No text. Image size 1280x512 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 7. Listón de «RONDA» → `referencias/ui/piezas/hud_liston_ronda.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty curved ribbon banner in dark teal with a thin gold edge, folded tails on both sides, thick dark outline, hard cel shading. The central area is flat and empty for the text "RONDA 5" that code will draw. No text. Image size 768x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 8. Panel vertical de progreso → `referencias/ui/piezas/hud_cadena_panel.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a tall vertical HUD panel with a thick dark outline, thin gold inner line, small ornaments at the top and bottom, and a flat dark teal-black center that can stretch vertically. Leave it empty. No text. Image size 256x1280 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 9. Nodo de progreso vacío → `referencias/ui/piezas/hud_nodo_vacio.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: one empty round progress node: a dark circle with a thin gold ring and a thick dark outline, with short chain-link stubs above and below it. Flat dark center. Image size 192x192 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 10. Nodo de progreso completado → `referencias/ui/piezas/hud_nodo_lleno.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: one filled round progress node: same shape as the empty one but filled with warm glowing gold-cream, with short chain-link stubs above and below it. Image size 192x192 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 11. Calavera de «ronda final» → `referencias/ui/piezas/hud_calavera_final.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a small cream-colored skull with dark eye sockets and a thick dark outline, hard cel shading, readable at 48x48. No text. Image size 256x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### Piezas de la tienda (adjunta `tienda.png`)
+
+### 1. Barra de cabecera de la tienda → `referencias/ui/piezas/tienda_cabecera.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a very wide header bar with a thick dark outline, a thin gold inner line, a metal rim with rivets at the corners, and a flat dark teal-black center that can stretch horizontally. Leave it empty. No text. Image size 2048x320 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 2. Placa de título tipo pergamino → `referencias/ui/piezas/tienda_titulo_pergamino.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty torn-edge parchment plate in cream paper color with a dark outline and small gold stars at both ends. The center is flat paper for the title text that code will draw. No text. Image size 1280x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 3. Botón dorado grande (SIGUIENTE RONDA y precios) → `referencias/ui/piezas/tienda_boton_dorado.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty wide gold button plate with a thick dark outline, a lighter gold bevel, small star ornaments at both ends and rivets in the corners. Flat gold center so it can stretch horizontally. No text. Image size 1024x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 4. Botón de bronce (REPETIR) → `referencias/ui/piezas/tienda_boton_bronce.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty wide bronze-orange button plate with a thick dark outline, a darker rim, riveted corners and a flat bronze center that can stretch horizontally. No text, no icons. Image size 768x224 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 5. Botón cuadrado para estadísticas → `referencias/ui/piezas/tienda_boton_icono.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty square dark teal button with a thin gold rim and rounded corners, a thick dark outline, flat center. No icon, no text. Image size 256x256 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 6. Botón pequeño «Bloquear» → `referencias/ui/piezas/tienda_boton_bloquear.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty small dark teal button with a thin gold rim, thick dark outline and rounded ends, a flat center that can stretch horizontally. Leave room at the left for a lock icon. No text, no icon. Image size 512x160 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 7. Ícono de candado → `referencias/ui/piezas/icono_candado.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a small gold padlock, thick dark outline, hard cel shading, readable at 32x32. Image size 128x128 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 8. Carta de oferta: Común (gris) → `referencias/ui/piezas/tienda_carta_comun.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a tall shop offer card frame, common rarity, gray: a gray metal outer frame with a thick dark outline, an upper inner area (empty, flat mid-gray) for the weapon icon, a small tab sticking out at the top center for the rarity word (empty), and a cream parchment lower area for the name and stat lines (empty). Rounded corners. No text, no icons. Image size 768x1152 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 9. Carta de oferta: Raro (azul) → `referencias/ui/piezas/tienda_carta_raro.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: the same card frame as the common one, same shape and layout, but rare rarity: blue frame and a flat blue upper area. Empty tab, empty parchment lower area. No text, no icons. Image size 768x1152 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 10. Carta de oferta: Épico (morado) → `referencias/ui/piezas/tienda_carta_epico.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: the same card frame as the common one, same shape and layout, but epic rarity: purple frame and a flat purple upper area. Empty tab, empty parchment lower area. No text, no icons. Image size 768x1152 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 11. Carta de oferta: Legendario (rojo) → `referencias/ui/piezas/tienda_carta_legendario.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: the same card frame as the common one, same shape and layout, but legendary rarity: red frame and a flat red upper area. Empty tab, empty parchment lower area. No text, no icons. Image size 768x1152 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 12. Placa de precio → `referencias/ui/piezas/tienda_precio.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty gold price plate with a thick dark outline, a bevel and small corner rivets, flat gold center, slightly rounded rectangle that hangs from the bottom edge of a card. No text, no coin. Image size 512x192 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 13. Marco del panel de estadísticas → `referencias/ui/piezas/tienda_panel_stats.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a large framed panel with an ornate gold-and-dark-teal frame, small skull ornaments in the four corners, a thick dark outline and a flat dark teal-black center that can stretch. Leave it empty. No tabs, no text. Image size 1024x1024 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 14. Pestaña activa → `referencias/ui/piezas/tienda_pestana_activa.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty tab shape for a panel: gold-cream colored, rounded top corners, flat bottom edge that joins the panel, thick dark outline. No text. Image size 512x160 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 15. Pestaña inactiva → `referencias/ui/piezas/tienda_pestana_inactiva.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty tab shape for a panel, same shape as the active tab but dark teal with a thin gold rim and dimmer, flat bottom edge, thick dark outline. No text. Image size 512x160 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 16. Panel de inventario (Objetos / Armas) → `referencias/ui/piezas/tienda_panel_inventario.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: a wide rectangular panel with a thick dark outline, a thin gold inner line, small corner ornaments and a flat dark teal-black center that can stretch horizontally. Leave it empty. No text, no slots. Image size 1280x384 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 17. Ranura de inventario → `referencias/ui/piezas/tienda_ranura.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: one empty square inventory slot: a dark inset square with a thin gold-brown rim and a thick dark outline, slightly rounded corners, flat dark center. No icon. Image size 192x192 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 18. Tira de clases → `referencias/ui/piezas/tienda_tira_clases.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty wide strip panel with a thick dark outline, a thin gold line and flat dark teal-black center that can stretch horizontally, with small end caps. Leave it empty. No text, no chips. Image size 1280x192 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### 19. Chip de clase → `referencias/ui/piezas/tienda_chip_clase.png`
+```
+Using the attached UI mockup as the exact style reference (same palette, outline weight, gold rim, hard-edged cel shading, riveted metal and paper texture), create ONLY this isolated UI piece: an empty small rounded tag (chip) in dark teal with a thin gold rim and a thick dark outline, flat center that can stretch horizontally. No text, no icon. Image size 384x128 pixels. PNG with a fully transparent background, nothing else in the image, no cast shadow outside the shape, no extra decorations.
+```
+
+### Lista de control
+
+| Pieza | Archivo | Hecho |
+|---|---|---|
+| Panel de vida, nivel y monedas | `hud_panel_vida.png` | ⏳ |
+| Marco de barra (vida y XP) | `hud_barra_marco.png` | ⏳ |
+| Ícono de vida | `hud_corazon.png` | ⏳ |
+| Ícono de moneda | `hud_moneda.png` | ⏳ |
+| Chapa de nivel | `hud_chapa_nivel.png` | ⏳ |
+| Panel de ronda y cuenta regresiva | `hud_panel_ronda.png` | ⏳ |
+| Listón de «RONDA» | `hud_liston_ronda.png` | ⏳ |
+| Panel vertical de progreso | `hud_cadena_panel.png` | ⏳ |
+| Nodo de progreso vacío | `hud_nodo_vacio.png` | ⏳ |
+| Nodo de progreso completado | `hud_nodo_lleno.png` | ⏳ |
+| Calavera de «ronda final» | `hud_calavera_final.png` | ⏳ |
+| Barra de cabecera de la tienda | `tienda_cabecera.png` | ⏳ |
+| Placa de título tipo pergamino | `tienda_titulo_pergamino.png` | ⏳ |
+| Botón dorado grande (SIGUIENTE RONDA y precios) | `tienda_boton_dorado.png` | ⏳ |
+| Botón de bronce (REPETIR) | `tienda_boton_bronce.png` | ⏳ |
+| Botón cuadrado para estadísticas | `tienda_boton_icono.png` | ⏳ |
+| Botón pequeño «Bloquear» | `tienda_boton_bloquear.png` | ⏳ |
+| Ícono de candado | `icono_candado.png` | ⏳ |
+| Carta de oferta: Común (gris) | `tienda_carta_comun.png` | ⏳ |
+| Carta de oferta: Raro (azul) | `tienda_carta_raro.png` | ⏳ |
+| Carta de oferta: Épico (morado) | `tienda_carta_epico.png` | ⏳ |
+| Carta de oferta: Legendario (rojo) | `tienda_carta_legendario.png` | ⏳ |
+| Placa de precio | `tienda_precio.png` | ⏳ |
+| Marco del panel de estadísticas | `tienda_panel_stats.png` | ⏳ |
+| Pestaña activa | `tienda_pestana_activa.png` | ⏳ |
+| Pestaña inactiva | `tienda_pestana_inactiva.png` | ⏳ |
+| Panel de inventario (Objetos / Armas) | `tienda_panel_inventario.png` | ⏳ |
+| Ranura de inventario | `tienda_ranura.png` | ⏳ |
+| Tira de clases | `tienda_tira_clases.png` | ⏳ |
+| Chip de clase | `tienda_chip_clase.png` | ⏳ |
+
+Cuando termines, avísame; las proceso con una herramienta (`tools/prepare_ui.py`) y las uso para armar el HUD y la tienda. Con las piezas ya hechas puedo avanzar por partes: el HUD completo necesita las 11 primeras y la tienda las 19 siguientes. Mientras tanto, el trabajo sigue con las texturas que ya tenemos.
