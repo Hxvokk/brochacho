@@ -16,7 +16,7 @@ Las instrucciones están en español y los prompts en inglés, porque los genera
 | Íconos de mejora: salsa colmillo, mandil con bolsillo, paso ligero | ⏳ pendientes |
 | Marcos de tarjeta por nivel de mejora (I a IV) | ⏳ pendientes |
 | Íconos pequeños de estadística (hoja de 16) | ⏳ pendientes |
-| Hojas de efectos de armas (estela, fogonazo, impacto, explosión) | ⏳ pendientes (opcional; ya hay efectos por código) |
+| Hojas de efectos de armas en `assets/fx/` (`slash_6f`, `muzzle_4f`, `impact_5f`, `trail`, `explosion_6f`) | ⏳ pendientes (opcional; ya hay efectos por código) |
 
 Lo tachado más abajo ya está hecho.
 
@@ -258,19 +258,41 @@ Icon 5 "Queso Fundido": a puddle of melted cheese dripping from a quesadilla, ac
 - [itch.io, efectos de golpe y estelas](https://itch.io/game-assets/free/tag-vfx): busca `slash`, `hit effect`, `muzzle flash`, `impact`.
 - Charla de referencia sobre "game feel": *Juice it or lose it* (Jan Willem Nijman) y *The art of screenshake* (Vlambeer), en YouTube.
 
-**Prompts para generar hojas de efectos (fondo transparente):** ⏳ pendiente (las animaciones y efectos por código ya están implementados; estas hojas serían un extra opcional)
+**Carpeta y nombres de archivo.** Guarda todas las hojas en **`assets/fx/`** con estos nombres exactos. El número antes de la `f` es la cantidad de cuadros y es lo que el juego usará para cortar la hoja; cada cuadro es cuadrado y están todos en una sola fila:
+
+| Archivo | Qué es | Formato | Dónde se usa |
+|---|---|---|---|
+| `assets/fx/slash_6f.png` | Estela de golpe cuerpo a cuerpo | 6 cuadros de 512×512 en una fila (3072×512) | Armas con golpe en arco (hacha, sartén, martillo…). Para estocadas y giros se reutiliza. |
+| `assets/fx/muzzle_4f.png` | Fogonazo del arma a distancia | 4 cuadros de 512×512 en una fila (2048×512) | Todas las armas a distancia, en la punta del arma. |
+| `assets/fx/impact_5f.png` | Impacto al golpear | 5 cuadros de 512×512 en una fila (2560×512) | Cuando un golpe o proyectil acierta a un enemigo. |
+| `assets/fx/trail.png` | Estela del proyectil | 1 tira de 256×64 (no es una hoja) | Detrás de cada proyectil. |
+| `assets/fx/explosion_6f.png` | Explosión pequeña | 6 cuadros de 512×512 en una fila (3072×512) | Armas explosivas (bomba de salsa, lanzagranadas…). |
+
+Si el generador no respeta el tamaño exacto, no pasa nada: yo recorto y reescalo con una herramienta (`tools/prepare_fx.py`). Lo que importa es que los cuadros estén **en una sola fila, igual de anchos, con fondo transparente**. Si quieres una variante por clase de arma (por ejemplo, gotas de queso para las Curativas), repite el nombre con la clase: `slash_curativas_6f.png`, `impact_picantes_5f.png`. Mientras no existan los archivos, el juego sigue usando los efectos dibujados por código.
+
+**Prompts para generar hojas de efectos (fondo transparente)** ⏳ pendiente (las animaciones y efectos por código ya están implementados; estas hojas son un extra opcional):
+
+### 1. Estela de golpe cuerpo a cuerpo → `assets/fx/slash_6f.png`
 ```
 A sprite sheet of a melee weapon slash effect for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, a bright white-and-pale-gold curved slash arc that appears, sweeps and fades, thin dark outline on the arc edges, no character, no weapon, transparent background (PNG with alpha), no text, no frame borders. Facing right.
 ```
+
+### 2. Fogonazo del arma a distancia → `assets/fx/muzzle_4f.png`
 ```
 A sprite sheet of a muzzle flash for a 2D top-down shooter: 4 frames in one horizontal row on a 2048x512 image, each frame 512x512, a short orange-yellow burst with a white core pointing right, hard-edged cel shading, transparent background (PNG with alpha), no text, no frame borders.
 ```
+
+### 3. Impacto al golpear → `assets/fx/impact_5f.png`
 ```
 A sprite sheet of a hit impact effect: 5 frames in one horizontal row on a 2560x512 image, each frame 512x512, a small star-shaped burst of white and yellow sparks that expands and fades, a few dark outlined shards, transparent background (PNG with alpha), no text, no frame borders.
 ```
+
+### 4. Estela del proyectil → `assets/fx/trail.png`
 ```
 A tileable projectile trail strip for a 2D game: 256x64 PNG with transparent background, a fading streak from solid warm white-yellow on the right to transparent on the left, slightly jagged edges, graphic-novel style, no text.
 ```
+
+### 5. Explosión pequeña → `assets/fx/explosion_6f.png`
 ```
 A sprite sheet of a small explosion for a dark graphic-novel 2D game: 6 frames in one horizontal row on a 3072x512 image, each frame 512x512, an orange-and-red fireball with dark smoke edges that expands then dissipates, hard cel shading, transparent background (PNG with alpha), no text, no frame borders.
 ```
