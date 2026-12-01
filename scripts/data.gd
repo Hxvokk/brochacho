@@ -49,12 +49,18 @@ const TAMAL_HEAL := 0.15
 const TAMAL_CAP := 3
 
 const DANGER := [
-	{"hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false,
+	{"name": "Suave", "hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false,
 		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis."},
-	{"hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false,
+	{"name": "Jalapeño", "hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false,
 		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos."},
-	{"hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true,
+	{"name": "Serrano", "hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true,
 		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3."},
+	{"name": "De árbol", "hp": 1.75, "damage": 1.75, "count": 1.6, "elites": true, "elite_every": 8,
+		"desc": "+75 % de vida y daño de enemigos.\n+60 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 8 apariciones."},
+	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2,
+		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefes: +20 % de vida adicional."},
+	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5,
+		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefes: +50 % de vida adicional."},
 ]
 const ELITE := {"first_wave": 3, "every": 10, "hp": 2.5, "damage": 1.5,
 	"size": 1.35, "coins": 2, "xp": 2, "tint": Color("e99bfd")}

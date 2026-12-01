@@ -412,7 +412,11 @@ func load_settings() -> void:
 	var view: Variant = cfg.get_value("display", "view", VIEW_MODES[0])
 	if not (view is String and view in VIEW_MODES):
 		view = VIEW_MODES[0]
+	var danger: Variant = cfg.get_value("gameplay", "danger", 0)
+	if not (danger is int and danger >= 0 and danger < Data.DANGER.size()):
+		danger = 0
 	settings = {
+		"danger": danger,
 		"resolution": resolution,
 		"view": view,
 		"Music": clampi(int(cfg.get_value("audio", "music", 100)), 0, 100),
@@ -431,6 +435,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "fullscreen", settings["fullscreen"])
 	cfg.set_value("display", "resolution", settings["resolution"])
 	cfg.set_value("display", "view", settings["view"])
+	cfg.set_value("gameplay", "danger", settings["danger"])
 	var result := cfg.save(settings_path)
 	if result != OK:
 		push_warning("No se pudieron guardar las opciones: " + error_string(result))
@@ -709,7 +714,9 @@ func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, ow
 	# Personal summons are regular swarm; they do not advance the scheduled elite cadence.
 	if type != "boss" and owner_id == -1:
 		run["spawn_count"] += 1
-		elite = rules["elites"] and run["wave"] >= Data.ELITE["first_wave"] and run["spawn_count"] % Data.ELITE["every"] == 0
+		var first_wave: int = rules.get("elite_first_wave", Data.ELITE["first_wave"])
+		var every: int = rules.get("elite_every", Data.ELITE["every"])
+		elite = rules["elites"] and run["wave"] >= first_wave and run["spawn_count"] % every == 0
 	if elite:
 		type = "zombie"
 	var t: Dictionary = Data.ENEMIES[type] if type != "boss" else (
@@ -720,7 +727,9 @@ func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, ow
 		t["coin"] *= Data.ELITE["coins"]
 		t["xp"] *= Data.ELITE["xp"]
 	var hp: float = t["hp"] * rules["hp"]
-	if type != "boss":
+	if type == "boss":
+		hp *= rules.get("boss_hp", 1.0)
+	else:
 		hp *= run["spawn_params"]["hp"]
 	var damage: float = t["dmg"] * run["spawn_params"]["damage"]
 	if elite:
@@ -2633,11 +2642,12 @@ func show_how_to() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(center)
 	var body := pregame_column(center, 680)
-	body.add_theme_constant_override("separation", 6)
+	body.add_theme_constant_override("separation", 3)
 	body.get_parent().name = "HelpPanel"
 	add_label(body, "Cómo jugar", 34, HUD_GOLD)
 	for line in [
 		"WASD o flechas: muévete. La estadística Esquiva evita hasta el 60 % de los golpes.",
+		"Elige Picante 0–5 antes de empezar. A mayor Picante, más fuertes y numerosos son los enemigos.",
 		"Tus armas apuntan y atacan automáticamente.",
 		"P o Esc: pausa o reanuda la ronda. F11: pantalla completa.",
 		"En Opciones puedes cambiar la vista y la resolución de ventana.",
@@ -2650,7 +2660,7 @@ func show_how_to() -> void:
 		"Puedes repetir las cuatro mejoras con monedas. Sobrevive diez rondas.",
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
 	]:
-		var label := add_label(body, line, 18)
+		var label := add_label(body, line, 17)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pregame_button(body, "CloseHelp", "Atrás", show_menu).grab_focus()
 
@@ -2658,7 +2668,7 @@ func show_how_to() -> void:
 func begin_selection() -> void:
 	selected_character = ""
 	selected_weapon = ""
-	selected_danger = 0
+	selected_danger = settings["danger"]
 	show_character_select()
 
 
@@ -2846,30 +2856,48 @@ func show_danger_select() -> void:
 		show_weapon_select()
 		return
 	state = "select_danger"
-	var vb := selection_layout(3, "Elige el peligro", show_weapon_select)
-	var choices := pregame_column(vb, 760, 138)
+	var vb := selection_layout(3, "ELIGE TU PICANTE", show_weapon_select)
+	add_label(vb, "%s  /  %s" % [character_by_id(selected_character)["name"],
+		Data.WEAPONS[selected_weapon]["name"]], 18, HUD_MUTED)
 	var grid := GridContainer.new()
 	grid.name = "DangerGrid"
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
-	choices.add_child(grid)
-	var preview := pregame_column(vb, 760, 202)
-	preview.alignment = BoxContainer.ALIGNMENT_CENTER
+	grid.add_theme_constant_override("v_separation", 12)
+	vb.add_child(grid)
 	for danger in Data.DANGER.size():
-		pregame_tile(grid, "Danger%d" % danger, "Peligro %d" % danger, null, str(danger),
-			Vector2(254, 138), choose_danger.bind(danger, grid, preview))
-	choose_danger(selected_danger, grid, preview)
+		var card := pregame_button(grid, "Danger%d" % danger, "", choose_danger.bind(danger, grid))
+		card.custom_minimum_size = Vector2(272, 155)
+		card.toggle_mode = true
+		var body := VBoxContainer.new()
+		card.add_child(body)
+		body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		body.offset_left = 12
+		body.offset_right = -12
+		body.alignment = BoxContainer.ALIGNMENT_CENTER
+		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_label(body, danger_text(danger), 22, HUD_GOLD).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var desc := add_label(body, Data.DANGER[danger]["desc"], 14)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	select_tile(grid, "Danger%d" % selected_danger)
+	grid.get_child(selected_danger).grab_focus()
+	add_label(vb, "Flechas o mando para navegar  ·  Teclas 0–%d para elegir" % (Data.DANGER.size() - 1),
+		15, HUD_MUTED)
 	selection_next(vb, "Begin", "¡Empezar!",
 		func(): new_run(selected_character, selected_weapon, selected_danger))
 
 
-func choose_danger(danger: int, grid: GridContainer, preview: VBoxContainer) -> void:
+func choose_danger(danger: int, grid: GridContainer) -> void:
 	selected_danger = danger
 	select_tile(grid, "Danger%d" % danger)
-	clear_children(preview)
-	add_label(preview, character_by_id(selected_character)["name"] + "  /  " + Data.WEAPONS[selected_weapon]["name"], 17, HUD_MUTED)
-	add_label(preview, "Peligro %d" % danger, 32, HUD_GOLD)
-	add_label(preview, Data.DANGER[danger]["desc"], 20)
+	if settings["danger"] != danger:
+		settings["danger"] = danger
+		save_settings()
+
+
+func danger_text(danger: int) -> String:
+	return "Picante %d · %s" % [danger, Data.DANGER[danger]["name"]]
 
 
 
@@ -3879,7 +3907,7 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 func show_over() -> void:
 	var vb := make_overlay()
 	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % Data.WAVES) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
-	add_label(vb, "Personaje: %s %s" % [run["ch"]["emoji"], run["ch"]["name"]])
+	add_label(vb, "Personaje: %s %s  /  %s" % [run["ch"]["emoji"], run["ch"]["name"], danger_text(run["danger"])])
 	add_label(vb, "Enemigos derrotados: %d" % run["kills"])
 	add_label(vb, "Monedas ganadas: %d   ·   Nivel: %d" % [run["coins_earned"], run["level"]])
 	add_label(vb, "Puntuación: %d   ·   Mejor: %d" % [run["score"], best], 22, Color(1, 0.84, 0.3))
@@ -3960,7 +3988,8 @@ func show_pause() -> void:
 	body.add_theme_constant_override("separation", 14)
 	panel.add_child(body)
 	add_label(body, "PAUSA", 32, HUD_GOLD)
-	add_label(body, "%s  /  RONDA %02d  /  Peligro %d" % [run["ch"]["name"], run["wave"], run["danger"]], 16, HUD_MUTED).name = "RunSummary"
+	add_label(body, "%s  /  RONDA %02d  /  %s" % [run["ch"]["name"], run["wave"],
+		danger_text(run["danger"])], 16, HUD_MUTED).name = "RunSummary"
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
 	body.add_child(columns)
@@ -4024,8 +4053,21 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Godot's default directional actions support the D-pad, but ui_accept may lack A.
+	if state == "select_danger" and event is InputEventJoypadButton and event.pressed \
+			and event.button_index == JOY_BUTTON_A and not event.is_action("ui_accept"):
+		var focused := get_viewport().gui_get_focus_owner() as Button
+		if focused != null and screen_ui.is_ancestor_of(focused) and not focused.disabled:
+			focused.pressed.emit()
+			get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo:
-		if state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
+		if state == "select_danger" and event.keycode >= KEY_0 and event.keycode < KEY_0 + Data.DANGER.size():
+			var grid := screen_ui.find_child("DangerGrid", true, false) as GridContainer
+			var danger: int = event.keycode - KEY_0
+			choose_danger(danger, grid)
+			grid.get_child(danger).grab_focus()
+			get_viewport().set_input_as_handled()
+		elif state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			if choose_upgrade(event.keycode - KEY_1):
 				get_viewport().set_input_as_handled()
 		elif options_from_pause and event.keycode == KEY_ESCAPE:
@@ -4352,6 +4394,10 @@ func hud_ribbon_text(wave: int) -> String:
 	return "RONDA %d" % wave
 
 
+func hud_danger_text() -> String:
+	return danger_text(run["danger"])
+
+
 func hud_countdown_text(seconds: float) -> String:
 	return "JEFE" if is_inf(seconds) else str(maxi(0, ceili(seconds)))
 
@@ -4488,7 +4534,7 @@ func draw_textured_hud() -> void:
 	var countdown := hud_countdown_text(run["time_left"])
 	hud_text(clock, countdown, 66 if countdown == "JEFE" else 86, HUD_GOLD, display_font)
 	hud_text(Rect2(clock.position + Vector2(0, clock.size.y), Vector2(clock.size.x, 24)),
-		"Peligro %d" % run["danger"], 18, HUD_MUTED, hud_bold)
+		hud_danger_text(), 18, HUD_MUTED, hud_bold)
 	if not boss.is_empty():
 		var boss_panel := hud_bounds(&"boss", viewport, player_at)
 		var enraged := boss_enraged(boss)
@@ -4554,7 +4600,7 @@ func draw_legacy_hud() -> void:
 	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
 	txt(Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
 	txt(Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
-	txt(Vector2(middle, 78), "Peligro %d" % run["danger"], 14, HUD_MUTED)
+	txt(Vector2(middle, 78), hud_danger_text(), 14, HUD_MUTED)
 	for e in run["enemies"]:
 		if e.has("ai") and e["hp"] > 0.0:
 			var color := Color("f78578") if boss_enraged(e) else Color("c35264")

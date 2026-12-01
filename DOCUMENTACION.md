@@ -47,14 +47,25 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 ## 3. Reglas y Mecánicas
 - **Objetivo del jugador:** sobrevivir las 10 rondas.
 - **Ganar:** derrotar al jefe de la ronda 10. **Perder:** que la vida llegue a 0.
-- **Rondas:** las primeras nueve duran 60 s; la ronda 10 termina al derrotar al jefe. Los refuerzos normales se eligen dentro de la arena, a 60 unidades o más del borde y entre 450 y 1000 del jugador; si no hay un punto válido se usa el más lejano. Una X roja pulsa durante 0,6 s antes de que aparezca cada enemigo. Las rondas cronometradas tienen un multiplicador de 2,75 en los lotes regulares, sin cambiar intervalos, hordas ni el límite del jefe. En la repetición de densidad con jugador invulnerable se ven 13 zombis en ronda 1 a los 10 s, y 131 en ronda 5 y 166 en ronda 9 a los 30 s. Al terminar la ronda se resuelven las mejoras y se abre la tienda o se muestra la victoria.
+- **Rondas:** las primeras nueve duran 60 s; la ronda 10 termina al derrotar al jefe. Los refuerzos normales se eligen dentro de la arena, a 60 unidades o más del borde y entre 450 y 1000 del jugador; si no hay un punto válido se usa el más lejano. Una X roja pulsa durante 0,6 s antes de que aparezca cada enemigo. Las rondas cronometradas tienen un multiplicador de 2,75 en los lotes regulares, sin cambiar intervalos, hordas ni el límite del jefe. En la repetición de densidad con jugador invulnerable se ven 13 enemigos en ronda 1 a los 10 s, y 118 en ronda 5 y 119 en ronda 9 a los 30 s, en Picante 0. Al terminar la ronda se resuelven las mejoras y se abre la tienda o se muestra la victoria.
 - **Avisos de ronda:** «RONDA N» y «¡RONDA COMPLETADA!» aparecen brevemente sin interceptar controles. En la ronda 10, «¡JEFE!» se acompaña de una sacudida del campo de batalla.
-- **Escalado:** el intervalo base entre tandas baja de 0,84 a 0,498 s (en las rondas de 60 s se multiplica por 1,4 y las tandas por 2,75); desde la ronda 5 la tanda base sube de uno a dos enemigos. Los enemigos normales ganan un 18% de su vida base por ronda adicional y el daño de contacto sube un 4% de su valor base. Alrededor del segundo 1,5, las rondas 3, 6 y 9 lanzan hordas de 6, 9 y 12 enemigos extra respectivamente, con una breve tregua tras cada ráfaga. La ronda 10 suma 127 apariciones base en Peligro 0, contando al jefe y sus escoltas; el Carnicero puede sumar refuerzos.
-- **Peligro:** antes de empezar se elige 0 (reglas base), 1 (+25 % de vida y daño de enemigos, +20 % de apariciones) o 2 (+50 % de vida y daño, +40 % de apariciones). Los porcentajes de cantidad ajustan la frecuencia y el tamaño de las hordas, por lo que el total se redondea según la ronda. En Peligro 2, desde la ronda 3, cada décima aparición que no sea el jefe se sustituye por un zombi élite: es más grande, tiene un tinte violeta, multiplica por 2,5 sus PS y por 1,5 su daño, y suelta una ficha con el doble de monedas y XP. Las seis escoltas iniciales del jefe se mantienen.
+- **Escalado:** el intervalo base entre tandas baja de 0,84 a 0,498 s (en las rondas de 60 s se multiplica por 1,4 y las tandas por 2,75); desde la ronda 5 la tanda base sube de uno a dos enemigos. Los enemigos normales ganan un 18% de su vida base por ronda adicional y el daño de contacto sube un 4% de su valor base. Alrededor del segundo 1,5, las rondas 3, 6 y 9 lanzan hordas de 6, 9 y 12 enemigos extra respectivamente, con una breve tregua tras cada ráfaga. La ronda 10 suma 127 apariciones base en Picante 0, contando al jefe y sus escoltas; el Carnicero puede sumar refuerzos.
+- **ELIGE TU PICANTE:** la última elección se guarda en las opciones. Si no hay una elección válida, se preselecciona **Picante 0 · Suave**. Los multiplicadores de cantidad ajustan la frecuencia y el tamaño de las hordas; los topes siguen siendo 120 enemigos en rondas cronometradas y 70 en la del jefe.
+
+  | Picante | Nivel | Vida | Daño | Cantidad | Zombis élite | Vida adicional del jefe |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 0 | Suave | ×1 | ×1 | ×1 | — | — |
+  | 1 | Jalapeño | ×1,25 | ×1,25 | ×1,20 | — | — |
+  | 2 | Serrano | ×1,50 | ×1,50 | ×1,40 | Cada 10 desde ronda 3 | — |
+  | 3 | De árbol | ×1,75 | ×1,75 | ×1,60 | Cada 8 desde ronda 3 | — |
+  | 4 | Habanero | ×2 | ×2 | ×1,80 | Cada 6 desde ronda 3 | ×1,20 |
+  | 5 | Reaper | ×2,50 | ×2,25 | ×2 | Cada 4 desde ronda 2 | ×1,50 |
+
+  La cadencia cuenta apariciones normales, no al jefe ni a las invocaciones. El zombi élite es más grande, tiene un tinte violeta, multiplica por 2,5 sus PS y por 1,5 su daño, y suelta una ficha con el doble de monedas y XP. Las seis escoltas iniciales del jefe se mantienen.
 - **Jefes:** la ronda 10 anuncia «¡JEFE!: <nombre>». Los avisos rojos marcan carriles o zonas fijadas; hay al menos 0,6 s para reaccionar. El **Carnicero** avisa la embestida durante 0,8 s, fija un tajo de área durante 1 s e invoca a tres zombis cada 8 s. El **Mariachi** busca distancia, lanza un anillo de 14 notas lentas, toca una espiral durante 3 s y apunta un abanico de tres notas. El **Luchador** fija la zona de aterrizaje durante 1 s, salta y crea un anillo de choque en expansión; también encadena tres carreras cortas con avisos independientes, sin agarres.
-- **Furia y defensa:** por debajo del 40 % de PS los tres jefes se recuperan antes; el Mariachi añade un segundo anillo desfasado y el Luchador lanza ocho estrellas lentas por aterrizaje. Las notas y estrellas se distinguen de los disparos propios, salen del juego al cruzar el borde y se limitan a 96. El daño respeta Armadura y los 0,5 s de invulnerabilidad. La vida y el daño de los tres jefes escalan con Peligro.
-- **HUD:** los paneles ilustrados muestran vida, nivel, XP, monedas (con `x2: N` si hay reserva) y puntos; a la derecha se ven la cuenta regresiva, el Peligro y la cadena de diez rondas. En la última ronda se muestra «JEFE», con su barra de vida y aviso de Furia. Si falta una textura, se usa el HUD anterior.
-- **Pausa:** se activa también al perder el foco de la ventana durante una ronda. Permite continuar, abrir Opciones, reiniciar desde la ronda 1 con el mismo personaje, arma inicial y Peligro, o volver al menú principal. Muestra armas equipadas, estadísticas y Peligro. La velocidad se puede elegir entre 1x, 1.5x y 2x y vuelve a 1x al iniciar o terminar una partida o al volver al menú.
+- **Furia y defensa:** por debajo del 40 % de PS los tres jefes se recuperan antes; el Mariachi añade un segundo anillo desfasado y el Luchador lanza ocho estrellas lentas por aterrizaje. Las notas y estrellas se distinguen de los disparos propios, salen del juego al cruzar el borde y se limitan a 96. El daño respeta Armadura y los 0,5 s de invulnerabilidad. La vida de los tres jefes usa el multiplicador de vida de Picante y, en 4–5, el multiplicador adicional de la tabla.
+- **HUD:** los paneles ilustrados muestran vida, nivel, XP, monedas (con `x2: N` si hay reserva) y puntos; a la derecha se ven la cuenta regresiva, el Picante y la cadena de diez rondas. En la última ronda se muestra «JEFE», con su barra de vida y aviso de Furia. Si falta una textura, se usa el HUD anterior.
+- **Pausa:** se activa también al perder el foco de la ventana durante una ronda. Permite continuar, abrir Opciones, reiniciar desde la ronda 1 con el mismo personaje, arma inicial y Picante, o volver al menú principal. Muestra armas equipadas, estadísticas y Picante. La velocidad se puede elegir entre 1x, 1.5x y 2x y vuelve a 1x al iniciar o terminar una partida o al volver al menú.
 - **Animaciones y efectos de armas:** las armas flotan alrededor del personaje y apuntan hacia su objetivo. Las ligeras dan estocadas, las pesadas hacen barridos con una estela breve y las de 360° giran alrededor del personaje. Las armas a distancia retroceden al disparar, con un destello corto, proyectiles de estela corta y chispas al impactar. Los golpes iluminan al enemigo de blanco y lo agrandan por un instante; los críticos añaden chispas amarillas y una cifra mayor. Solo los barridos que aciertan usan el sonido de barrido y una sacudida leve; las explosiones conservan su sacudida y añaden un anillo con humo oscuro. No cambia el momento ni el alcance del daño. La pausa y la congelación de impacto detienen los efectos, con un máximo de 200 partículas activas y sin sangre.
 - **Combate:** los críticos duplican el daño directo del golpe y se muestran en amarillo, grandes y con «!». La curación instantánea se muestra en verde con «+N». Se mantienen hasta 64 números o avisos flotantes. El robo de vida da una probabilidad por golpe válido de recuperar 1 PS. Tras recibir daño de contacto hay 0,5 s de invulnerabilidad. Con armadura no negativa el daño se multiplica por `15 / (15 + armadura)`; la negativa aumenta el daño (−15 armadura implica ×1,5).
 - **Botín:** cada baja deja una ficha dorada con valores independientes de monedas y XP. El tamaño indica el valor en monedas y el halo indica que contiene XP. El alcance de recolección amplía la atracción y la recogida. Al terminar la ronda, las monedas no recogidas pasan a la reserva: esta puede duplicar el valor en monedas de futuras fichas hasta agotarse, sin modificar la XP. La cosecha multiplica el cobro total y conserva las fracciones.
@@ -155,7 +166,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | P o Esc | Abrir la pausa o continuar durante una ronda |
 | F11 | Alternar el modo de pantalla completa |
 | Opciones (menú principal o pausa) | Ajustar Música y Efectos por separado (0–100 %; 0 silencia) y activar o desactivar la pantalla completa; en modo ventana también puedes elegir la resolución. Se guarda automáticamente en `user://settings.cfg`. |
-| Clic del ratón | Navegar por el menú, elegir personaje, arma y Peligro, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
+| Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
 
 ## 6. Preparación e Instalación
 1. Instalar Godot: abrir PowerShell y ejecutar `winget install GodotEngine.GodotEngine`.
@@ -168,14 +179,14 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 3. En el menú **BROCHACHO**, pulsa **Cómo jugar** para consultar los controles y las reglas, o **Jugar** para configurar la partida.
 4. Escoge uno de los cinco personajes o pulsa **Al azar**. Pasa el cursor por un retrato para ver sus bonos y sus armas; pulsa **Continuar** para confirmar el personaje seleccionado.
 5. Escoge una de las ocho armas iniciales (o conserva la preseleccionada), revisa su ficha y pulsa **Continuar**.
-6. Escoge **Peligro 0**, **1** o **2**, y pulsa **¡Empezar!** para iniciar la ronda 1. Cada paso tiene un botón **Atrás**.
+6. En **ELIGE TU PICANTE**, escoge uno de los seis niveles con el ratón, las flechas o el mando. Las teclas **0–5** eligen directamente. Pulsa **¡Empezar!** para iniciar la ronda 1. Cada paso tiene un botón **Atrás**.
 7. Para reiniciar con las mismas opciones, abre la pausa y pulsa **Reiniciar**. Para salir, pulsa **Salir** desde el menú principal o cierra la ventana.
 
 ## 8. Tabla de Características y Mecánicas
 
 | # | Característica / mecánica | Resultado esperado |
 |---|---|---|
-| 1 | Menú y selección de partida | **Jugar** abre tres pasos con botón **Atrás**: personaje (5 retratos y **Al azar**), arma inicial y Peligro. El menú también muestra la mejor puntuación, la ayuda y **Salir** |
+| 1 | Menú y selección de partida | **Jugar** abre tres pasos con botón **Atrás**: personaje (5 retratos y **Al azar**), arma inicial y Picante. El menú también muestra la mejor puntuación, la ayuda y **Salir** |
 | 2 | Movimiento con WASD/flechas | El personaje se mueve en 8 direcciones sin salir de la arena |
 | 3 | Ataque automático (40 armas; 8 por personaje) | Cada personaje empieza con una de sus ocho armas, elegida antes de la ronda 1; las armas apuntan al enemigo más cercano sin pulsar nada |
 | 4 | Enemigos que persiguen | Una X roja anuncia su aparición dentro de la arena antes de que persigan al jugador |
@@ -187,11 +198,11 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | 10 | Puntuación y mejor puntuación | Se muestra al terminar la partida y se conserva entre partidas |
 | 11 | Pausa interactiva | P/Esc congela y reanuda el juego; el panel muestra armas, las pestañas Principal y Secundaria, y botones de partida y velocidad |
 | 12 | Arena delimitada | El suelo texturizado y el borde de piedra delimitan el mapa; «Mapa completo» muestra toda la arena |
-| 13 | HUD y progreso | Se ven PS numéricos, LV.N con barra de XP, monedas, ronda, temporizador, Peligro y marcadores de las diez rondas |
+| 13 | HUD y progreso | Se ven PS numéricos, LV.N con barra de XP, monedas, ronda, temporizador, Picante y marcadores de las diez rondas |
 | 14 | Escalado y hordas | Aumentan las apariciones y el daño; las rondas 3, 6 y 9 tienen una horda temprana y el jefe trae escoltas |
 | 15 | Animación de armas equipadas | Los sprites apuntan al enemigo; cada golpe deja una estela y cada disparo produce retroceso y destello. |
 | 16 | Proyectiles e impactos | Se ven proyectiles con rastro, un búmeran que gira, chispas al acertar y ondas expansivas con sacudida leve. |
-| 17 | Peligro 0–2 y zombis élite | Los niveles superiores aumentan vida, daño y apariciones. Solo en Peligro 2 hay élites desde la ronda 3. |
+| 17 | Picante 0–5 y zombis élite | Los niveles superiores aumentan vida, daño y apariciones. Hay élites desde la ronda 3 en Picante 2–4 y desde la ronda 2 en Picante 5. |
 | 18 | Experiencia y niveles | Las fichas llenan la barra de XP según su valor y la bonificación; cada nivel da +1 PS máximo. |
 | 19 | Elección de mejora | Antes de la tienda hay una pantalla por nivel pendiente, cuatro tarjetas distintas y repetición con costo en monedas. |
 | 20 | Niveles de armas | Cuatro niveles con marcos e insignias en tienda y armas equipadas; la pausa muestra las insignias. El nivel cambia las estadísticas y el precio. |
@@ -216,12 +227,12 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Esperado:** ventana con título BROCHACHO, botones **Jugar**, **Cómo jugar** y **Salir**, y mejor puntuación. **Cómo jugar** abre una ayuda que se cierra con **Atrás**.
 - **Obtenido / Estado / Captura:** [...] (referencia: `shots/menu.png`)
 
-### P2 — Selección de personaje, arma y Peligro
+### P2 — Selección de personaje, arma y Picante
 - **Objetivo:** iniciar una partida con la configuración elegida.
 - **Condición inicial:** menú abierto.
-- **Procedimiento:** 1) Pulsar **Jugar** e inspeccionar un retrato. 2) Elegir personaje o **Al azar**. 3) Pulsar **Continuar** y elegir un arma. 4) Pulsar **Continuar**, seleccionar Peligro 2 y usar **Atrás** para comprobar que el arma sigue seleccionada. 5) Avanzar de nuevo y pulsar **¡Empezar!**.
-- **Esperado:** no se puede continuar sin personaje. Al completar los tres pasos comienza la ronda 1 con el personaje y arma elegidos; el HUD y la pausa muestran **Peligro 2**.
-- **Obtenido / Estado / Captura:** [...] (referencias: `shots/select_character.png`, `shots/select_weapon.png`, `shots/select_danger.png`)
+- **Procedimiento:** 1) Pulsar **Jugar** e inspeccionar un retrato. 2) Elegir personaje o **Al azar**. 3) Pulsar **Continuar** y elegir un arma. 4) Pulsar **Continuar**, seleccionar Picante 2 y usar **Atrás** para comprobar que el arma sigue seleccionada. 5) Avanzar de nuevo y pulsar **¡Empezar!**.
+- **Esperado:** no se puede continuar sin personaje. Al completar los tres pasos comienza la ronda 1 con el personaje y arma elegidos; el HUD y la pausa muestran **Picante 2 · Serrano**.
+- **Obtenido / Estado / Captura:** [...] (referencias: `shots/select_character.png`, `shots/select_weapon.png`, `shots/select_danger.png`, `shots/select_danger_720.png`, `shots/hud_picante_3.png`)
 
 ### P3 — Movimiento
 - **Objetivo:** verificar los controles de movimiento.
@@ -285,14 +296,14 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Procedimiento:** en la carpeta del proyecto ejecutar
   `godot --headless --path . --script res://tests/smoke.gd`
 - **Esperado:** `RESULT: 0 failures`.
-- **Obtenido:** `RESULT: 0 failures`. Comprueba: 5 personajes con 8 armas propias (4+4), todas las combinaciones de personaje y arma inicial, el flujo de selección, y la salud, daño y frecuencia de aparición por Peligro, incluidos los élites; los 5 completan las 10 rondas; cada una de las 40 armas mata enemigos por sí sola; las ofertas respetan al personaje; los efectos especiales, la derrota y las reglas de compra funcionan. También verifica los límites de la arena, la entrada de enemigos, el escalado, las hordas, los escoltas y los controles de pausa. Las pruebas de tienda cubren las cuatro rarezas, los 28 objetos, sus modificadores y límites, las tiradas reproducibles y la persistencia de los bloqueos. Las pruebas de combate y recolección comprueban crítico, armadura, robo de vida, alcance y cosecha.
+- **Obtenido:** `RESULT: 0 failures`. Comprueba: 5 personajes con 8 armas propias (4+4), todas las combinaciones de personaje y arma inicial, el flujo de selección, y la salud, daño y frecuencia de aparición por Picante, incluidos los élites; los 5 completan las 10 rondas; cada una de las 40 armas mata enemigos por sí sola; las ofertas respetan al personaje; los efectos especiales, la derrota y las reglas de compra funcionan. También verifica los límites de la arena, la entrada de enemigos, el escalado, las hordas, los escoltas y los controles de pausa. Las pruebas de tienda cubren las cuatro rarezas, los 28 objetos, sus modificadores y límites, las tiradas reproducibles y la persistencia de los bloqueos. Las pruebas de combate y recolección comprueban crítico, armadura, robo de vida, alcance y cosecha.
 - **Estado:** satisfactoria.
 - **Errores encontrados y correcciones:** al hacer la prueba se corrigieron (1) un fallo de orden al cargar la escena y (2) el texto de las tarjetas, que se cortaba y mostraba los emojis muy pequeños.
 
 ### P13 — Experiencia y elección de mejoras
 - **Procedimiento:** en una partida, derrota enemigos, acércate a sus fichas y gana dos niveles en una misma ronda. Al terminar, intenta **Repetir** sin saldo y elige una tarjeta en cada pantalla. En la ronda siguiente revisa el nivel y, desde pausa, reinicia.
 - **Esperado:** fichas atraídas, barra con progreso real y +1 PS máximo por nivel; cuatro tarjetas distintas, rechazo de repetición sin cargo y una elección exacta por nivel antes de la tienda. Se conserva el nivel entre rondas y se vuelve a LV.1 al reiniciar.
-- **Evidencia automática:** con semilla `7328`, Taco al Pastor, Cuchillo de Trompo y Peligro 0, la simulación usa ataques, esquivas y compras normales sin curación ni monedas de prueba. Niveles al cerrar las diez rondas: **1, 2, 3, 4, 5, 7, 8, 9, 10, 12**; **638 bajas** y **11 elecciones** consumidas una vez cada una, incluidas las dos finales. Véanse `shots/game.png` y `shots/levelup.png`.
+- **Evidencia automática:** con semilla `7328`, Taco al Pastor, Cuchillo de Trompo y Picante 0, la simulación usa ataques, esquivas y compras normales sin curación ni monedas de prueba. Niveles al cerrar las diez rondas: **1, 2, 3, 4, 5, 7, 8, 9, 10, 12**; **638 bajas** y **11 elecciones** consumidas una vez cada una, incluidas las dos finales. Véanse `shots/game.png` y `shots/levelup.png`.
 
 ### P14 — Combinar y reciclar armas
 - **Objetivo:** verificar niveles, orden del inventario y cambios de saldo.
@@ -312,7 +323,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 
 ### P17 — Jefes y patrones de ataque
 - **Pasos:** inicia partidas con varias semillas. Fuerza cada jefe en una partida separada y avanza a la ronda 10. Esquiva las zonas rojas y observa los patrones al bajar del 40 % de PS.
-- **Esperado:** no aparece ningún jefe en las rondas 1 a 9. Solo aparece el elegido en la 10; su nombre y PS son visibles. Todos los ataques tienen aviso, respetan el área indicada y escalan con Peligro. Un personaje de nivel 10 con cinco armas puede derrotar a cualquiera; un personaje débil que no esquiva cae.
+- **Esperado:** no aparece ningún jefe en las rondas 1 a 9. Solo aparece el elegido en la 10; su nombre y PS son visibles. Todos los ataques tienen aviso, respetan el área indicada y escalan con Picante. Un personaje de nivel 10 con cinco armas puede derrotar a cualquiera; un personaje débil que no esquiva cae.
 - **Evidencia:** `tests/smoke.gd`; `shots/boss_carnicero.png`, `shots/boss_mariachi.png`, `shots/boss_luchador.png`.
 
 ## 10. Alcances y Limitaciones

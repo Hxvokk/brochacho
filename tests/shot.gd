@@ -2,6 +2,7 @@ extends SceneTree
 const Data = preload("res://scripts/data.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
+# --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --ui captures the menu, hero 3, options and credits; checks all five badges at both sizes.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
 # --shop captures the full shop on the secondary tab at both sizes.
@@ -42,7 +43,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--shop" in args:
+	if "--picante" in args:
+		await snap_picante(m)
+	elif "--shop" in args:
 		await snap_shop_cases(m)
 	elif "--hud" in args:
 		await snap_leveling(m, false)
@@ -254,9 +257,25 @@ func snap_menus(m) -> void:
 	m.ui.find_child("Next", true, false).pressed.emit()
 	m.ui.find_child("pistola_queso", true, false).pressed.emit()
 	await snap("select_weapon")
+	m.selected_danger = 2
 	m.ui.find_child("Next", true, false).pressed.emit()
-	m.ui.find_child("Danger2", true, false).pressed.emit()
 	await snap("select_danger")
+
+
+func snap_picante(m) -> void:
+	m.set_process(false)
+	m.begin_selection()
+	m.selected_character = "quesadilla"
+	m.selected_weapon = "pistola_queso"
+	m.selected_danger = 3
+	m.show_danger_select()
+	await snap("select_danger", Vector2i(1920, 1080))
+	root.size = Vector2i(1280, 720)
+	await snap("select_danger_720", Vector2i(1280, 720))
+	m.new_run("pastor", "pinas", 3)
+	m.advance_banner(3.0)
+	m.queue_redraw()
+	await snap("hud_picante_3", Vector2i(1280, 720))
 
 
 func measure_density(m) -> void:
@@ -265,22 +284,31 @@ func measure_density(m) -> void:
 	m.settings["view"] = "follow"
 	# This tight replay never yields audio frames; don't queue playback for it.
 	m.sfx = {}
-	var samples := sample_density(m)
+	for danger in [0, 5]:
+		var samples := sample_density(m, danger, [1, 5, 9] if danger == 0 else [5])
+		for wave in samples:
+			var sample: Dictionary = samples[wave]
+			print("DENSITY picante=%d wave=%d at 10/20/30s: visible=%s warnings=%s visible_elites=%s accounted=%s cap=%d" %
+				[danger, wave, sample["active"], sample["warnings"], sample["elites"], sample["accounted"], Data.TIMED_ROUND_ENEMY_CAP])
+		m.new_run("pastor", "pinas", danger)
+		m.set_run_boss("boss")
+		m.run["wave"] = Data.WAVES - 1
+		m.start_wave()
+		var boss: Dictionary = m.run["spawn_warnings"][0]["enemy"]
+		print("DENSITY picante=%d boss=%s max_hp=%s boss_cap=%d" %
+			[danger, boss["t"]["name"], boss["max_hp"], Data.BOSS_ROUND_ENEMY_CAP])
 	m.sfx = sounds
 	m.settings["view"] = view
-	for wave in samples:
-		print("DENSITY wave=%d at 10/20/30s: visible=%s warnings=%s" %
-			[wave, samples[wave]["active"], samples[wave]["warnings"]])
 
 
-static func sample_density(m) -> Dictionary:
+static func sample_density(m, danger := 0, waves := [1, 5, 9]) -> Dictionary:
 	m.set_process(false)
 	var samples := {}
 	var screen := Rect2(Vector2.ZERO, Vector2(Data.W, Data.H))
-	for wave in [1, 5, 9]:
+	for wave in waves:
 		seed(950 + wave)
 		m.prop_rng.seed = 950 + wave
-		m.new_run("pastor", "pinas")
+		m.new_run("pastor", "pinas", danger)
 		m.run["wave"] = wave - 1
 		m.start_wave()
 		m.combat_rng.seed = 681
@@ -288,13 +316,18 @@ static func sample_density(m) -> Dictionary:
 		m.run["p"]["inv"] = 31.0
 		var active: Array[int] = []
 		var warnings: Array[int] = []
+		var elites: Array[int] = []
+		var accounted: Array[int] = []
 		for tick in range(1, 601):
 			m.step(0.05, Vector2.from_angle(tick * 0.04))
 			if tick % 200 == 0:
 				var visible: Rect2 = m.world_transform().affine_inverse() * screen
-				active.append(m.run["enemies"].filter(func(e): return visible.has_point(e["pos"])).size())
+				var on_screen: Array = m.run["enemies"].filter(func(e): return visible.has_point(e["pos"]))
+				active.append(on_screen.size())
+				elites.append(on_screen.filter(func(e): return e["elite"]).size())
+				accounted.append(m.run["enemies"].size() + m.run["spawn_warnings"].size())
 				warnings.append(m.run["spawn_warnings"].filter(func(entry): return visible.has_point(entry["enemy"]["pos"])).size())
-		samples[wave] = {"active": active, "warnings": warnings}
+		samples[wave] = {"active": active, "warnings": warnings, "elites": elites, "accounted": accounted}
 	return samples
 
 

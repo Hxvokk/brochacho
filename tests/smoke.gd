@@ -554,11 +554,18 @@ func _initialize() -> void:
 	test_t26(m)
 	m.show_menu()
 	seed(2389)
+	var selection_dir := make_temp_dir("picante")
+	var original_settings_path: String = m.settings_path
+	m.settings_path = selection_dir.path_join("settings.cfg")
 	test_selection(m)
+	await test_picante_selection(m)
+	check(remove_temp_dir(selection_dir), "temporary Picante settings cleaned up")
+	m.settings_path = original_settings_path
 	var supports_danger: bool = m.get_method_list().any(func(method): return method["name"] == "new_run" and method["args"].size() == 3)
 	check(supports_danger, "new_run accepts a starter and danger")
 	if supports_danger:
 		test_danger(m)
+		test_picante_rules(m)
 	seed(2389)
 	m.shop_rng.seed = 2389
 	m.combat_rng.seed = 2389
@@ -1425,7 +1432,11 @@ func test_screen_layouts(m) -> void:
 	m.show_weapon_select()
 	await check_screen_layout(m, "starting-weapon select")
 	m.show_danger_select()
-	await check_screen_layout(m, "danger select")
+	var original_size := root.size
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		await check_screen_layout(m, "Picante select at %s" % target)
+	root.size = original_size
 
 
 func test_display_geometry(m) -> void:
@@ -1624,7 +1635,7 @@ func test_polish(m) -> void:
 	var original_path: String = m.settings_path
 	m.settings_path = temp_dir.path_join("settings.cfg")
 	m.load_settings()
-	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0, "view": "follow"}, "absent settings default to full bus volume and windowed 720p")
+	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0, "view": "follow", "danger": 0}, "absent settings default to full bus volume and windowed 720p")
 	options.pressed.emit()
 	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
 	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
@@ -2576,8 +2587,8 @@ func test_selection(m) -> void:
 		and weapons.get_node("cuchillo").button_pressed, "weapon screen builds eight tiles and preselects the default")
 	weapons.get_node("escopeta_tortillas").pressed.emit()
 	m.ui.find_child("Next", true, false).pressed.emit()
-	check(m.state == "select_danger" and m.ui.find_child("DangerGrid", true, false).get_child_count() == 3,
-		"danger screen builds three choices")
+	check(m.state == "select_danger" and m.ui.find_child("DangerGrid", true, false).get_child_count() == 6,
+		"danger screen builds six choices")
 	m.ui.find_child("Danger2", true, false).pressed.emit()
 	m.ui.find_child("Back", true, false).pressed.emit()
 	check(m.state == "select_weapon" and m.ui.find_child("escopeta_tortillas", true, false).button_pressed,
@@ -2599,11 +2610,127 @@ func test_selection(m) -> void:
 		and m.run["weapons"][0]["id"] == "escopeta_tortillas", "selection starts the chosen run")
 	m.set_run_paused(true)
 	var panel := m.ui.find_child("PausePanel", true, false) as PanelContainer
-	check(panel != null and panel.find_child("RunSummary", true, false).text.contains("Peligro 2"),
+	check(panel != null and panel.find_child("RunSummary", true, false).text.contains("Picante 2 · Serrano"),
 		"pause shows the selected danger")
 	panel.find_child("Restart", true, false).pressed.emit()
 	check(m.run["danger"] == 2 and m.run["weapons"][0]["id"] == "escopeta_tortillas",
 		"restart preserves danger and starting weapon")
+
+
+func open_picante(m) -> GridContainer:
+	m.begin_selection()
+	m.ui.find_child("pastor", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	return m.ui.find_child("DangerGrid", true, false)
+
+
+func test_picante_selection(m) -> void:
+	var grid := open_picante(m)
+	var captions := PackedStringArray()
+	for label in m.ui.find_children("*", "Label", true, false):
+		captions.append(label.text)
+	var screen_text := "\n".join(captions)
+	var names := ["Suave", "Jalapeño", "Serrano", "De árbol", "Habanero", "Reaper"]
+	var text_ok := screen_text.contains("ELIGE TU PICANTE") and not screen_text.contains("Peligro")
+	for rules in Data.DANGER:
+		text_ok = text_ok and screen_text.contains(rules["desc"])
+	var keys_ok := true
+	for i in names.size():
+		text_ok = text_ok and screen_text.contains("Picante %d · %s" % [i, names[i]])
+		var key := InputEventKey.new()
+		key.keycode = KEY_0 + i
+		key.pressed = true
+		root.push_input(key)
+		var card := grid.get_node_or_null("Danger%d" % i) as Button
+		keys_ok = keys_ok and card != null and card.button_pressed and m.selected_danger == i
+	check(text_ok, "selection title and all card captions use Picante")
+	check(keys_ok, "number keys 0–5 select their corresponding cards")
+	await process_frame
+	var first := grid.get_node("Danger0") as Button
+	first.grab_focus()
+	var navigation := [[KEY_RIGHT, 1], [KEY_DOWN, 4], [KEY_LEFT, 3], [KEY_UP, 0]]
+	var moves := true
+	for move in navigation:
+		var arrow := InputEventKey.new()
+		arrow.keycode = move[0]
+		arrow.pressed = true
+		root.push_input(arrow)
+		moves = moves and root.gui_get_focus_owner() == grid.get_node_or_null("Danger%d" % move[1])
+	check(moves, "arrow keys navigate across both Picante rows")
+
+	m.load_settings()
+	grid = open_picante(m)
+	var last := grid.get_node_or_null("Danger5") as Button
+	check(last != null and last.button_pressed, "last Picante selection reloads and is preselected")
+	var cfg := ConfigFile.new()
+	cfg.load(m.settings_path)
+	var fallback := true
+	for invalid in [-1, 6, "5", 2.5]:
+		cfg.set_value("gameplay", "danger", invalid)
+		cfg.save(m.settings_path)
+		m.load_settings()
+		grid = open_picante(m)
+		fallback = fallback and grid.get_node("Danger0").button_pressed
+	check(fallback, "out-of-range and noninteger saved Picante selections fall back to zero")
+	await process_frame
+	var dpad := InputEventJoypadButton.new()
+	dpad.button_index = JOY_BUTTON_DPAD_DOWN
+	dpad.pressed = true
+	root.push_input(dpad)
+	var fourth := grid.get_node("Danger3") as Button
+	var focus_changed := root.gui_get_focus_owner() == fourth
+	var accept := InputEventJoypadButton.new()
+	accept.button_index = JOY_BUTTON_A
+	accept.pressed = true
+	root.push_input(accept)
+	var release := accept.duplicate() as InputEventJoypadButton
+	release.pressed = false
+	root.push_input(release)
+	check(focus_changed and fourth.button_pressed and not grid.get_node("Danger0").button_pressed,
+		"controller D-pad navigates and A selects the focused Picante card (focus=%s, selected=%s, focus mode=%s, accept mapped=%s)" %
+		[focus_changed, fourth.button_pressed, fourth.focus_mode, accept.is_action("ui_accept")])
+	m.new_run("pastor", "pinas", 3)
+	check(m.has_method("hud_danger_text") and m.hud_danger_text() == "Picante 3 · De árbol",
+		"HUD caption shows the selected Picante number and name")
+
+
+func test_picante_rules(m) -> void:
+	var expected := [
+		["Suave", 1.0, 1.0, 1.0, 0, 0, 1.0],
+		["Jalapeño", 1.25, 1.25, 1.2, 0, 0, 1.0],
+		["Serrano", 1.5, 1.5, 1.4, 3, 10, 1.0],
+		["De árbol", 1.75, 1.75, 1.6, 3, 8, 1.0],
+		["Habanero", 2.0, 2.0, 1.8, 3, 6, 1.2],
+		["Reaper", 2.5, 2.25, 2.0, 2, 4, 1.5],
+	]
+	var tiers: Array = Data.DANGER
+	var stats_ok := tiers.size() == expected.size()
+	var cadence_ok := stats_ok
+	var boss_ok := stats_ok
+	for i in mini(tiers.size(), expected.size()):
+		var row: Array = expected[i]
+		var rules: Dictionary = tiers[i]
+		stats_ok = stats_ok and [rules.get("name"), rules["hp"], rules["damage"], rules["count"]] == row.slice(0, 4)
+		for wave in [1, 2, 3]:
+			m.new_run("pastor", "pinas", i)
+			m.run["wave"] = wave - 1
+			m.start_wave()
+			for spawn in range(1, 25):
+				m.spawn_enemy("zombie")
+				var elite: bool = row[5] != 0 and wave >= row[4] and spawn % maxi(1, row[5]) == 0
+				cadence_ok = cadence_ok and m.run["enemies"].back()["elite"] == elite
+		for id in Data.BOSSES:
+			var boss := setup_boss(m, id, i, false)
+			var hp: float = Data.BOSSES[id]["hp"] * row[1] * row[6]
+			boss_ok = boss_ok and is_equal_approx(boss["max_hp"], hp) and is_equal_approx(boss["hp"], hp)
+	check(stats_ok, "six named Picante tiers have the exact increasing stats and preserve tiers 0–2")
+	check(cadence_ok, "elite starts and exact cadence match every Picante tier")
+	check(boss_ok, "all bosses receive the extra HP multiplier only at Picante 4–5")
+	m.new_run("pastor", "pinas", -1)
+	var lower: bool = m.run["danger"] == 0
+	m.new_run("pastor", "pinas", 99)
+	check(lower and m.run["danger"] == 5, "new_run clamps Picante to 0–5")
 
 
 func test_danger(m) -> void:
