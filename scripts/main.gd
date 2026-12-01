@@ -2825,8 +2825,9 @@ func reroll_upgrade() -> bool:
 	return true
 
 
-const UPGRADE_CARD_SIZE := Vector2(310, 468)
+const UPGRADE_CARD_SIZE := Vector2(312, 468)
 const UPGRADE_CARD_GAP := 32.0
+var card_frame_dir := "res://assets/ui"
 
 
 func upgrade_plate(parent: Control, rect: Rect2, fill: Color, edge: Color, width := 3) -> void:
@@ -2862,7 +2863,7 @@ func add_stat_icon(row: HBoxContainer, key: String, points: float) -> TextureRec
 
 
 func upgrade_effect_line(row: HBoxContainer, label_text: String, delta: String,
-		preview: String, tint: Color, points: int) -> RichTextLabel:
+		preview: String, tint: Color, points: int, width: float) -> RichTextLabel:
 	var effects := RichTextLabel.new()
 	effects.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	effects.bbcode_enabled = true
@@ -2876,17 +2877,17 @@ func upgrade_effect_line(row: HBoxContainer, label_text: String, delta: String,
 	if not preview.is_empty():
 		effects.text += "\n[color=#dcc496]%s[/color]" % preview
 	row.add_child(effects)
-	for font_size in range(points, 15, -1):
+	for font_size in range(points, 13, -1):
 		effects.add_theme_font_size_override("normal_font_size", font_size)
-		if effects.get_content_width() <= 219:
+		if effects.get_content_width() <= width:
 			break
 	return effects
 
 
-func upgrade_effects(button: Button, card: Dictionary, index: int) -> void:
+func upgrade_effects(button: Button, card: Dictionary, index: int, box: Rect2, framed: bool) -> void:
 	var mods: Dictionary = card["mods"]
-	var box := Rect2(25, 322, 260, 84)
-	upgrade_plate(button, box, Color("28221e"), Color("8c704e"), 2)
+	if not framed:
+		upgrade_plate(button, box, Color("28221e"), Color("8c704e"), 2)
 	var rows := VBoxContainer.new()
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rows.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2896,7 +2897,10 @@ func upgrade_effects(button: Button, card: Dictionary, index: int) -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		rows.add_child(row)
-		add_stat_icon(row, key, 28.0 if mods.size() == 1 else 23.0)
+		var icon := add_stat_icon(row, key, 28.0 if mods.size() == 1 else 23.0)
+		var available := box.size.x - 8
+		if icon != null:
+			available -= icon.custom_minimum_size.x + row.get_theme_constant("separation")
 		var preview := ""
 		var delta: float = mods[key]
 		if mods.size() == 1:
@@ -2904,12 +2908,12 @@ func upgrade_effects(button: Button, card: Dictionary, index: int) -> void:
 			var after := max_hp(delta) if key == "hp" else before + delta
 			preview = "%s -> %s" % [upgrade_value(key, before).trim_prefix("+"), upgrade_value(key, after).trim_prefix("+")]
 		var effects := upgrade_effect_line(row, Data.STATS[key][0], upgrade_value(key, delta),
-			preview, stat_color(delta), 21 if mods.size() == 1 else 17)
+			preview, stat_color(delta), 21 if mods.size() == 1 else 17, available if framed else 219.0)
 		if key == mods.keys()[0]:
 			effects.name = "UpgradeEffects%d" % index
 
 
-func make_upgrade_card(card: Dictionary, index: int) -> Button:
+func make_upgrade_card(card: Dictionary, index: int, texture: Texture2D) -> Button:
 	var tier: int = card["tier"] - 1
 	# IV is red in the level-up mockup; the shop palette remains unchanged.
 	var accent: Color = Color("ff7770") if tier == 3 else Data.RARITY_COLORS[tier]
@@ -2921,6 +2925,12 @@ func make_upgrade_card(card: Dictionary, index: int) -> Button:
 	button.pressed.connect(choose_upgrade.bind(index))
 	for mode in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		var down: bool = mode in ["pressed", "hover_pressed"]
+		if texture != null and mode != "focus":
+			var art := StyleBoxTexture.new()
+			art.texture = texture
+			art.modulate_color = Color(0.71, 0.71, 0.71) if down else (Color(1.12, 1.12, 1.12) if mode == "hover" else Color.WHITE)
+			button.add_theme_stylebox_override(mode, art)
+			continue
 		var style := market_flat(fill.darkened(0.38) if down else fill, accent if mode == "normal" else MARKET_GOLD, 5)
 		style.set_corner_radius_all(21)
 		style.shadow_color = Color(0, 0, 0, 0.48)
@@ -2942,23 +2952,65 @@ func make_upgrade_card(card: Dictionary, index: int) -> Button:
 	return button
 
 
-func decorate_upgrade_card(button: Button, card: Dictionary, index: int) -> void:
-	var frame := market_art(button, "LoteriaFrame", market_texture("marco_loteria"), Rect2(8, 8, 294, 452))
-	frame.stretch_mode = TextureRect.STRETCH_SCALE
-	market_label(button, str(index + 1), Rect2(20, 24, 60, 50), 41, MARKET_INK, true).name = "UpgradeBadge%d" % index
+func card_rect(rect: Rect2) -> Rect2:
+	return Rect2(rect.position * UPGRADE_CARD_SIZE, rect.size * UPGRADE_CARD_SIZE)
+
+
+func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed: bool) -> void:
+	var badge := Rect2(20, 24, 60, 50)
 	var slot := Rect2(48, 53, 214, 214)
+	var ribbon := Rect2(23, 271, 264, 46)
+	var tier_box := Rect2(62, 409, 186, 32)
+	var effects := Rect2(25, 322, 260, 84)
+	if framed:
+		var center := Data.CARD_ICON_CENTER * UPGRADE_CARD_SIZE
+		var radius := Data.CARD_ICON_RADIUS * UPGRADE_CARD_SIZE.x
+		var side := radius * 1.84
+		slot = Rect2(center - Vector2.ONE * side / 2, Vector2.ONE * side)
+		# Back the transparent opening so background lights do not compete with the icon.
+		var well := Panel.new()
+		var lining := market_flat(Color("142629"), Color.TRANSPARENT, 0)
+		var well_radius := ceili(radius) + 6
+		lining.set_corner_radius_all(well_radius)
+		well.add_theme_stylebox_override("panel", lining)
+		well.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		well.show_behind_parent = true
+		var offset := Vector2.ONE * well_radius
+		market_place(button, well, Rect2(center - offset, offset * 2))
+		badge = Rect2(50, 68, 36, 36)
+		var chip := Panel.new()
+		var medallion := market_flat(Color("20292a"), MARKET_GOLD, 2)
+		medallion.set_corner_radius_all(18)
+		chip.add_theme_stylebox_override("panel", medallion)
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(button, chip, badge)
+		ribbon = card_rect(Data.CARD_NAME_RECT)
+		var panel := card_rect(Data.CARD_TEXT_RECT)
+		tier_box = Rect2(panel.position, Vector2(panel.size.x, 32))
+		effects = Rect2(panel.position + Vector2(0, 32), panel.size - Vector2(0, 32))
+	else:
+		var frame := market_art(button, "LoteriaFrame", market_texture("marco_loteria"), Rect2(8, 8, 294, 452))
+		frame.stretch_mode = TextureRect.STRETCH_SCALE
+		upgrade_plate(button, ribbon, Color("ead19b"), Color("9d7542"))
+		ribbon = ribbon.grow(-6)
+	market_label(button, str(index + 1), badge, 27 if framed else 41,
+		MARKET_GOLD if framed else MARKET_INK, true).name = "UpgradeBadge%d" % index
 	var path := "res://assets/upgrades/%s.png" % card["id"]
 	var icon_id := "UpgradeIcon%d" % index
 	if ResourceLoader.exists(path, "Texture2D"):
 		market_art(button, icon_id, load(path), slot)
 	else:
-		market_label(button, card["emoji"], slot, 133, Color.WHITE).name = icon_id
-	var ribbon := Rect2(23, 271, 264, 46)
-	upgrade_plate(button, ribbon, Color("ead19b"), Color("9d7542"))
-	market_label(button, card["name"].to_upper(), ribbon.grow(-6), 30, MARKET_INK, true).name = "UpgradeName%d" % index
+		market_label(button, card["emoji"], slot, 76 if framed else 133, Color.WHITE).name = icon_id
+	var caption: String = card["name"].to_upper()
+	var points := 30
+	if framed:
+		while display_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > ribbon.size.x:
+			points -= 1
+	market_label(button, caption, ribbon, points, MARKET_INK, true).name = "UpgradeName%d" % index
 	var level := "MEJORAR " + str(Data.UPGRADE_TIERS[card["tier"] - 1])
-	market_label(button, level, Rect2(62, 409, 186, 32), 25, MARKET_INK, true).name = "UpgradeTier%d" % index
-	upgrade_effects(button, card, index)
+	market_label(button, level, tier_box, 24 if framed else 25, MARKET_GOLD if framed else MARKET_INK,
+		true).name = "UpgradeTier%d" % index
+	upgrade_effects(button, card, index, effects, framed)
 
 
 func show_levelup() -> void:
@@ -2981,7 +3033,7 @@ func show_levelup() -> void:
 		upgrade_plate(page, pending, Color("302820"), Color("9d7542"))
 		market_label(page, "%d DE %d" % [index, total], pending, 25).name = "UpgradePending"
 	market_label(page, "RONDA %d  /  BONO LV.%d   ·   +1 PS máximo por nivel   ·   %d monedas" %
-		[run["wave"], level, run["coins"]], Rect2(520, 318, 880, 40), 26)
+		[run["wave"], level, run["coins"]], Rect2(520, 318, 880, 40), 26).name = "UpgradeContext"
 
 	var offers: Array = run["upgrade_offers"]
 	var row := Control.new()
@@ -2990,16 +3042,18 @@ func show_levelup() -> void:
 	var width := UPGRADE_CARD_SIZE.x * offers.size() + UPGRADE_CARD_GAP * maxi(0, offers.size() - 1)
 	market_place(page, row, Rect2((Data.W - width) / 2.0, 382, width, UPGRADE_CARD_SIZE.y))
 	for i in offers.size():
-		var button := make_upgrade_card(offers[i], i)
+		var path := card_frame_dir.path_join("card_frame_%d.png" % offers[i]["tier"])
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		var button := make_upgrade_card(offers[i], i, texture)
 		market_place(row, button, Rect2(Vector2(i * (UPGRADE_CARD_SIZE.x + UPGRADE_CARD_GAP), 0), UPGRADE_CARD_SIZE))
-		decorate_upgrade_card(button, offers[i], i)
+		decorate_upgrade_card(button, offers[i], i, texture != null)
 	var repeat := make_button("RepeatUpgrade", "REPETIR  ·  %d MONEDAS" % upgrade_reroll_cost(), reroll_upgrade)
 	market_place(page, repeat, Rect2(736, 881, 448, 82))
 	var footer := Rect2(630, 987, 660, 46)
 	var message: String = run["msg"]
 	upgrade_plate(page, footer, Color("ead19b"), Color("9d7542"))
 	market_label(page, message if not message.is_empty() else "Pulsa 1–4 o selecciona una mejora para continuar.",
-		footer, 25, MARKET_INK)
+		footer, 25, MARKET_INK).name = "UpgradeHint"
 
 
 func show_shop() -> void:

@@ -2008,7 +2008,7 @@ func test_levelup_cards(m) -> void:
 	m.end_wave()
 	var fixture: Array = []
 	for i in 4:
-		var offer: Dictionary = Data.UPGRADES[[6, 4, 3, 8][i]].duplicate(true)
+		var offer: Dictionary = Data.UPGRADES[[6, 5, 3, 7][i]].duplicate(true)
 		offer["tier"] = i + 1
 		fixture.append(offer)
 	fixture[2]["mods"]["armor"] = -2
@@ -2019,16 +2019,36 @@ func test_levelup_cards(m) -> void:
 
 	var row := m.ui.find_child("UpgradeCards", true, false) as Control
 	var styled := row != null and row.get_child_count() == 4
+	var frames_ok := true
+	var tiers_ok := true
 	var palette := [Color("dee4e1"), Color("8bc4ff"), Color("d2a9ff"), Color("ff7770")]
 	for i in 4:
 		var button := m.ui.find_child("ChooseUpgrade%d" % i, true, false) as Button
-		var style := button.get_theme_stylebox("normal") as StyleBoxFlat if button else null
+		var path := "res://assets/ui/card_frame_%d.png" % (i + 1)
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		frames_ok = frames_ok and texture != null and texture.get_size() == Vector2(360, 540)
+		var frame := button.get_theme_stylebox("normal") as StyleBoxTexture if button else null
+		tiers_ok = tiers_ok and frame != null and frame.texture != null and frame.texture.resource_path == path
 		var badge := m.ui.find_child("UpgradeBadge%d" % i, true, false) as Label
 		var title := m.ui.find_child("UpgradeName%d" % i, true, false) as Label
 		var tier := m.ui.find_child("UpgradeTier%d" % i, true, false) as Label
-		styled = styled and style != null and style.border_color == palette[i] and badge != null and badge.text == str(i + 1) \
+		styled = styled and button != null and badge != null and badge.text == str(i + 1) \
 			and title != null and title.text == fixture[i]["name"].to_upper() and tier != null and tier.text == "MEJORAR " + Data.UPGRADE_TIERS[i]
-	check(styled, "level-up offers show four numbered, named cards with tier borders")
+		if title != null:
+			styled = styled and title.size.x <= Data.CARD_NAME_RECT.size.x * button.size.x + 0.5
+	check(styled, "level-up offers show four numbered, named cards with tier tags")
+	check(frames_ok, "four tier frame textures share the 360×540 canvas")
+	check(tiers_ok, "level-up offers use distinct tier I–IV frame textures")
+	var mid := Data.CARD_ICON_CENTER
+	var radius := Data.CARD_ICON_RADIUS
+	var banner := Data.CARD_NAME_RECT
+	var panel := Data.CARD_TEXT_RECT
+	var radii := Vector2(radius, radius * 360.0 / 540.0)
+	var unit := Rect2(0, 0, 1, 1)
+	check(radius > 0 and unit.encloses(Rect2(mid - radii, radii * 2))
+		and banner.has_area() and panel.has_area() and unit.encloses(banner) and unit.encloses(panel)
+		and mid.y + radii.y <= banner.position.y and banner.end.y <= panel.position.y,
+		"tier frame geometry stays in bounds with the circle above the banner and panel")
 	var positive := m.ui.find_child("UpgradeEffects0", true, false) as RichTextLabel
 	var negative := m.ui.find_child("UpgradeEffects2", true, false) as RichTextLabel
 	var hp: int = roundi(m.max_hp())
@@ -2049,31 +2069,56 @@ func test_levelup_cards(m) -> void:
 		and m.ui.find_child("PapelPicado", true, false) != null, "the level-up frame shows its title, pending counter, paper strip and reroll price")
 
 	var original := root.size
-	for extent in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+	var extents := [Vector2i(1920, 1080), Vector2i(1280, 720)]
+	var layout_fits := func(cards: Control, extent: Vector2i) -> bool:
+		var context := cards.get_parent().get_node("UpgradeContext") as Control
+		var reroll := cards.get_parent().get_node("RepeatUpgrade") as Control
+		var hint := cards.get_parent().get_node("UpgradeHint") as Control
+		var lift := cards.size.y * 0.015
+		var contained := context.position.y + context.size.y < cards.position.y - lift \
+			and cards.position.y + cards.size.y + lift < reroll.position.y \
+			and reroll.position.y + reroll.size.y < hint.position.y
+		var pixel_scale := Vector2(extent) / root.get_visible_rect().size
+		var bounds := Rect2(Vector2.ZERO, Vector2(extent)).grow(1.0)
+		for node in cards.get_parent().find_children("*", "Control", true, false):
+			var rect: Rect2 = node.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, node.size)
+			contained = contained and bounds.encloses(Rect2(rect.position * pixel_scale, rect.size * pixel_scale))
+			if node is RichTextLabel:
+				contained = contained and node.get_content_height() <= node.size.y and node.get_content_width() <= node.size.x
+		return contained
+	for extent in extents:
 		root.size = extent
 		await process_frame
 		await process_frame
-		var contained := row != null and row.size.x > 1200
-		if row:
-			var pixel_scale := Vector2(extent) / root.get_visible_rect().size
-			var bounds := Rect2(Vector2.ZERO, Vector2(extent)).grow(1.0)
-			for node in row.get_parent().find_children("*", "Control", true, false):
-				var rect: Rect2 = node.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, node.size)
-				contained = contained and bounds.encloses(Rect2(rect.position * pixel_scale, rect.size * pixel_scale))
-				if node is RichTextLabel:
-					contained = contained and node.get_content_height() <= node.size.y
-		check(contained, "level-up card content fits at %s" % extent)
+		check(row != null and row.size.x > 1200 and layout_fits.call(row, extent),
+			"level-up card content fits at %s" % extent)
 	root.size = original
 
 	var first := m.ui.find_child("ChooseUpgrade0", true, false) as Button
 	first.grab_focus()
 	await create_timer(0.16, true, false, true).timeout
 	var focus := first.get_theme_stylebox("focus") as StyleBoxFlat
-	var pressed := first.get_theme_stylebox("pressed") as StyleBoxFlat
+	var normal := first.get_theme_stylebox("normal") as StyleBoxTexture
+	var pressed := first.get_theme_stylebox("pressed") as StyleBoxTexture
 	check(first.has_focus() and first.scale.is_equal_approx(Vector2(1.03, 1.03)) and focus != null
-		and focus.border_color == Color("edbd64") and pressed != null and pressed.bg_color != (first.get_theme_stylebox("normal") as StyleBoxFlat).bg_color,
+		and focus.border_color == Color("edbd64") and pressed != null and normal != null
+		and pressed.texture == normal.texture and pressed.modulate_color != normal.modulate_color,
 		"focused card grows in place with a gold outline and has a distinct pressed state")
 
+	var old_frame_dir = m.get("card_frame_dir")
+	var fallback_ok := old_frame_dir is String
+	if fallback_ok:
+		m.set("card_frame_dir", "res://smoke_missing_card_frames")
+		m.show_levelup()
+		for i in 4:
+			var drawn := m.ui.find_child("ChooseUpgrade%d" % i, true, false) as Button
+			var style := drawn.get_theme_stylebox("normal") as StyleBoxFlat if drawn else null
+			fallback_ok = fallback_ok and style != null and style.border_color == palette[i] \
+				and drawn.get_node_or_null("LoteriaFrame") != null
+		m.set("card_frame_dir", old_frame_dir)
+		m.show_levelup()
+		repeat = m.ui.find_child("RepeatUpgrade", true, false) as Button
+	check(fallback_ok, "missing tier textures fall back to the original drawn cards and tier borders")
 	if repeat:
 		repeat.pressed.emit()
 	check(m.run["coins"] == 20 - price and m.run["upgrade_offers"] != fixture and m.run["pending_upgrades"] == [2, 3],
@@ -2097,8 +2142,14 @@ func test_levelup_cards(m) -> void:
 	m.show_levelup()
 	var single := m.ui.find_child("ChooseUpgrade0", true, false) as Button
 	var center := (single.get_global_transform() * Rect2(Vector2.ZERO, single.size)).get_center().x
-	check(is_equal_approx(center, Data.W / 2.0) and m.ui.find_child("ChooseUpgrade1", true, false) == null,
-		"a single offer is centered without empty cards")
+	var centered := is_equal_approx(center, Data.W / 2.0) and m.ui.find_child("ChooseUpgrade1", true, false) == null
+	for extent in extents:
+		root.size = extent
+		await process_frame
+		await process_frame
+		centered = centered and layout_fits.call(single.get_parent(), extent)
+	root.size = original
+	check(centered, "a single offer is centered and fits at both resolutions without empty cards")
 
 
 func test_level_balance(m) -> void:

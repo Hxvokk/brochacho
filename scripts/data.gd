@@ -266,6 +266,11 @@ const UPGRADES := [
 const HITSTOP_CRIT := 0.04
 const HITSTOP_BOSS_DEATH := 0.04
 const UPGRADE_TIERS := ["I", "II", "III", "IV"]
+# Measured on the shared tier frame canvas; radius is a fraction of its width.
+const CARD_ICON_CENTER := Vector2(0.5, 0.279)
+const CARD_ICON_RADIUS := 0.235
+const CARD_NAME_RECT := Rect2(0.175, 0.466, 0.65, 0.054)
+const CARD_TEXT_RECT := Rect2(0.16, 0.597, 0.68, 0.268)
 
 static func xp_to_next(level: int) -> int:
 	return 12 + maxi(1, level) * 10

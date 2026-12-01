@@ -163,11 +163,12 @@ func snap_levelup_cards(m) -> void:
 	m.advance_banner(3.0)
 	var offers := []
 	for i in 4:
-		var offer: Dictionary = Data.UPGRADES[[6, 8, 9, 10][i]].duplicate(true)
+		var offer: Dictionary = Data.UPGRADES[[6, 8, 9, 7][i]].duplicate(true)
 		offer["tier"] = i + 1
 		for key in offer["mods"]:
 			offer["mods"][key] *= i + 1
 		offers.append(offer)
+	offers[1]["id"] = "shot_missing_upgrade"
 	m.run["upgrade_offers"] = offers
 	m.show_levelup()
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:

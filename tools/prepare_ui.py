@@ -1,7 +1,8 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons) or --new-upgrades
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades or --card-frames
 """
+from collections import deque
 from pathlib import Path
 import sys
 
@@ -48,6 +49,49 @@ def title_plaque():
     save(plaque, "title_plaque", (900, round(900 * plaque.height / plaque.width)))
 
 
+def clean_frame_edges(im):
+    # Grow the nearest solid RGB into low-alpha pixels (pixel-grid distance).
+    # Preserve alpha, except for a short fade at the sheet cuts to avoid seams.
+    width, height = im.size
+    pixels = list(im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata())
+    filled = bytearray(alpha >= 240 for _, _, _, alpha in pixels)
+    queue = deque(i for i, solid in enumerate(filled) if solid)
+    colors = [pixel[:3] for pixel in pixels]
+    while queue:
+        i = queue.popleft()
+        x, y = i % width, i // width
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= nx < width and 0 <= ny < height:
+                j = ny * width + nx
+                if not filled[j]:
+                    filled[j] = 1
+                    colors[j] = colors[i]
+                    queue.append(j)
+    for i, (r, g, b, alpha) in enumerate(pixels):
+        x, y = i % width, i // width
+        edge = min(x, width - 1 - x, y, height - 1 - y)
+        alpha = round(alpha * min(1, edge / 5))
+        # Keep the real glow hue; blend only the almost invisible fringe.
+        mix = max(0, min(1, (alpha - 3) / 9))
+        rgb = tuple(round(solid + (pixel - solid) * mix)
+                    for solid, pixel in zip(colors[i], (r, g, b))) if mix < 1 else (r, g, b)
+        pixels[i] = (*rgb, alpha)
+    im.putdata(pixels)
+
+
+def prepare_card_frames():
+    OUT.mkdir(parents=True, exist_ok=True)
+    sheet = source("marco_tarjeta_nivel")
+    for tier in range(1, 5):
+        center = round((tier - 0.5) * sheet.width / 4)
+        # Same centered 802×1196 crop, retaining each tier's glow.
+        cell = sheet.crop((center - 401, 10, center + 401, sheet.height - 10))
+        frame = cell.resize((360, 540), RESAMPLE)
+        clean_frame_edges(frame)
+        frame.save(OUT / f"card_frame_{tier}.png", optimize=True)
+
+
 def prepare_new_upgrades():
     for name in ("salsa", "monedero", "paso_ligero"):
         with Image.open(ROOT / "assets/icons" / f"{name}.png") as im:
@@ -84,5 +128,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--new-upgrades"]:
         prepare_new_upgrades()
+    elif sys.argv[1:] == ["--card-frames"]:
+        prepare_card_frames()
     else:
         main()
