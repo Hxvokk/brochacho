@@ -11,9 +11,9 @@ Estado: todo el arte está integrado, incluidos los zombis nuevos. La música es
 - [x] **Tamal de curación** — [prompt de tamal](#tamal). Icono `assets/items/tamal.png` (desde `assets/sprites/tamal_suerte.png`), dibujado a 36 px con sombra. No es el icono de tienda `assets/items/tamal_suerte.png`.
 
 - [x] **3 zombis con comportamiento distinto** (costalero, embestidor, invocador) — sprites y caminatas integrados en `assets/art/`. Véanse [PROMPTS_SPRITES.md, sección 3c](PROMPTS_SPRITES.md) y [PROMPTS_ANIMACION.md, secciones 12 a 14](PROMPTS_ANIMACION.md).
+- [x] **3 objetos destructibles** (caja, piñata, canasta) — [PROMPTS_SPRITES.md, sección 3d](PROMPTS_SPRITES.md). Sprites estáticos integrados en `assets/art/`.
 
 ## Pendiente
-- [ ] **3 objetos destructibles** (caja, piñata, canasta) — [PROMPTS_SPRITES.md, sección 3d](PROMPTS_SPRITES.md) (`Caja.png`, `Pinata.png`, `Canasta.png`). Sin animación.
 - [ ] **Música nueva** (menú, partida y un tema por jefe; la tienda queda en silencio) — prompts en [Estilo_musical.md](Estilo_musical.md). Aún no hay pistas en `assets/audio/`.
 
 El resto del arte está integrado. Los prompts de abajo se conservan como referencia.

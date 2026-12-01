@@ -61,6 +61,8 @@ const BANNER_DURATION := 1.2
 const FLOATER_CAP := 64
 var tamal_drop_chance := Data.TAMAL_CHANCE
 var tamal_rng := RandomNumberGenerator.new()
+var prop_rng := RandomNumberGenerator.new()
+var prop_flash_tex := {}
 var tamal_icon: Texture2D
 var shop_rng := RandomNumberGenerator.new()
 var upgrade_rng := RandomNumberGenerator.new()
@@ -166,11 +168,31 @@ func load_art() -> void:
 			names.append("%s_walk%d" % [id, i])
 		for i in 2:
 			names.append("%s_attack%d" % [id, i])
+	for kind in Data.PROPS:
+		names.append("prop_" + kind)
 	names.append_array(["proj_note", "proj_star"])
 	for n in names:
 		var path := "res://assets/art/%s.png" % n
 		if ResourceLoader.exists(path):
 			tex[n] = load(path)
+
+	for kind in Data.PROPS:
+		var t: Texture2D = tex.get("prop_" + kind)
+		if t == null:
+			continue
+		# A white silhouette preserves the cutout alpha during the hit flash.
+		var image := t.get_image()
+		if image.is_compressed() and image.decompress() != OK:
+			continue
+		image.clear_mipmaps()
+		image.convert(Image.FORMAT_RGBA8)
+		var pixels := image.get_data()
+		for i in range(0, pixels.size(), 4):
+			pixels[i] = 255
+			pixels[i + 1] = 255
+			pixels[i + 2] = 255
+		var mask := Image.create_from_data(image.get_width(), image.get_height(), false, Image.FORMAT_RGBA8, pixels)
+		prop_flash_tex[kind] = ImageTexture.create_from_image(mask)
 
 	for id in Data.WEAPONS:
 		var fallback := "res://assets/icons/%s.png" % id
@@ -471,7 +493,7 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 		"harvest_growth": 0, "harvest_paid": 0, "coins_earned": 0,
 		"p": {"pos": Data.ARENA_RECT.get_center(), "hp": float(Data.BASE_HP) + b["hp"], "inv": 0.0, "face": 1.0, "moving": false},
 		"weapons": [weapon_slot(starter, 1, price_of(Data.WEAPONS[starter]["price"], 1))],
-		"enemies": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
+		"enemies": [], "props": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
 		"particles": [], "shake": 0.0, "aim": 0.0, "visual_t": 0.0,
 		"offers": [], "items": {}, "item_perks": {}, "coin_carry": 0.0, "rerolls": 0, "msg": "",
 	}
@@ -530,11 +552,64 @@ func start_wave() -> void:
 		play_sfx("boss")
 	else:
 		play_sfx("wave_start")
+	spawn_props()
 	clear_ui()
 	choose_ground()
 	sync_music(true)
 	boss_banner_pending = run["wave"] == Data.WAVES
 	show_banner("RONDA %d" % run["wave"])
+
+
+# ------------------------------------------------------------------ loot props
+func spawn_props() -> void:
+	run["props"].clear()
+	if Data.wave_untimed(run["wave"]):
+		return
+	var bounds := Data.ARENA_RECT.grow(-120.0)
+	var count := 2 + floori(run["wave"] / 3.0)
+	var weights := PackedFloat32Array()
+	var kinds := Data.PROPS.keys()
+	for kind in kinds:
+		weights.append(Data.PROPS[kind]["weight"])
+	for i in count:
+		var kind: String = kinds[prop_rng.rand_weighted(weights)]
+		var t: Dictionary = Data.PROPS[kind]
+		for attempt in 32:
+			var pos := Vector2(prop_rng.randf_range(bounds.position.x, bounds.end.x), prop_rng.randf_range(bounds.position.y, bounds.end.y))
+			if pos.distance_to(bounds.get_center()) < 350.0:
+				continue
+			if run["props"].any(func(p): return pos.distance_to(p["pos"]) < 250.0):
+				continue
+			if run["spawn_warnings"].any(func(w): return pos.distance_to(w["enemy"]["pos"]) <= t["size"] + 25.0):
+				continue
+			# Negative IDs share projectile hit tracking without touching enemy IDs.
+			run["props"].append({"type": kind, "t": t, "id": -1 - i, "pos": pos, "hp": t["hp"], "flash": 0.0})
+			break
+
+
+func damage_prop(p: Dictionary, dmg: float, crit := false) -> void:
+	if p["hp"] <= 0.0:
+		return
+	p["hp"] -= dmg
+	p["flash"] = 0.12
+	var pos: Vector2 = p["pos"]
+	var t: Dictionary = p["t"]
+	play_sfx("hit")
+	emit_hit_sparks(pos, p["id"])
+	add_floater(pos - Vector2(0, t["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
+	if p["hp"] > 0.0:
+		return
+	run["props"].erase(p)
+	add_combat_fx({"kind": "puff", "pos": pos, "r": t["size"], "life": 0.3, "max": 0.3, "color": Color("e5aa6c")})
+	var loot: Array[Dictionary] = []
+	for i in t["coins"]:
+		loot.append({"v": t["coin"]})
+	for i in t["gems"]:
+		loot.append({"xp": t["xp"]})
+	if t["tamal"] > 0.0 and tamal_count() < Data.TAMAL_CAP and tamal_rng.randf() < t["tamal"]:
+		loot.append({"tamal": true})
+	for i in loot.size():
+		add_drop(pos + Vector2.from_angle(TAU * i / loot.size()) * 38.0, loot[i])
 
 
 # ------------------------------------------------------------------ enemies
@@ -751,7 +826,11 @@ func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary) -> v
 		return
 	var bonus: Dictionary = run["bonus"]
 	var crit := roll_chance(bonus["crit"])
-	damage_enemy(e, dmg * (2.0 if crit else 1.0), kb, crit)
+	dmg *= 2.0 if crit else 1.0
+	if e["id"] < 0:
+		damage_prop(e, dmg, crit)
+		return
+	damage_enemy(e, dmg, kb, crit)
 	if roll_chance(bonus["lifesteal"]):
 		heal_player(1.0)
 	if e["hp"] <= 0:
@@ -775,13 +854,17 @@ func weapon_damage(w: Dictionary) -> float:
 
 
 func nearest_enemy() -> Dictionary:
+	return nearest_target(run["enemies"])
+
+
+func nearest_target(targets: Array, reach := INF, melee := false) -> Dictionary:
 	var best_e := {}
 	var bd := 1e9
-	for e in run["enemies"]:
+	for e in targets:
 		if e["hp"] <= 0:
 			continue
 		var d: float = run["p"]["pos"].distance_to(e["pos"])
-		if d < bd:
+		if d < bd and d <= reach + (e["t"]["size"] if melee else 0.0):
 			bd = d
 			best_e = e
 	if best_e.is_empty():
@@ -793,24 +876,31 @@ func fire_weapons(dt: float) -> void:
 	var near := nearest_enemy()
 	var pp: Vector2 = run["p"]["pos"]
 	var aspd := maxf(0.1, 1.0 + run["bonus"]["atk_speed"])
-	var aim: float = PI if run["p"]["face"] < 0.0 else 0.0
-	if not near.is_empty():
-		aim = (near["e"]["pos"] - pp).angle()
-	run["aim"] = aim
+	var idle_aim: float = PI if run["p"]["face"] < 0.0 else 0.0
+	run["aim"] = idle_aim if near.is_empty() else (near["e"]["pos"] - pp).angle()
 	var slots: Array = run["weapons"]
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
 		slot["t"] -= dt
-		if slot["t"] > 0.0 or near.is_empty():
+		if slot["t"] > 0.0 or (near.is_empty() and run["props"].is_empty()):
 			continue
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot.get("tier", 1))
-		var target: Dictionary = near["e"]
-		if w["type"] == "melee":
-			if near["d"] > w["range"] + target["t"]["size"]:
+		var melee: bool = w["type"] == "melee"
+		var target := near
+		if target.is_empty() or target["d"] > w["range"] + (target["e"]["t"]["size"] if melee else 0.0):
+			target = nearest_target(run["props"], w["range"], melee)
+			# Do not retarget to scenery when a larger enemy still overlaps melee reach.
+			if not target.is_empty() and melee and not near.is_empty() and not nearest_target(run["enemies"], w["range"], true).is_empty():
 				continue
+		if target.is_empty():
+			continue
+		var aim: float = (target["e"]["pos"] - pp).angle()
+		if near.is_empty():
+			run["aim"] = aim
+		if melee:
 			slot["t"] = w["cd"] / aspd
 			var half := deg_to_rad(w["arc"] / 2.0)
-			for e in run["enemies"]:
+			for e in run["enemies"] + run["props"]:
 				if e["hp"] <= 0:
 					continue
 				var d: float = pp.distance_to(e["pos"])
@@ -824,8 +914,6 @@ func fire_weapons(dt: float) -> void:
 			slot["aim"] = aim
 			slot["swing"] = SWING_TIME
 		else:
-			if near["d"] > w["range"]:
-				continue
 			slot["t"] = w["cd"] / aspd
 			play_sfx("shoot")
 			slot["aim"] = aim
@@ -847,17 +935,20 @@ func explode_at(b: Dictionary) -> void:
 	if DisplayServer.get_name() != "headless":
 		run["shake"] = SHAKE_TIME
 	var hit := false
-	for e in run["enemies"]:
+	for e in run["enemies"] + run["props"]:
 		if e["hp"] > 0 and b["pos"].distance_to(e["pos"]) <= b["explode"] + e["t"]["size"]:
 			hit_with_weapon(e, b["dmg"], Vector2.ZERO, w)
-			hit = true
+			hit = hit or e["id"] > 0
 	if hit and w.has("heal_on_hit"):
 		heal_player(w["heal_on_hit"])
 
 
 func update_bullets(dt: float) -> void:
 	# Preserve the existing combat envelope relative to the arena, not the viewport.
+	if run["bullets"].is_empty():
+		return
 	var bounds := Data.ARENA_RECT.grow(Data.ARENA_PROJECTILE_MARGIN)
+	var targets: Array = run["enemies"] + run["props"]
 	for i in range(run["bullets"].size() - 1, -1, -1):
 		var b: Dictionary = run["bullets"][i]
 		b["age"] += dt
@@ -878,10 +969,10 @@ func update_bullets(dt: float) -> void:
 		if not b["returning"] and (b["left"] <= 0 or p != p.clamp(bounds.position, bounds.end)):
 			turn = returns
 			dead = not returns
-		for e in run["enemies"]:
+		for e in targets:
 			if dead:
 				break
-			if e["hp"] <= 0 or b["hit"].has(e["id"]) or p.distance_to(e["pos"]) > e["t"]["size"] + 6.0:
+			if e["hp"] <= 0 or p.distance_to(e["pos"]) > e["t"]["size"] + 6.0 or b["hit"].has(e["id"]):
 				continue
 			b["hit"].append(e["id"])
 			if b["explode"] > 0:
@@ -938,6 +1029,8 @@ func emit_hit_sparks(pos: Vector2, enemy_id: int) -> void:
 func advance_combat_visuals(dt: float) -> void:
 	run["visual_t"] += dt
 	run["shake"] = maxf(0.0, run["shake"] - dt)
+	for p in run["props"]:
+		p["flash"] = maxf(0.0, p["flash"] - dt)
 	for slot in run["weapons"]:
 		slot["swing"] = maxf(0.0, slot.get("swing", 0.0) - dt)
 		slot["recoil"] = maxf(0.0, slot.get("recoil", 0.0) - dt)
@@ -1492,6 +1585,7 @@ func end_wave() -> void:
 			collect_drop(d, false)
 	run["drops"] = []
 	run["enemies"] = []
+	run["props"].clear()
 	run["spawn_warnings"].clear()
 	run["bullets"] = []
 	run["enemy_bullets"] = []
@@ -1528,6 +1622,7 @@ func end_run(victory: bool) -> void:
 	Engine.time_scale = 1.0
 	paused = false
 	state = "over"
+	run["props"].clear()
 	boss_banner_pending = false
 	banner_panel.hide()
 	won = victory
@@ -3498,6 +3593,22 @@ func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 		draw_colored_polygon(vertices, color)
 
 
+func draw_prop(p: Dictionary, offset: Vector2) -> void:
+	var pos: Vector2 = p["pos"] + offset
+	var texture: Texture2D = tex.get("prop_" + p["type"])
+	if texture == null:
+		return
+	var flash: float = p["flash"] / 0.12
+	var at := pos + Vector2(sin(flash * 15.0) * flash * 6.0, 0.0)
+	var height := texture.get_height() * (1.0 + 0.07 * flash)
+	draw_sprite(texture, at, height, false, 0.0, Color.WHITE, false)
+	if flash > 0.0 and prop_flash_tex.has(p["type"]):
+		var size := texture.get_size() * (height / texture.get_height())
+		draw_texture_rect(prop_flash_tex[p["type"]], Rect2(at - size * 0.5, size), false, Color(1, 1, 1, flash * 0.85))
+	if p["hp"] < p["t"]["hp"]:
+		hud_bar(Rect2(pos + Vector2(-25, -texture.get_height() * 0.5 - 11), Vector2(50, 6)), p["hp"] / p["t"]["hp"], Color("ffc477"))
+
+
 func _draw() -> void:
 	if state != "wave" or run.is_empty():
 		return
@@ -3508,6 +3619,8 @@ func _draw() -> void:
 
 	# Only the combat plane shakes; the arena frame, HUD and menus stay fixed.
 	var offset := shake_offset()
+	for p in run["props"]:
+		draw_prop(p, offset)
 	for entry in run["spawn_warnings"]:
 		var at: Vector2 = entry["enemy"]["pos"] + offset
 		var remaining: float = entry["due"] - run["spawn_clock"]
@@ -3567,7 +3680,7 @@ func _draw() -> void:
 		var al: float = maxf(0.0, f["life"] / f["max"])
 		var pos: Vector2 = f["pos"] + offset
 		if f["kind"] == "puff":
-			draw_circle(pos, f["r"] * (1.4 - al * 0.6), Color(0.5, 0.8, 0.3, 0.5 * al))
+			draw_circle(pos, f["r"] * (1.4 - al * 0.6), Color(f.get("color", Color(0.5, 0.8, 0.3)), 0.5 * al))
 		else:
 			var radius: float = f["r"] * lerpf(0.22, 1.0, 1.0 - al * al)
 			var color: Color = f["color"]

@@ -5,6 +5,7 @@ var failures := 0
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
+# --props captures the destructible scenery, hit feedback and loot.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 func snap(name: String) -> void:
 	await process_frame
@@ -26,7 +27,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--new-enemies" in args:
+	if "--props" in args:
+		await snap_props(m)
+	elif "--new-enemies" in args:
 		await snap_new_enemies(m)
 	elif "--density" in args and "--arena" in args:
 		measure_density(m)
@@ -103,6 +106,7 @@ static func sample_density(m) -> Dictionary:
 	var screen := Rect2(Vector2.ZERO, Vector2(Data.W, Data.H))
 	for wave in [1, 5, 9]:
 		seed(950 + wave)
+		m.prop_rng.seed = 950 + wave
 		m.new_run("pastor", "pinas")
 		m.run["wave"] = wave - 1
 		m.start_wave()
@@ -119,6 +123,42 @@ static func sample_density(m) -> Dictionary:
 				warnings.append(m.run["spawn_warnings"].filter(func(entry): return visible.has_point(entry["enemy"]["pos"])).size())
 		samples[wave] = {"active": active, "warnings": warnings}
 	return samples
+
+
+func snap_props(m) -> void:
+	m.set_process(false)
+	m.new_run("pastor")
+	m.set_ground_variant(0)
+	m.prop_rng.seed = 567
+	var center: Vector2 = m.run["p"]["pos"]
+	var props := {}
+	for attempt in 20:
+		m.spawn_props()
+		for p in m.run["props"]:
+			props[p["type"]] = p
+		if props.size() == Data.PROPS.size():
+			break
+	if props.size() != Data.PROPS.size():
+		failures += 1
+		push_error("Could not stage all three loot props")
+		return
+	m.run["props"] = props.values()
+	props["crate"]["pos"] = center + Vector2(-260, 30)
+	props["pinata"]["pos"] = center + Vector2(15, -245)
+	props["basket"]["pos"] = center + Vector2(285, -30)
+	for i in m.run["props"].size():
+		m.run["props"][i]["id"] = -1 - i
+	m.spawn_enemy("zombie", "", center + Vector2(-200, -170))
+	m.damage_prop(props["crate"], 10.0)
+	m.damage_prop(props["pinata"], 12.0)
+	m.advance_combat_visuals(0.055)
+	props["pinata"]["flash"] = 0.0
+	m.advance_banner(3.0)
+	m.advance_banner(3.0)
+	await unpaused_snap(m, "game_props")
+	m.damage_prop(props["crate"], props["crate"]["hp"])
+	m.advance_combat_visuals(0.10)
+	await unpaused_snap(m, "game_prop_loot")
 
 
 func snap_new_enemies(m) -> void:

@@ -528,6 +528,8 @@ func _initialize() -> void:
 	m.save_best = false
 	root.add_child(m)
 	await process_frame
+	if m.has_method("spawn_props"):
+		m.prop_rng.seed = 2389
 	check(Data.CHARACTERS.size() == 5, "5 characters")
 	check(Data.WEAPONS.size() == 40, "40 weapons")
 	check(m.state == "menu", "scene starts at the menu")
@@ -682,6 +684,7 @@ func _initialize() -> void:
 	test_coin_reserve(m)
 	test_timed_enemy_cap(m)
 	await test_t24(m)
+	test_props(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -693,6 +696,193 @@ func _initialize() -> void:
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func test_props(m) -> void:
+	var expected := {
+		"crate": ["Caja", 30.0, 3, 2, 1, 1, 0.0, 5],
+		"pinata": ["Piñata", 45.0, 5, 2, 2, 2, 0.25, 2],
+		"basket": ["Canasta", 20.0, 2, 1, 1, 1, 0.60, 3],
+	}
+	var data_script: Script = Data
+	var catalog: Dictionary = data_script.get_script_constant_map().get("PROPS", {})
+	var art_ok := catalog.size() == expected.size()
+	for kind in expected:
+		var fields: Array = []
+		for key in ["name", "hp", "coins", "coin", "gems", "xp", "tamal", "weight"]:
+			fields.append(catalog.get(kind, {}).get(key))
+		art_ok = art_ok and fields == expected[kind] and not Data.ENEMIES.has(kind) and m.tex.get("prop_" + kind) is Texture2D
+	check(art_ok, "props: three configured kinds with imported static textures, separate from enemies")
+
+	m.new_run("pastor")
+	var counts: Array = []
+	var placement_ok := true
+	var cleared := true
+	var bounds := Data.ARENA_RECT.grow(-120.0)
+	for wave in range(1, 11):
+		var props: Array = m.run.get("props", [])
+		counts.append(props.size())
+		for i in props.size():
+			var pos: Vector2 = props[i]["pos"]
+			placement_ok = placement_ok and bounds.has_point(pos) and pos.distance_to(bounds.get_center()) >= 350.0
+			for j in i:
+				placement_ok = placement_ok and pos.distance_to(props[j]["pos"]) >= 250.0
+		m.end_wave()
+		cleared = cleared and m.run.has("props") and m.run["props"].is_empty() and m.run["drops"].is_empty()
+		if wave < 10:
+			m.start_wave()
+	check(counts == [2, 2, 3, 3, 3, 4, 4, 4, 5, 0], "props: count by round, no boss-round props")
+	check(counts[0] > 0 and placement_ok, "props: arena inset, center clearance and pairwise spacing")
+	check(cleared, "props: ending a round clears intact props without generating loot")
+
+	m.new_run("pastor", "machete_adobo")
+	seed(2761)
+	var next := randi()
+	seed(2761)
+	var combat_state: int = m.combat_rng.state
+	var tamal_state: int = m.tamal_rng.state
+	var ground_state: int = m.ground_rng.state
+	var music_state: int = m.music_rng.state
+	if m.has_method("spawn_props"):
+		m.spawn_props()
+	check(m.run.has("props") and randi() == next and m.combat_rng.state == combat_state and m.tamal_rng.state == tamal_state
+		and m.ground_rng.state == ground_state and m.music_rng.state == music_state, "props: placement leaves gameplay, tamal, ground and music RNG untouched")
+	var flags := {"warning": false, "melee": false, "shot": false, "pierce": false, "explosion": false,
+		"aim": false, "enemy": false, "movement": false, "pause": false, "restart": false, "loot": false, "cap": false}
+	if not m.run.get("props", []).is_empty():
+		flags = exercise_props(m, expected, flags)
+	for rule in flags:
+		check(flags[rule], "props: " + rule)
+
+
+func exercise_props(m, expected: Dictionary, flags: Dictionary) -> Dictionary:
+	var center := Data.ARENA_RECT.get_center()
+	var prop: Dictionary = m.run["props"][0]
+	var farther: Dictionary = m.run["props"][1]
+	# Replay the same placement stream with a warning at its first chosen point.
+	m.prop_rng.seed = 274
+	m.spawn_props()
+	var marked: Vector2 = m.run["props"][0]["pos"]
+	m.spawn_enemy("zombie", "", marked, true)
+	m.prop_rng.seed = 274
+	m.spawn_props()
+	flags["warning"] = not m.run["props"].is_empty() and m.run["props"].all(func(p): return p["pos"].distance_to(marked) > p["t"]["size"])
+	m.run["spawn_warnings"].clear()
+	m.run["props"] = [farther, prop]
+	prop["pos"] = center + Vector2(80, 0)
+	farther["pos"] = center + Vector2(-100, 0)
+	m.spawn_enemy("zombie", "", center + Vector2(0, -105))
+	var enemy: Dictionary = m.run["enemies"][0]
+	var hp: float = prop["hp"]
+	enemy["hp"] = 100.0
+	var enemy_hp: float = enemy["hp"]
+	m.fire_weapons(0.01)
+	var enemy_first: bool = enemy["hp"] < enemy_hp and prop["hp"] == hp
+	enemy["pos"] = center + Vector2(0, -600)
+	m.run["weapons"][0]["t"] = 0.0
+	var far_hp: float = farther["hp"]
+	m.run["bonus"]["crit"] = 1.0
+	prop["hp"] = 45.0
+	m.fire_weapons(0.01)
+	flags["aim"] = enemy_first and farther["hp"] == far_hp and is_zero_approx(m.run["weapons"][0]["aim"])
+	flags["melee"] = prop["hp"] == 17.0 and prop["flash"] > 0.0 and m.run["floaters"].back()["txt"] == "28!" and prop["pos"] == center + Vector2(80, 0)
+	m.run["bonus"]["crit"] = 0.0
+	for id in ["pistola_queso", "pinas", "bomba_salsa_roja"]:
+		prop["hp"] = 100.0
+		m.run["bullets"].clear()
+		m.run["weapons"] = [m.weapon_slot(id, 1, 0)]
+		m.fire_weapons(0.01)
+		if m.run["bullets"].is_empty():
+			continue
+		var bullet: Dictionary = m.run["bullets"][0]
+		m.update_bullets(80.0 / Data.WEAPONS[id]["speed"])
+		var hit: bool = prop["hp"] == 100.0 - Data.WEAPONS[id]["dmg"]
+		if id == "pinas":
+			m.update_bullets(0.0)
+			flags["pierce"] = hit and prop["hp"] == 80.0 and m.run["bullets"].size() == 1 and bullet["pierce"] == 4
+		elif id == "pistola_queso":
+			flags["shot"] = hit and m.run["bullets"].is_empty() and not prop.has("slow_left")
+		else:
+			flags["explosion"] = hit and m.run["bullets"].is_empty() and m.run["fx"].back()["kind"] == "boom"
+	m.run["weapons"].clear()
+	m.run["bullets"].clear()
+	prop["hp"] = hp
+	prop["pos"] = center
+	var player: Dictionary = m.run["p"]
+	var player_hp: float = player["hp"]
+	m.boss_aoe(center, 90.0, 10.0)
+	var area_hit: bool = player["hp"] < player_hp
+	player["inv"] = 0.0
+	player_hp = player["hp"]
+	m.add_enemy_bullet(center - Vector2(20, 0), Vector2.RIGHT, 100.0, 10.0, "note")
+	m.update_enemy_bullets(0.2)
+	flags["enemy"] = area_hit and player["hp"] < player_hp and m.run["enemy_bullets"].is_empty() and prop["hp"] == hp
+	m.run["spawn_t"] = 999.0
+	enemy["pos"] = center - Vector2(0, 30)
+	enemy["kb"] = Vector2.ZERO
+	player["pos"] = center + Vector2(0, 120)
+	m.step(0.6, Vector2.ZERO)
+	flags["movement"] = enemy["pos"].y > center.y
+	player["pos"] = center - Vector2(30, 0)
+	m.step(0.3, Vector2.RIGHT)
+	flags["movement"] = flags["movement"] and player["pos"].x > center.x
+	prop["flash"] = 0.12
+	m.set_run_paused(true)
+	m.step(1.0, Vector2.ZERO)
+	flags["pause"] = prop["flash"] == 0.12 and prop["hp"] == hp
+	m.restart_from_pause()
+	flags["restart"] = m.run["wave"] == 1 and not m.paused and m.run["props"].size() == 2 and not m.run["props"].has(prop) and m.run["drops"].is_empty()
+
+	var tested := {}
+	var cap_ok := true
+	m.prop_rng.seed = 567
+	for attempt in 20:
+		m.spawn_props()
+		for p in m.run["props"].duplicate():
+			var kind: String = p["type"]
+			if tested.has(kind):
+				continue
+			var rules: Array = expected[kind]
+			m.run["drops"].clear()
+			var roller := RandomNumberGenerator.new()
+			for candidate in 32:
+				roller.seed = candidate
+				if roller.randf() < 0.25:
+					break
+			m.tamal_rng.seed = roller.seed
+			var kills: int = m.run["kills"]
+			m.damage_prop(p, p["hp"])
+			var drops: Array = m.run["drops"]
+			var coins := drops.filter(func(d): return d.get("v") == rules[3])
+			var gems := drops.filter(func(d): return d.get("xp") == rules[5])
+			var heals: int = int(rules[6] > 0.0)
+			tested[kind] = coins.size() == rules[2] and gems.size() == rules[4] and m.tamal_count() == heals \
+				and drops.size() == coins.size() + gems.size() + heals and not m.run["props"].has(p) and m.run["kills"] == kills \
+				and drops.all(func(d): return is_equal_approx(d["pos"].distance_to(p["pos"]), 38.0))
+			if not coins.is_empty():
+				var coin: Dictionary = coins[0]
+				var purse: int = m.run["coins"]
+				m.run["bonus"]["coin_gain"] = 0.5
+				m.run["coin_reserve"] = coin["v"]
+				m.run["p"]["pos"] = coin["pos"]
+				m.run["spawn_t"] = 999.0
+				m.run["weapons"].clear()
+				m.step(0.0, Vector2.ZERO)
+				tested[kind] = tested[kind] and m.run["coins"] == purse + 3 * coin["v"] and m.run["coin_reserve"] == 0 and not drops.has(coin)
+			if heals:
+				while m.tamal_count() < Data.TAMAL_CAP:
+					m.add_drop(center, {"tamal": true})
+				m.tamal_rng.seed = roller.seed
+				var rng_state: int = m.tamal_rng.state
+				p["hp"] = rules[1]
+				m.run["props"].append(p)
+				m.damage_prop(p, p["hp"])
+				cap_ok = cap_ok and m.tamal_count() == Data.TAMAL_CAP and m.tamal_rng.state == rng_state
+		if tested.size() == expected.size():
+			break
+	flags["loot"] = tested.size() == expected.size() and not tested.values().has(false)
+	flags["cap"] = tested.has("pinata") and tested.has("basket") and cap_ok
+	return flags
+
 
 func screen_has_label(m, caption: String) -> bool:
 	return m.screen_ui.find_children("*", "Label", true, false).any(func(label): return label.text == caption)

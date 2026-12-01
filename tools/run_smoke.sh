@@ -3,7 +3,8 @@
 # Usage: bash tools/run_smoke.sh
 # Godot executable: $GODOT_BIN, else `godot` on PATH, else the Windows launcher in %USERPROFILE%\.godot-bin.
 cd "$(dirname "$0")/.." || exit 1
-LOG="$(mktemp "${TMPDIR:-/tmp}/brochacho_smoke.XXXXXX")"
+mkdir -p "${TMPDIR:-/tmp}" 2>/dev/null
+LOG="$(mktemp "${TMPDIR:-/tmp}/brochacho_smoke.XXXXXX" 2>/dev/null || mktemp ./brochacho_smoke.XXXXXX)"
 ARGS=(--headless --path . --script res://tests/smoke.gd)
 if [ -n "${GODOT_BIN:-}" ]; then
 	timeout 1500 "$GODOT_BIN" "${ARGS[@]}" > "$LOG" 2>&1

@@ -161,6 +161,12 @@ const PROJECTILE_COLORS := {
 	"dardos_canela": Color("edab72"), "boomerang_churro": Color("eeb87b"),
 }
 
+const PROPS := {
+	"crate": {"name": "Caja", "hp": 30.0, "coins": 3, "coin": 2, "gems": 1, "xp": 1, "tamal": 0.0, "weight": 5, "size": 58.0},
+	"basket": {"name": "Canasta", "hp": 20.0, "coins": 2, "coin": 1, "gems": 1, "xp": 1, "tamal": 0.60, "weight": 3, "size": 55.0},
+	"pinata": {"name": "Piñata", "hp": 45.0, "coins": 5, "coin": 2, "gems": 2, "xp": 2, "tamal": 0.25, "weight": 2, "size": 55.0},
+}
+
 const ENEMIES := {
 	"zombie": {"name": "Zombi", "hp": 12.0, "speed": 70.0, "dmg": 5, "size": 16.0, "coin": 1, "xp": 1},
 	"runner": {"name": "Corredor", "hp": 7.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
