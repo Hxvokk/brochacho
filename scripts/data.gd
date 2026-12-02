@@ -2,11 +2,63 @@ extends RefCounted
 # Brochacho - game data (characters, weapons, enemies, items).
 # Edit the numbers here to rebalance the game.
 
-const W := 960
-const H := 640
-const ARENA_RECT := Rect2(164, 92, 632, 504)
+const W := 1920
+const H := 1080
+# Night-market texture margins in source pixels (left, top, right, bottom).
+const UI_PANEL_MARGINS := Vector4i(66, 66, 66, 66)
+const UI_BUTTON_MARGINS := Vector4i(44, 19, 44, 19)
+# liston_ronda.png (248×80), shared by blue titles and their red recolor.
+# Gold trim midpoint: y=22.5 at x=124, y≈32.5 at x=48/200. Keep 5 px inside those folds.
+const SCREEN_RIBBON_CENTER := 22.5
+const SCREEN_RIBBON_INK_HEIGHT := 31.0  # 39 px between the gold trim centers, less 4 px per edge.
+const SCREEN_RIBBON_SAG := 10.0
+const SCREEN_RIBBON_SAG_RADIUS := 76.0
+const SCREEN_RIBBON_SAFE_RADIUS := 71.0
+# Straight inner opening, normalized to the trimmed lotería frame.
+const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
+# Baked badge and ribbon bounds (including their trim and folded ends).
+const UI_CARD_BADGE := Rect2(0.04, 0.025, 0.20, 0.14)
+# Centroid of the opaque cream pixels in the badge on lottery_frame.png (568×880).
+const UI_CARD_BADGE_CENTER := Vector2(79.32 / 568.0, 85.43 / 880.0)
+const UI_CARD_RIBBON := Rect2(0.10, 0.81, 0.80, 0.16)
+# Cream scroll centerline: y=811 at x=284, y≈796 at x=144 and 424. Source pixels.
+const UI_CARD_SCROLL_CENTER := 811.0
+const UI_CARD_SCROLL_SAG := -15.0
+const UI_CARD_SCROLL_RADIUS := 140.0
+const UI_CARD_SCROLL_INK_HEIGHT := 40.0
+const UI_CARD_ART_GAP := 0.002
+# Measured on the trimmed HUD exports (source pixels, left/top/right/bottom).
+const HUD_MARGINS := {"health_panel": Vector4i(27, 29, 27, 29),
+	"round_panel": Vector4i(45, 50, 45, 50), "chain_panel": Vector4i(19, 29, 19, 29),
+	"bar_frame": Vector4i(26, 19, 26, 19)}
+const HUD_AREAS := {"bar_frame": Rect2(20, 18, 600, 29), # Straight fill inside the curved ends.
+	"level_badge": Rect2(9, 10, 26, 28), # Baked-in star; keep the label clear of it.
+	"round_ribbon": Rect2(51, 13, 146, 28), "round_panel": Rect2(39, 58, 222, 102)}
+# Inner text widths of the flat HUD fallback, in its own design coordinates.
+const LEGACY_HUD_TEXT_WIDTHS := {"health": 126.0, "xp": 126.0, "wallet": 100.0, "score": 125.0, "round": 124.0}
+# Measured after trimming and resizing, in texture pixels (left/top/right/bottom).
+const SHOP_MARGINS := {"header": Vector4i(47, 43, 47, 43),
+	"gold_button": Vector4i(76, 18, 76, 18), "bronze_button": Vector4i(26, 13, 26, 13),
+	"lock_button": Vector4i(20, 6, 20, 6), "price": Vector4i(20, 12, 20, 12),
+	"stats_panel": Vector4i(44, 44, 44, 44), "active_tab": Vector4i(36, 10, 36, 7),
+	"inactive_tab": Vector4i(28, 10, 28, 7), "inventory_panel": Vector4i(25, 18, 25, 18),
+	"class_strip": Vector4i(20, 17, 20, 17), "class_chip": Vector4i(18, 6, 18, 6)}
+# Safe interiors of the aligned 330×500 frames and centers of the lock and price.
+const SHOP_CARD_AREAS := {"tab": Rect2(0.32, 0.008, 0.36, 0.080),
+	"icon": Rect2(0.10, 0.095, 0.80, 0.370), "parchment": Rect2(0.075, 0.473, 0.85, 0.370),
+	"lock": Vector2(0.5, 0.91), "price": Vector2(0.5, 1.00)}
+const ARENA_RECT := Rect2(0, 0, 2000, 1500)
 const ARENA_PLAYER_MARGIN := 48.0
-const ARENA_ENTRY_GAP := 24.0
+const ARENA_PROJECTILE_MARGIN := 48.0
+const ARENA_SPAWN_INSET := 60.0
+const ARENA_SPAWN_MIN := 450.0
+const ARENA_SPAWN_MAX := 1000.0
+const ARENA_SPAWN_WARNING := 0.6
+const ARENA_SPAWN_BOOST := 2.75
+const CAMERA_ZOOM := 1.0
+const ENTITY_VISUAL_SCALE := 1.2
+const BOSS_ROUND_ENEMY_CAP := 70
+const TIMED_ROUND_ENEMY_CAP := 120
 const WAVES := 10
 const BASE_HP := 50
 const BASE_SPEED := 210.0
@@ -17,12 +69,18 @@ const TAMAL_HEAL := 0.15
 const TAMAL_CAP := 3
 
 const DANGER := [
-	{"hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false,
-		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis."},
-	{"hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false,
-		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos."},
-	{"hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true,
-		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3."},
+	{"name": "Suave", "hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false, "prop_mult": 1.0, "heal_mult": 1.0,
+		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis.\nObjetos del mapa: ×1\nCuración: tamales ×1"},
+	{"name": "Jalapeño", "hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false, "prop_mult": 0.85, "heal_mult": 1.0,
+		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos.\nObjetos del mapa: ×0,85\nCuración: tamales ×1"},
+	{"name": "Serrano", "hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true, "prop_mult": 0.7, "heal_mult": 1.0,
+		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3.\nObjetos del mapa: ×0,7\nCuración: tamales ×1"},
+	{"name": "De árbol", "hp": 1.75, "damage": 1.75, "count": 1.6, "elites": true, "elite_every": 8, "prop_mult": 0.5, "heal_mult": 1.0,
+		"desc": "+75 % de vida y daño de enemigos.\n+60 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 8 apariciones.\nObjetos del mapa: ×0,5\nCuración: tamales ×1"},
+	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2, "prop_mult": 0.0, "heal_mult": 0.5,
+		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefes: +20 % de vida adicional.\nObjetos del mapa: ×0\nCuración: tamales ×0,5"},
+	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5, "prop_mult": 0.0, "heal_mult": 0.0,
+		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefes: +50 % de vida adicional.\nSin tamales ni objetos del mapa."},
 ]
 const ELITE := {"first_wave": 3, "every": 10, "hp": 2.5, "damage": 1.5,
 	"size": 1.35, "coins": 2, "xp": 2, "tint": Color("e99bfd")}
@@ -40,85 +98,119 @@ static func pick_variant(count: int, previous: int, roll: float) -> int:
 	var index := int(roll * (count - 1))
 	return index + 1 if index >= previous else index
 
-static func wave_time(n: int) -> float:
-	return 20.0 + min(n, 5) * 2.0
+const WAVE_TIME := 60.0
+const SPAWN_PACE := 1.4   # spawn interval multiplier that keeps 60 s rounds from tripling the enemy count (not applied to the boss round)
 
-# First batch at 0.5 s: about 26 spawns in round 1 and 127 (including
-# the boss and its six escorts) in round 10. Hordes add a one-time burst.
+# Every round lasts one minute, except the boss round, which ends only when the boss dies.
+static func wave_time(_n: int) -> float:
+	return WAVE_TIME
+
+static func wave_untimed(n: int) -> bool:
+	return n >= WAVES
+
+# First batch at 0.5 s. The arena boost applies to timed batches in main.gd;
+# the boss round keeps its base batch size. Hordes add a one-time burst.
 static func spawn_params(n: int) -> Dictionary:
 	var round_index := clampi(n, 1, WAVES)
+	var mix := ["zombie"] if round_index == 1 else (
+		["zombie", "zombie", "runner"] if round_index == 2 else (
+		["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"]))
+	if round_index >= 3:
+		mix.append("swarm")
+	if round_index >= 4:
+		mix.append("spitter")
+	if round_index >= 5:
+		mix.append("armored")
+	for type in ENEMIES:
+		if round_index >= ENEMIES[type].get("first_wave", INF):
+			mix.append(type)
 	return {
-		"interval": 0.84 - (round_index - 1) * 0.038,
+		"interval": (0.84 - (round_index - 1) * 0.038) * (1.0 if wave_untimed(round_index) else SPAWN_PACE),
 		"batch": 2 if round_index >= 5 else 1,
 		"horde": round_index + 3 if round_index in [3, 6, 9] else 0,
 		"hp": 1.0 + (round_index - 1) * 0.18,
 		"damage": 1.0 + (round_index - 1) * 0.04,
-		"mix": ["zombie"] if round_index == 1 else (
-			["zombie", "zombie", "runner"] if round_index == 2 else (
-			["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"])),
+		"mix": mix,
 	}
 
 
+const MENU_CARD_PERIOD := 30.0
+
 const CHARACTERS := [
-	{"id": "pastor", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
-	{"id": "burrito", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
-	{"id": "churro", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
-	{"id": "elote", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
-	{"id": "quesadilla", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
+	{"id": "pastor", "card_title": "EL TACO AL PASTOR", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
+	{"id": "burrito", "card_title": "EL BURRITO TANQUE", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
+	{"id": "churro", "card_title": "EL CHURRO VELOZ", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
+	{"id": "elote", "card_title": "EL ELOTE FRANCOTIRADOR", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
+	{"id": "quesadilla", "card_title": "LA QUESADILLA CURATIVA", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
 ]
+
+const WEAPON_CLASSES := {
+	"utensilios": {"id": "utensilios", "name": "Utensilios", "emoji": "🍴", "color": Color("ffd17d"), "desc": "Herramientas de cocina.",
+		"stat": "melee_dmg", "bonuses": {2: 0.06, 4: 0.12, 6: 0.20}},
+	"picantes": {"id": "picantes", "name": "Picantes", "emoji": "🌶️", "color": Color("ff9a83"), "desc": "Especias, llamas y explosiones.",
+		"stat": "crit", "bonuses": {2: 0.04, 4: 0.08, 6: 0.12}},
+	"callejeras": {"id": "callejeras", "name": "Callejeras", "emoji": "🌮", "color": Color("8adcf3"), "desc": "Proyectiles de comida callejera.",
+		"stat": "ranged_dmg", "bonuses": {2: 0.06, 4: 0.12, 6: 0.20}},
+	"pesadas": {"id": "pesadas", "name": "Pesadas", "emoji": "🔨", "color": Color("e2b7ff"), "desc": "Armas de gran impacto.",
+		"stat": "armor", "bonuses": {2: 2.0, 4: 4.0, 6: 7.0}},
+	"curativas": {"id": "curativas", "name": "Curativas", "emoji": "🧀", "color": Color("9be5ae"), "desc": "Queso y armas de apoyo.",
+		"stat": "regen", "bonuses": {2: 1.0, 4: 2.0, 6: 3.0}},
+	"veloces": {"id": "veloces", "name": "Veloces", "emoji": "⚡", "color": Color("f9e677"), "desc": "Filos ágiles y fuego rápido.",
+		"stat": "atk_speed", "bonuses": {2: 0.05, 4: 0.10, 6: 0.16}},
+}
 
 # melee: range (px), arc (degrees), kb = knockback
 # ranged: speed (px/s), pellets, spread (deg), pierce, explode (radius), range (px)
 const WEAPONS := {
 	# pastor: melee, then ranged.
-	"cuchillo": {"id": "cuchillo", "name": "Cuchillo de Trompo", "emoji": "🔪", "owner": "pastor", "type": "melee", "dmg": 8.0, "cd": 0.45, "range": 75.0, "arc": 40.0, "kb": 60.0, "price": 20},
-	"machete_adobo": {"id": "machete_adobo", "name": "Machete de Adobo", "emoji": "🗡️", "owner": "pastor", "type": "melee", "dmg": 14.0, "cd": 0.65, "range": 92.0, "arc": 55.0, "kb": 90.0, "price": 32},
-	"trompo_giratorio": {"id": "trompo_giratorio", "name": "Trompo Giratorio", "emoji": "🌮", "owner": "pastor", "type": "melee", "dmg": 10.0, "cd": 0.85, "range": 85.0, "arc": 360.0, "kb": 90.0, "price": 36},
-	"hacha_carnicero": {"id": "hacha_carnicero", "name": "Hacha de Carnicero", "emoji": "🪓", "owner": "pastor", "type": "melee", "dmg": 24.0, "cd": 1.12, "range": 80.0, "arc": 75.0, "kb": 150.0, "price": 38},
-	"pinas": {"id": "pinas", "name": "Lanzapiñas", "emoji": "🍍", "owner": "pastor", "type": "ranged", "dmg": 20.0, "cd": 1.2, "speed": 340.0, "pellets": 1, "spread": 0.0, "pierce": 5, "explode": 0.0, "range": 500.0, "price": 38},
-	"bomba_salsa_roja": {"id": "bomba_salsa_roja", "name": "Bomba de Salsa Roja", "emoji": "🌶️", "owner": "pastor", "type": "ranged", "dmg": 14.0, "cd": 1.25, "speed": 390.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 68.0, "range": 450.0, "price": 38},
-	"dardos_cilantro": {"id": "dardos_cilantro", "name": "Dardos de Cilantro", "emoji": "🥢", "owner": "pastor", "type": "ranged", "dmg": 4.0, "cd": 0.18, "speed": 560.0, "pellets": 1, "spread": 4.0, "pierce": 0, "explode": 0.0, "range": 350.0, "price": 29},
-	"escopeta_tortillas": {"id": "escopeta_tortillas", "name": "Escopeta de Tortillas", "emoji": "🫓", "owner": "pastor", "type": "ranged", "dmg": 5.0, "cd": 0.85, "speed": 490.0, "pellets": 5, "spread": 20.0, "pierce": 0, "explode": 0.0, "range": 330.0, "price": 33},
+	"cuchillo": {"id": "cuchillo", "name": "Cuchillo de Trompo", "emoji": "🔪", "owner": "pastor", "class": "utensilios", "type": "melee", "anim": "thrust", "dmg": 8.0, "cd": 0.45, "range": 75.0, "arc": 40.0, "kb": 60.0, "price": 20},
+	"machete_adobo": {"id": "machete_adobo", "name": "Machete de Adobo", "emoji": "🗡️", "owner": "pastor", "class": "picantes", "type": "melee", "anim": "swing", "dmg": 14.0, "cd": 0.65, "range": 92.0, "arc": 55.0, "kb": 90.0, "price": 32},
+	"trompo_giratorio": {"id": "trompo_giratorio", "name": "Trompo Giratorio", "emoji": "🌮", "owner": "pastor", "class": "utensilios", "type": "melee", "anim": "spin", "dmg": 10.0, "cd": 0.85, "range": 85.0, "arc": 360.0, "kb": 90.0, "price": 36},
+	"hacha_carnicero": {"id": "hacha_carnicero", "name": "Hacha de Carnicero", "emoji": "🪓", "owner": "pastor", "class": "pesadas", "type": "melee", "anim": "swing", "dmg": 24.0, "cd": 1.12, "range": 80.0, "arc": 75.0, "kb": 150.0, "price": 38},
+	"pinas": {"id": "pinas", "name": "Lanzapiñas", "emoji": "🍍", "owner": "pastor", "class": "callejeras", "type": "ranged", "dmg": 20.0, "cd": 1.2, "speed": 340.0, "pellets": 1, "spread": 0.0, "pierce": 5, "explode": 0.0, "range": 500.0, "price": 38},
+	"bomba_salsa_roja": {"id": "bomba_salsa_roja", "name": "Bomba de Salsa Roja", "emoji": "🌶️", "owner": "pastor", "class": "picantes", "type": "ranged", "dmg": 14.0, "cd": 1.25, "speed": 390.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 68.0, "range": 450.0, "price": 38},
+	"dardos_cilantro": {"id": "dardos_cilantro", "name": "Dardos de Cilantro", "emoji": "🥢", "owner": "pastor", "class": "callejeras", "type": "ranged", "dmg": 4.0, "cd": 0.18, "speed": 560.0, "pellets": 1, "spread": 4.0, "pierce": 0, "explode": 0.0, "range": 350.0, "price": 29},
+	"escopeta_tortillas": {"id": "escopeta_tortillas", "name": "Escopeta de Tortillas", "emoji": "🫓", "owner": "pastor", "class": "callejeras", "type": "ranged", "dmg": 5.0, "cd": 0.85, "speed": 490.0, "pellets": 5, "spread": 20.0, "pierce": 0, "explode": 0.0, "range": 330.0, "price": 33},
 
 	# burrito: melee, then ranged.
-	"sarten": {"id": "sarten", "name": "Sartén de Hierro", "emoji": "🍲", "owner": "burrito", "type": "melee", "dmg": 12.0, "cd": 0.8, "range": 78.0, "arc": 130.0, "kb": 200.0, "price": 32},
-	"martillo_molcajete": {"id": "martillo_molcajete", "name": "Martillo de Molcajete", "emoji": "🔨", "owner": "burrito", "type": "melee", "dmg": 24.0, "cd": 1.3, "range": 86.0, "arc": 80.0, "kb": 200.0, "price": 40},
-	"rodillo": {"id": "rodillo", "name": "Rodillo de Acero", "emoji": "🥢", "owner": "burrito", "type": "melee", "dmg": 16.0, "cd": 0.8, "range": 105.0, "arc": 60.0, "kb": 130.0, "price": 34},
-	"escudo_picos": {"id": "escudo_picos", "name": "Escudo con Picos", "emoji": "🛡️", "owner": "burrito", "type": "melee", "dmg": 10.0, "cd": 0.95, "range": 72.0, "arc": 90.0, "kb": 100.0, "price": 34, "stun": 0.8},
-	"frijolera": {"id": "frijolera", "name": "Escopeta de Frijoles", "emoji": "🫘", "owner": "burrito", "type": "ranged", "dmg": 4.0, "cd": 0.9, "speed": 480.0, "pellets": 5, "spread": 30.0, "pierce": 0, "explode": 0.0, "range": 300.0, "price": 30},
-	"canon_arroz": {"id": "canon_arroz", "name": "Cañón de Arroz", "emoji": "🍚", "owner": "burrito", "type": "ranged", "dmg": 24.0, "cd": 1.3, "speed": 340.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 100.0, "range": 480.0, "price": 40},
-	"lanzaollas": {"id": "lanzaollas", "name": "Lanzaollas", "emoji": "🍲", "owner": "burrito", "type": "ranged", "dmg": 12.0, "cd": 0.85, "speed": 430.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 52.0, "range": 420.0, "price": 36},
-	"ametralladora_frijoles": {"id": "ametralladora_frijoles", "name": "Ametralladora de Frijoles", "emoji": "🫘", "owner": "burrito", "type": "ranged", "dmg": 3.0, "cd": 0.14, "speed": 550.0, "pellets": 1, "spread": 6.0, "pierce": 0, "explode": 0.0, "range": 390.0, "price": 33},
+	"sarten": {"id": "sarten", "name": "Sartén de Hierro", "emoji": "🍲", "owner": "burrito", "class": "utensilios", "type": "melee", "anim": "swing", "dmg": 12.0, "cd": 0.8, "range": 78.0, "arc": 130.0, "kb": 200.0, "price": 32},
+	"martillo_molcajete": {"id": "martillo_molcajete", "name": "Martillo de Molcajete", "emoji": "🔨", "owner": "burrito", "class": "pesadas", "type": "melee", "anim": "swing", "dmg": 24.0, "cd": 1.3, "range": 86.0, "arc": 80.0, "kb": 200.0, "price": 40},
+	"rodillo": {"id": "rodillo", "name": "Rodillo de Acero", "emoji": "🥢", "owner": "burrito", "class": "utensilios", "type": "melee", "anim": "thrust", "dmg": 16.0, "cd": 0.8, "range": 105.0, "arc": 60.0, "kb": 130.0, "price": 34},
+	"escudo_picos": {"id": "escudo_picos", "name": "Escudo con Picos", "emoji": "🛡️", "owner": "burrito", "class": "pesadas", "type": "melee", "anim": "swing", "dmg": 10.0, "cd": 0.95, "range": 72.0, "arc": 90.0, "kb": 100.0, "price": 34, "stun": 0.8},
+	"frijolera": {"id": "frijolera", "name": "Escopeta de Frijoles", "emoji": "🫘", "owner": "burrito", "class": "callejeras", "type": "ranged", "dmg": 4.0, "cd": 0.9, "speed": 480.0, "pellets": 5, "spread": 30.0, "pierce": 0, "explode": 0.0, "range": 300.0, "price": 30},
+	"canon_arroz": {"id": "canon_arroz", "name": "Cañón de Arroz", "emoji": "🍚", "owner": "burrito", "class": "pesadas", "type": "ranged", "dmg": 24.0, "cd": 1.3, "speed": 340.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 100.0, "range": 480.0, "price": 40},
+	"lanzaollas": {"id": "lanzaollas", "name": "Lanzaollas", "emoji": "🍲", "owner": "burrito", "class": "picantes", "type": "ranged", "dmg": 12.0, "cd": 0.85, "speed": 430.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 52.0, "range": 420.0, "price": 36},
+	"ametralladora_frijoles": {"id": "ametralladora_frijoles", "name": "Ametralladora de Frijoles", "emoji": "🫘", "owner": "burrito", "class": "veloces", "type": "ranged", "dmg": 3.0, "cd": 0.14, "speed": 550.0, "pellets": 1, "spread": 6.0, "pierce": 0, "explode": 0.0, "range": 390.0, "price": 33},
 
 	# churro: melee, then ranged.
-	"cuchillas_gemelas": {"id": "cuchillas_gemelas", "name": "Cuchillas Gemelas", "emoji": "🔪", "owner": "churro", "type": "melee", "dmg": 7.0, "cd": 0.33, "range": 77.0, "arc": 80.0, "kb": 70.0, "price": 22},
-	"latigo_churro": {"id": "latigo_churro", "name": "Látigo de Churro", "emoji": "🥖", "owner": "churro", "type": "melee", "dmg": 13.0, "cd": 0.7, "range": 112.0, "arc": 30.0, "kb": 90.0, "price": 34},
-	"katana_caramelo": {"id": "katana_caramelo", "name": "Katana de Caramelo", "emoji": "🗡️", "owner": "churro", "type": "melee", "dmg": 12.0, "cd": 0.52, "range": 91.0, "arc": 66.0, "kb": 85.0, "price": 32},
-	"garras_canela": {"id": "garras_canela", "name": "Garras de Canela", "emoji": "🐾", "owner": "churro", "type": "melee", "dmg": 4.0, "cd": 0.22, "range": 68.0, "arc": 50.0, "kb": 60.0, "price": 27},
-	"shuriken_azucar": {"id": "shuriken_azucar", "name": "Shuriken de Azúcar", "emoji": "⭐", "owner": "churro", "type": "ranged", "dmg": 5.0, "cd": 0.48, "speed": 520.0, "pellets": 3, "spread": 15.0, "pierce": 0, "explode": 0.0, "range": 360.0, "price": 33},
-	"dardos_canela": {"id": "dardos_canela", "name": "Dardos de Canela", "emoji": "🥢", "owner": "churro", "type": "ranged", "dmg": 3.0, "cd": 0.12, "speed": 570.0, "pellets": 1, "spread": 6.0, "pierce": 0, "explode": 0.0, "range": 345.0, "price": 34},
-	"boomerang_churro": {"id": "boomerang_churro", "name": "Boomerang de Churro", "emoji": "🥖", "owner": "churro", "type": "ranged", "dmg": 9.0, "cd": 0.8, "speed": 430.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 0.0, "range": 320.0, "price": 37, "returns": true},
-	"ballesta_ligera": {"id": "ballesta_ligera", "name": "Ballesta Ligera", "emoji": "🏹", "owner": "churro", "type": "ranged", "dmg": 10.0, "cd": 0.55, "speed": 600.0, "pellets": 1, "spread": 0.0, "pierce": 2, "explode": 0.0, "range": 470.0, "price": 35},
+	"cuchillas_gemelas": {"id": "cuchillas_gemelas", "name": "Cuchillas Gemelas", "emoji": "🔪", "owner": "churro", "class": "veloces", "type": "melee", "anim": "thrust", "dmg": 7.0, "cd": 0.33, "range": 77.0, "arc": 80.0, "kb": 70.0, "price": 22},
+	"latigo_churro": {"id": "latigo_churro", "name": "Látigo de Churro", "emoji": "🥖", "owner": "churro", "class": "veloces", "type": "melee", "anim": "thrust", "dmg": 13.0, "cd": 0.7, "range": 112.0, "arc": 30.0, "kb": 90.0, "price": 34},
+	"katana_caramelo": {"id": "katana_caramelo", "name": "Katana de Caramelo", "emoji": "🗡️", "owner": "churro", "class": "veloces", "type": "melee", "anim": "thrust", "dmg": 12.0, "cd": 0.52, "range": 91.0, "arc": 66.0, "kb": 85.0, "price": 32},
+	"garras_canela": {"id": "garras_canela", "name": "Garras de Canela", "emoji": "🐾", "owner": "churro", "class": "veloces", "type": "melee", "anim": "thrust", "dmg": 4.0, "cd": 0.22, "range": 68.0, "arc": 50.0, "kb": 60.0, "price": 27},
+	"shuriken_azucar": {"id": "shuriken_azucar", "name": "Shuriken de Azúcar", "emoji": "⭐", "owner": "churro", "class": "callejeras", "type": "ranged", "dmg": 5.0, "cd": 0.48, "speed": 520.0, "pellets": 3, "spread": 15.0, "pierce": 0, "explode": 0.0, "range": 360.0, "price": 33},
+	"dardos_canela": {"id": "dardos_canela", "name": "Dardos de Canela", "emoji": "🥢", "owner": "churro", "class": "picantes", "type": "ranged", "dmg": 3.0, "cd": 0.12, "speed": 570.0, "pellets": 1, "spread": 6.0, "pierce": 0, "explode": 0.0, "range": 345.0, "price": 34},
+	"boomerang_churro": {"id": "boomerang_churro", "name": "Boomerang de Churro", "emoji": "🥖", "owner": "churro", "class": "veloces", "type": "ranged", "dmg": 9.0, "cd": 0.8, "speed": 430.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 0.0, "range": 320.0, "price": 37, "returns": true},
+	"ballesta_ligera": {"id": "ballesta_ligera", "name": "Ballesta Ligera", "emoji": "🏹", "owner": "churro", "class": "callejeras", "type": "ranged", "dmg": 10.0, "cd": 0.55, "speed": 600.0, "pellets": 1, "spread": 0.0, "pierce": 2, "explode": 0.0, "range": 470.0, "price": 35},
 
 	# elote: melee, then ranged.
-	"maza_espinosa": {"id": "maza_espinosa", "name": "Maza Espinosa", "emoji": "🔨", "owner": "elote", "type": "melee", "dmg": 24.0, "cd": 1.12, "range": 85.0, "arc": 90.0, "kb": 200.0, "price": 38},
-	"dagas_mazorca": {"id": "dagas_mazorca", "name": "Dagas de Mazorca", "emoji": "🔪", "owner": "elote", "type": "melee", "dmg": 7.0, "cd": 0.32, "range": 72.0, "arc": 42.0, "kb": 60.0, "price": 26},
-	"hoz_maiz": {"id": "hoz_maiz", "name": "Hoz de Maíz", "emoji": "🌽", "owner": "elote", "type": "melee", "dmg": 13.0, "cd": 0.73, "range": 88.0, "arc": 125.0, "kb": 105.0, "price": 32},
-	"garrote_mazorca": {"id": "garrote_mazorca", "name": "Garrote de Mazorca", "emoji": "🔨", "owner": "elote", "type": "melee", "dmg": 15.0, "cd": 0.8, "range": 70.0, "arc": 75.0, "kb": 200.0, "price": 31},
-	"rifle_elote": {"id": "rifle_elote", "name": "Rifle de Elote", "emoji": "🌽", "owner": "elote", "type": "ranged", "dmg": 13.0, "cd": 0.78, "speed": 600.0, "pellets": 1, "spread": 0.0, "pierce": 3, "explode": 0.0, "range": 520.0, "price": 39},
-	"ametralladora_granos": {"id": "ametralladora_granos", "name": "Ametralladora de Granos", "emoji": "🌽", "owner": "elote", "type": "ranged", "dmg": 4.0, "cd": 0.19, "speed": 550.0, "pellets": 1, "spread": 5.0, "pierce": 0, "explode": 0.0, "range": 395.0, "price": 33},
-	"lanzagranadas_palomitas": {"id": "lanzagranadas_palomitas", "name": "Lanzagranadas de Palomitas", "emoji": "🍿", "owner": "elote", "type": "ranged", "dmg": 14.0, "cd": 1.15, "speed": 380.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 70.0, "range": 455.0, "price": 39},
-	"pistola_mazorca": {"id": "pistola_mazorca", "name": "Pistola de Mazorca", "emoji": "🌽", "owner": "elote", "type": "ranged", "dmg": 6.0, "cd": 0.5, "speed": 560.0, "pellets": 2, "spread": 3.0, "pierce": 0, "explode": 0.0, "range": 435.0, "price": 31},
+	"maza_espinosa": {"id": "maza_espinosa", "name": "Maza Espinosa", "emoji": "🔨", "owner": "elote", "class": "pesadas", "type": "melee", "anim": "swing", "dmg": 24.0, "cd": 1.12, "range": 85.0, "arc": 90.0, "kb": 200.0, "price": 38},
+	"dagas_mazorca": {"id": "dagas_mazorca", "name": "Dagas de Mazorca", "emoji": "🔪", "owner": "elote", "class": "veloces", "type": "melee", "anim": "thrust", "dmg": 7.0, "cd": 0.32, "range": 72.0, "arc": 42.0, "kb": 60.0, "price": 26},
+	"hoz_maiz": {"id": "hoz_maiz", "name": "Hoz de Maíz", "emoji": "🌽", "owner": "elote", "class": "utensilios", "type": "melee", "anim": "swing", "dmg": 13.0, "cd": 0.73, "range": 88.0, "arc": 125.0, "kb": 105.0, "price": 32},
+	"garrote_mazorca": {"id": "garrote_mazorca", "name": "Garrote de Mazorca", "emoji": "🔨", "owner": "elote", "class": "pesadas", "type": "melee", "anim": "swing", "dmg": 15.0, "cd": 0.8, "range": 70.0, "arc": 75.0, "kb": 200.0, "price": 31},
+	"rifle_elote": {"id": "rifle_elote", "name": "Rifle de Elote", "emoji": "🌽", "owner": "elote", "class": "callejeras", "type": "ranged", "dmg": 13.0, "cd": 0.78, "speed": 600.0, "pellets": 1, "spread": 0.0, "pierce": 3, "explode": 0.0, "range": 520.0, "price": 39},
+	"ametralladora_granos": {"id": "ametralladora_granos", "name": "Ametralladora de Granos", "emoji": "🌽", "owner": "elote", "class": "veloces", "type": "ranged", "dmg": 4.0, "cd": 0.19, "speed": 550.0, "pellets": 1, "spread": 5.0, "pierce": 0, "explode": 0.0, "range": 395.0, "price": 33},
+	"lanzagranadas_palomitas": {"id": "lanzagranadas_palomitas", "name": "Lanzagranadas de Palomitas", "emoji": "🍿", "owner": "elote", "class": "picantes", "type": "ranged", "dmg": 14.0, "cd": 1.15, "speed": 380.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 70.0, "range": 455.0, "price": 39},
+	"pistola_mazorca": {"id": "pistola_mazorca", "name": "Pistola de Mazorca", "emoji": "🌽", "owner": "elote", "class": "callejeras", "type": "ranged", "dmg": 6.0, "cd": 0.5, "speed": 560.0, "pellets": 2, "spread": 3.0, "pierce": 0, "explode": 0.0, "range": 435.0, "price": 31},
 
 	# quesadilla: melee, then ranged.
-	"espatula": {"id": "espatula", "name": "Espátula", "emoji": "🍳", "owner": "quesadilla", "type": "melee", "dmg": 7.0, "cd": 0.55, "range": 80.0, "arc": 100.0, "kb": 80.0, "price": 22},
-	"cucharon": {"id": "cucharon", "name": "Cucharón Hirviente", "emoji": "🥄", "owner": "quesadilla", "type": "melee", "dmg": 12.0, "cd": 0.6, "range": 105.0, "arc": 45.0, "kb": 75.0, "price": 29},
-	"tenedor_parrilla": {"id": "tenedor_parrilla", "name": "Tenedor de Parrilla", "emoji": "🍴", "owner": "quesadilla", "type": "melee", "dmg": 15.0, "cd": 0.68, "range": 102.0, "arc": 35.0, "kb": 95.0, "price": 33},
-	"plancha_caliente": {"id": "plancha_caliente", "name": "Plancha Caliente", "emoji": "🍳", "owner": "quesadilla", "type": "melee", "dmg": 8.0, "cd": 0.85, "range": 83.0, "arc": 120.0, "kb": 90.0, "price": 35, "burn": 3.0, "burn_dps": 4.0},
-	"pistola_queso": {"id": "pistola_queso", "name": "Pistola de Queso Fundido", "emoji": "🧀", "owner": "quesadilla", "type": "ranged", "dmg": 7.0, "cd": 0.55, "speed": 470.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 0.0, "range": 410.0, "price": 34, "slow": 2.0},
-	"frascos_salsa": {"id": "frascos_salsa", "name": "Frascos de Salsa", "emoji": "🫙", "owner": "quesadilla", "type": "ranged", "dmg": 12.0, "cd": 0.95, "speed": 400.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 62.0, "range": 420.0, "price": 36, "heal_on_hit": 2.0},
-	"ballesta_nopales": {"id": "ballesta_nopales", "name": "Ballesta de Nopales", "emoji": "🌵", "owner": "quesadilla", "type": "ranged", "dmg": 5.0, "cd": 0.62, "speed": 550.0, "pellets": 4, "spread": 18.0, "pierce": 0, "explode": 0.0, "range": 390.0, "price": 32},
-	"lanzaquesos": {"id": "lanzaquesos", "name": "Lanzaquesos", "emoji": "🧀", "owner": "quesadilla", "type": "ranged", "dmg": 18.0, "cd": 1.05, "speed": 350.0, "pellets": 1, "spread": 0.0, "pierce": 4, "explode": 0.0, "range": 475.0, "price": 38},
+	"espatula": {"id": "espatula", "name": "Espátula", "emoji": "🍳", "owner": "quesadilla", "class": "utensilios", "type": "melee", "anim": "swing", "dmg": 7.0, "cd": 0.55, "range": 80.0, "arc": 100.0, "kb": 80.0, "price": 22},
+	"cucharon": {"id": "cucharon", "name": "Cucharón Hirviente", "emoji": "🥄", "owner": "quesadilla", "class": "curativas", "type": "melee", "anim": "swing", "dmg": 12.0, "cd": 0.6, "range": 105.0, "arc": 45.0, "kb": 75.0, "price": 29},
+	"tenedor_parrilla": {"id": "tenedor_parrilla", "name": "Tenedor de Parrilla", "emoji": "🍴", "owner": "quesadilla", "class": "utensilios", "type": "melee", "anim": "thrust", "dmg": 15.0, "cd": 0.68, "range": 102.0, "arc": 35.0, "kb": 95.0, "price": 33},
+	"plancha_caliente": {"id": "plancha_caliente", "name": "Plancha Caliente", "emoji": "🍳", "owner": "quesadilla", "class": "picantes", "type": "melee", "anim": "swing", "dmg": 8.0, "cd": 0.85, "range": 83.0, "arc": 120.0, "kb": 90.0, "price": 35, "burn": 3.0, "burn_dps": 4.0},
+	"pistola_queso": {"id": "pistola_queso", "name": "Pistola de Queso Fundido", "emoji": "🧀", "owner": "quesadilla", "class": "curativas", "type": "ranged", "dmg": 7.0, "cd": 0.55, "speed": 470.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 0.0, "range": 410.0, "price": 34, "slow": 2.0},
+	"frascos_salsa": {"id": "frascos_salsa", "name": "Frascos de Salsa", "emoji": "🫙", "owner": "quesadilla", "class": "curativas", "type": "ranged", "dmg": 12.0, "cd": 0.95, "speed": 400.0, "pellets": 1, "spread": 0.0, "pierce": 0, "explode": 62.0, "range": 420.0, "price": 36, "heal_on_hit": 2.0},
+	"ballesta_nopales": {"id": "ballesta_nopales", "name": "Ballesta de Nopales", "emoji": "🌵", "owner": "quesadilla", "class": "curativas", "type": "ranged", "dmg": 5.0, "cd": 0.62, "speed": 550.0, "pellets": 4, "spread": 18.0, "pierce": 0, "explode": 0.0, "range": 390.0, "price": 32},
+	"lanzaquesos": {"id": "lanzaquesos", "name": "Lanzaquesos", "emoji": "🧀", "owner": "quesadilla", "class": "curativas", "type": "ranged", "dmg": 18.0, "cd": 1.05, "speed": 350.0, "pellets": 1, "spread": 0.0, "pierce": 4, "explode": 0.0, "range": 475.0, "price": 38},
 }
 
 # Warm food palettes with overrides for projectile ingredients.
@@ -135,22 +227,47 @@ const PROJECTILE_COLORS := {
 	"dardos_canela": Color("edab72"), "boomerang_churro": Color("eeb87b"),
 }
 
+const PROPS := {
+	"crate": {"name": "Caja", "hp": 30.0, "coins": 3, "coin": 2, "gems": 1, "xp": 1, "tamal": 0.0, "weight": 5, "size": 58.0},
+	"basket": {"name": "Canasta", "hp": 20.0, "coins": 2, "coin": 1, "gems": 1, "xp": 1, "tamal": 0.60, "weight": 3, "size": 55.0},
+	"pinata": {"name": "Piñata", "hp": 45.0, "coins": 5, "coin": 2, "gems": 2, "xp": 2, "tamal": 0.25, "weight": 2, "size": 55.0},
+}
+
 const ENEMIES := {
 	"zombie": {"name": "Zombi", "hp": 12.0, "speed": 70.0, "dmg": 5, "size": 16.0, "coin": 1, "xp": 1},
 	"runner": {"name": "Corredor", "hp": 7.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
 	"bloater": {"name": "Hinchado", "hp": 45.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
+	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
+	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 55.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
+		"shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
+	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
+		"group_size": 3, "group_offset": 20.0},
+	"looter": {"name": "Zombi Costalero", "hp": 18.0, "speed": 120.0, "dmg": 0, "size": 15.0, "coin": 8, "xp": 3,
+		"max_alive": 1, "first_wave": 3, "flee_range": 700.0, "escape_time": 14.0, "wander_speed": 35.0, "walk_fps": 10.0},
+	"charger": {"name": "Zombi Embestidor", "hp": 32.0, "speed": 62.0, "dmg": 11, "size": 20.0, "coin": 2, "xp": 2,
+		"max_alive": 3, "first_wave": 5, "charge_range": 520.0, "telegraph": 0.8, "dash_speed": 560.0,
+		"dash_time": 0.55, "recover": 0.7, "cooldown": 4.0},
+	"summoner": {"name": "Zombi Invocador", "hp": 26.0, "speed": 52.0, "dmg": 4, "size": 17.0, "coin": 3, "xp": 3,
+		"max_alive": 2, "first_wave": 7, "near": 260.0, "far": 380.0, "summon_period": 7.0,
+		"summon_count": 2, "summon_radius": 120.0, "summon_limit": 6, "walk_fps": 4.0},
 }
 
 # Durable stationary-fixture spawn remains available to the weapon tests.
 const LEGACY_BOSS := {"name": "Zombi Carnicero", "hp": 900.0, "speed": 60.0, "dmg": 15, "size": 44.0, "coin": 40, "xp": 25}
 
 const ENEMY_BULLET_CAP := 96
+const EFFECTS_QUALITY := [
+	{"label": "Bajo", "particles": 60, "trails": 16, "confetti": 12, "explosion_details": false, "damage_life": 0.5},
+	{"label": "Medio", "particles": 120, "trails": 32, "confetti": 24, "explosion_details": true, "damage_life": 1.0},
+	{"label": "Alto", "particles": 200, "trails": 48, "confetti": 32, "explosion_details": true, "damage_life": 1.0},
+]
+
 const BOSSES := {
-	"boss": {"name": "Zombi Carnicero", "hp": 2020.0, "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
+	"boss": {"name": "Zombi Carnicero", "music": "music_boss_carnicero", "hp": 2020.0, "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
 		"moves": ["charge", "cleaver"], "recover": 1.05, "summon_period": 8.0},
-	"mariachi": {"name": "Mariachi Zombi", "hp": 1880.0, "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
+	"mariachi": {"name": "Mariachi Zombi", "music": "music_boss_mariachi", "hp": 1880.0, "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
 		"moves": ["radial", "spiral", "triple"], "recover": 0.9, "kite": 168.0},
-	"luchador": {"name": "Luchador Zombi", "hp": 2090.0, "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
+	"luchador": {"name": "Luchador Zombi", "music": "music_boss_luchador", "hp": 2090.0, "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
 		"moves": ["jump", "rush"], "recover": 1.20},
 }
 
@@ -164,6 +281,23 @@ const BOSS_MOVES := {
 	"jump": {"label": "SALTO DE LUCHA", "warn": 1.0, "duration": 0.54, "radius": 73.0},
 	"rush": {"label": "CARRERA", "warn": 0.65, "duration": 0.23, "reach": 154.0},
 }
+
+const PROJECTILE_SPRITE_IDS := ["proj_note", "proj_star"]
+
+
+static func sprite_folder(id: String) -> String:
+	if CHARACTERS.any(func(hero): return hero["id"] == id):
+		return "heroes"
+	if ENEMIES.has(id):
+		return "enemies"
+	if BOSSES.has(id):
+		return "bosses"
+	if id.begins_with("prop_") and PROPS.has(id.trim_prefix("prop_")):
+		return "props"
+	if id in PROJECTILE_SPRITE_IDS:
+		return "projectiles"
+	return ""
+
 
 static func boss_enraged(hp: float, max_hp: float) -> bool:
 	return hp < max_hp * 0.4
@@ -196,8 +330,16 @@ const UPGRADES := [
 	{"id": "batidor", "name": "Batidor Relámpago", "emoji": "⚡", "mods": {"atk_speed": 0.05}},
 	{"id": "salsa", "name": "Salsa Colmillo", "emoji": "🦷", "mods": {"lifesteal": 0.03}},
 	{"id": "monedero", "name": "Mandil con Bolsillo", "emoji": "🪙", "mods": {"coin_gain": 0.05}},
+	{"id": "paso_ligero", "name": "Paso Ligero", "emoji": "💨", "mods": {"dodge": 0.03}},
 ]
+const HITSTOP_CRIT := 0.04
+const HITSTOP_BOSS_DEATH := 0.04
 const UPGRADE_TIERS := ["I", "II", "III", "IV"]
+# Measured on the shared tier frame canvas; radius is a fraction of its width.
+const CARD_ICON_CENTER := Vector2(0.5, 0.279)
+const CARD_ICON_RADIUS := 0.235
+const CARD_NAME_RECT := Rect2(0.175, 0.466, 0.65, 0.054)
+const CARD_TEXT_RECT := Rect2(0.16, 0.597, 0.68, 0.268)
 
 static func xp_to_next(level: int) -> int:
 	return 12 + maxi(1, level) * 10
@@ -232,6 +374,7 @@ const STATS := {
 	"armor": ["Armadura", false], "speed": ["Velocidad", true],
 	"pickup": ["Alcance de recolección", true], "coin_gain": ["Cosecha (monedas)", true],
 	"xp_gain": ["Experiencia", true], "luck": ["Suerte", true],
+	"harvest": ["Recolección", false], "dodge": ["Esquiva", true],
 }
 const SPECIAL_TEXT := {
 	"heal": "Cura toda la vida",
@@ -268,6 +411,10 @@ const ITEMS := [
 	{"id": "metate", "name": "Metate Ancestral", "rarity": 4, "emoji": "🪨", "mods": {"armor": 20, "dmg": 0.25, "pickup": -0.25}, "max": 2},
 	{"id": "alebrije", "name": "Alebrije de Mercado", "rarity": 4, "emoji": "🦎", "mods": {"luck": 0.42, "xp_gain": 0.32, "regen": -1.5}, "max": 2},
 	{"id": "caja_propinas", "name": "Caja de Propinas", "rarity": 4, "emoji": "💰", "mods": {"coin_gain": 0.55, "armor": -6}, "max": 2},
+	{"id": "costal_maiz", "name": "Costal de Maíz", "rarity": 2, "emoji": "🌽", "mods": {"harvest": 8, "speed": -0.04}},
+	{"id": "alacena", "name": "Alacena", "rarity": 3, "emoji": "🗄️", "mods": {"harvest": 14, "atk_speed": -0.08}, "max": 2},
+	{"id": "capa_luchador", "name": "Capa de Luchador", "rarity": 2, "emoji": "🦸", "mods": {"dodge": 0.08, "armor": -2}},
+	{"id": "zapatos_baile", "name": "Zapatos de Baile", "rarity": 3, "emoji": "👞", "mods": {"dodge": 0.14, "dmg": -0.1}, "max": 2},
 ]
 
 

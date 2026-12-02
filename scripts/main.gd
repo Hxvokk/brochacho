@@ -3,6 +3,14 @@ extends Node2D
 
 const Data = preload("res://scripts/data.gd")
 
+const UI_SCALE := Data.H / 640.0
+const UI_SIZE := Vector2(Data.W, Data.H) / UI_SCALE
+const WINDOW_RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+const DEFAULT_RESOLUTION := 0
+const VIEW_MODES := ["follow", "full"]
+const VIEW_LABELS := ["Seguir al jugador", "Mapa completo"]
+const ARENA_BORDER := 10.0
+
 var state := "menu"          # menu | select_* | wave | shop | over
 var selected_character := ""
 var selected_weapon := ""
@@ -15,7 +23,7 @@ var sfx := {}                # name -> AudioStreamWAV
 var sfx_pool: Array = []     # reusable players so overlapping sounds don't cut each other
 var music_player: AudioStreamPlayer        # current track
 var music_fade_player: AudioStreamPlayer   # previous track while it fades out
-var music_dir := "res://assets/audio"     # tests point this at a temp folder
+var music_dir := "res://assets/audio/music"     # tests point this at a temp folder
 var music_catalog := {}      # stem -> Array of discovered track paths (nothing loaded)
 var music_cache := {}        # path -> AudioStream; only the current and previous track
 var music_path := ""         # path of the current track
@@ -25,11 +33,30 @@ var music_loads := 0         # number of track loads (lazy loading is tested)
 var music_plays := 0         # number of track switches (no needless restarts)
 var music_rng := RandomNumberGenerator.new()
 var music_tween: Tween
-const MUSIC_STEMS := ["music", "music_menu", "music_boss"]
+const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
+const SELECTION_MUSIC := {"select_mode": "music_select_mode",
+	"select_character": "music_select_character", "select_weapon": "music_select_weapon",
+	"select_danger": "music_select_weapon"}
+const MUSIC_STEMS := ["music", "music_lobby", "music_select", "music_menu", "music_boss",
+	"music_select_mode", "music_select_character", "music_select_weapon",
+	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
-const MUSIC_VOLUME_DB := -14.0
+const MUSIC_VOLUME_DB := -10.0
+const SFX_BASE_DB := -11.0   # base level of every effect; music sits above it so combat noise never buries it
+# Per-effect offset (dB) added to SFX_BASE_DB: frequent sounds are quieter, rare cues louder.
+const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0, "click": -3.0, "buy": -3.0,
+	"error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0, "cursor": -4.0, "confirm": -2.0, "back": -4.0}
+# Minimum gap in ms between two plays of the same effect, so a horde cannot stack dozens of voices.
+const SFX_MIN_GAP_MS := {"hit": 45, "zombie_die": 60, "shoot": 50, "swing": 60, "explosion": 80, "hurt": 120, "cursor": 40, "confirm": 120, "back": 120}
+const SFX_PITCH_VARIATION := ["hit", "zombie_die", "shoot", "swing"]
+var sfx_rng := RandomNumberGenerator.new()
+var sfx_last_ms := {}
+var sfx_counts := {}         # name -> number of plays that started (tests)
 const MUSIC_FADE_TIME := 0.6
 var settings_path := "user://settings.cfg"
+const AUDIO_BUSES := ["Master", "Music", "SFX"]
+const FPS_LIMITS := [30, 60, 120, 0]
+const PERFORMANCE_DEFAULTS := {"vsync": true, "fps_limit": 0, "screen_shake": true, "effects_quality": 2}
 var settings := {}
 var options_from_pause := false
 var ui_theme: Theme
@@ -43,23 +70,29 @@ const BANNER_DURATION := 1.2
 const FLOATER_CAP := 64
 var tamal_drop_chance := Data.TAMAL_CHANCE
 var tamal_rng := RandomNumberGenerator.new()
+var prop_rng := RandomNumberGenerator.new()
+var flash_textures := {}
 var tamal_icon: Texture2D
 var shop_rng := RandomNumberGenerator.new()
 var upgrade_rng := RandomNumberGenerator.new()
 var combat_rng := RandomNumberGenerator.new()
 var item_icons := {}
 var stats_tab := 0
+const WEAPON_ICON_HIRES_DIR := "res://assets/icons/weapons_hires/"
 var weapon_icons := {}       # weapon id -> optional Texture2D
-var tex := {}                # name -> Texture2D (assets/art)
+var weapon_icons_hires := {}
+var tex := {}                # name -> Texture2D (assets/sprites by category)
 var anim_t := 0.0            # global animation clock
-const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss"]
+const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss", "cursor", "confirm", "back"]
 var run := {}                # current run data
 var next_id := 1
 var ui: CanvasLayer
+var screen_ui: Control
+var world_draw_base := Transform2D.IDENTITY
 var font: Font
 var arena_ground: Texture2D
 var arena_procedural: Texture2D
-var arena_dir := "res://assets/arena"     # tests point this at a temp folder
+var arena_dir := "res://assets/backgrounds"     # tests point this at a temp folder
 var ground_variants: Array[String] = []
 var ground_cache := {}       # path -> Texture2D, loaded on first use
 var ground_index := -1       # variant on the floor; -1 = ground.png or procedural
@@ -73,29 +106,54 @@ var arena_marks: Array[PackedVector2Array] = []
 var arena_stones: Array[Rect2] = []
 const HUD_GOLD := Color("f1c878")
 const HUD_MUTED := Color("a2b4aa")
+const HUD_FOLDER := "res://assets/ui/hud"
+const HUD_PIECES := [&"health_panel", &"bar_frame", &"heart", &"coin", &"level_badge",
+	&"round_panel", &"round_ribbon", &"chain_panel", &"empty_node", &"filled_node", &"end_skull"]
+var hud_art := {}
+var hud_slices := {}
+var hud_bold: FontVariation
 const SWING_TIME := 0.18
+const THRUST_OUT := 0.08
+const THRUST_HOLD := 1.0 / 60.0
+const THRUST_BACK := 0.12
+const THRUST_TIME := THRUST_OUT + THRUST_HOLD + THRUST_BACK
 const RECOIL_TIME := 0.12
-const MUZZLE_TIME := 0.08
+const RECOIL_DISTANCE := 12.0
+const MUZZLE_TIME := 0.045
+const HIT_FLASH_TIME := 0.08
+const HIT_SQUASH_TIME := 0.10
+const IMPACT_TIME := 0.12
+const HIT_GREEN := Color("999a60")
+const HIT_RED := Color("98574d")
 const SHAKE_TIME := 0.20
-const PARTICLE_CAP := 200
 const FX_CAP := 64
 const WEAPON_SIZE := 48.0
 const MUZZLE_DISTANCE := 25.0
 const SHOT_ALIGN_TIME := 0.10
 const TAMAL_ICON_SIZE := 36.0
+const FX_FILES := {"slash": "slash_6f.png", "muzzle": "muzzle_4f.png",
+	"impact": "impact_5f.png", "explosion": "explosion_6f.png", "trail": "trail.png"}
 var slash_points := PackedVector2Array()
+var fx_art := {}
+var fx_rng := RandomNumberGenerator.new()
+var stat_icon_dir := "res://assets/icons/stats"
 
 
 func _ready() -> void:
 	font = ThemeDB.fallback_font
 	ui_theme = Theme.new()
-	var body_font := optional_font("res://assets/fonts/Nunito.ttf")
+	var body_font := optional_font("res://assets/fonts/nunito.ttf")
 	var readable_body := FontVariation.new()
 	readable_body.base_font = body_font
 	var weight := TextServerManager.get_primary_interface().name_to_tag("wght")
 	readable_body.variation_opentype = {weight: 550}
 	ui_theme.default_font = readable_body
-	display_font = optional_font("res://assets/fonts/Bangers-Regular.ttf")
+	display_font = optional_font("res://assets/fonts/bangers_regular.ttf")
+	hud_bold = FontVariation.new()
+	hud_bold.base_font = body_font
+	hud_bold.variation_opentype = {weight: 900}
+	load_hud_art()
+	load_shop_art()
 	if DisplayServer.get_name() == "headless":
 		tamal_rng.seed = 4712
 	else:
@@ -109,14 +167,39 @@ func _ready() -> void:
 	slash_points.resize(26)
 	ui = CanvasLayer.new()
 	add_child(ui)
+	screen_ui = make_screen_root(ui)
 	var cfg := ConfigFile.new()
 	if cfg.load("user://best.cfg") == OK:
 		best = cfg.get_value("score", "best", 0)
 	load_art()
+	load_fx_art()
 	prepare_arena()
 	setup_audio()
 	load_settings()
 	show_menu()
+
+
+func fx_sheet_cell(filename: String, size: Vector2i) -> int:
+	var suffix := RegEx.create_from_string("^.+_([1-9][0-9]*)f\\.png$").search(filename)
+	if suffix == null or size.y <= 0 or size.x % size.y != 0:
+		return 0
+	return size.y if size.x / size.y == suffix.get_string(1).to_int() else 0
+
+
+func load_fx_art(folder := "res://assets/fx") -> void:
+	fx_art.clear()
+	for key in FX_FILES:
+		var filename: String = FX_FILES[key]
+		var path := folder.path_join(filename)
+		if not ResourceLoader.exists(path, "Texture2D"):
+			continue
+		var texture := load(path) as Texture2D
+		if texture == null:
+			continue
+		var size := Vector2i(texture.get_size())
+		var cell := fx_sheet_cell(filename, size)
+		if key == "trail" or cell > 0:
+			fx_art[key] = {"texture": texture, "cell": cell, "frames": size.x / cell if cell > 0 else 1}
 
 
 func optional_font(path: String) -> Font:
@@ -145,24 +228,33 @@ func load_art() -> void:
 			names.append("%s_walk%d" % [id, i])
 		for i in 2:
 			names.append("%s_attack%d" % [id, i])
-	names.append_array(["proj_note", "proj_star"])
-	for n in names:
-		var path := "res://assets/art/%s.png" % n
+	for kind in Data.PROPS:
+		names.append("prop_" + kind)
+	names.append_array(Data.PROJECTILE_SPRITE_IDS)
+	for n: String in names:
+		var family := n.get_slice("_walk", 0).get_slice("_attack", 0)
+		var path := "res://assets/sprites/%s/%s.png" % [Data.sprite_folder(family), n]
 		if ResourceLoader.exists(path):
-			tex[n] = load(path)
+			var texture: Texture2D = load(path)
+			tex[n] = texture
+			if Data.ENEMIES.has(family) or Data.BOSSES.has(family) or n.begins_with("prop_"):
+				cache_flash_texture(texture)
 
 	for id in Data.WEAPONS:
-		var fallback := "res://assets/icons/%s.png" % id
+		var fallback := "res://assets/icons/weapons/%s.png" % id
 		var path: String = Data.WEAPONS[id].get("icon", fallback)
 		if path != "" and ResourceLoader.exists(path, "Texture2D"):
 			weapon_icons[id] = load(path)
 		elif path != fallback and ResourceLoader.exists(fallback, "Texture2D"):
 			weapon_icons[id] = load(fallback)
+		var hires: String = WEAPON_ICON_HIRES_DIR + id + ".png"
+		if ResourceLoader.exists(hires, "Texture2D"):
+			weapon_icons_hires[id] = load(hires)
 
-	if ResourceLoader.exists("res://assets/items/tamal.png", "Texture2D"):
-		tamal_icon = load("res://assets/items/tamal.png")
+	if ResourceLoader.exists("res://assets/icons/items/tamal.png", "Texture2D"):
+		tamal_icon = load("res://assets/icons/items/tamal.png")
 	for item in Data.ITEMS:
-		var path: String = item.get("icon", "res://assets/items/%s.png" % item["id"])
+		var path: String = item.get("icon", "res://assets/icons/items/%s.png" % item["id"])
 		if ResourceLoader.exists(path, "Texture2D"):
 			item_icons[item["id"]] = load(path)
 
@@ -172,14 +264,20 @@ func setup_audio() -> void:
 		if AudioServer.get_bus_index(bus) == -1:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
 	for n in SFX_NAMES:
-		var path := "res://assets/audio/%s.wav" % n
+		var path := "res://assets/audio/sfx/%s.wav" % n
 		if ResourceLoader.exists(path):
 			sfx[n] = load(path)
+	var sfx_bus := AudioServer.get_bus_index("SFX")
+	if AudioServer.get_bus_effect_count(sfx_bus) == 0:
+		var limiter := AudioEffectLimiter.new()
+		limiter.ceiling_db = -2.0
+		AudioServer.add_bus_effect(sfx_bus, limiter)
 	for i in 12:
 		var pl := AudioStreamPlayer.new()
 		pl.bus = &"SFX"
-		pl.volume_db = -6.0
+		pl.volume_db = SFX_BASE_DB
 		add_child(pl)
 		sfx_pool.append(pl)
 	music_player = AudioStreamPlayer.new()
@@ -226,7 +324,7 @@ func discover_music(stem: String, exists: Callable) -> Array[String]:
 	return paths
 
 
-func load_music(path: String) -> AudioStream:
+func load_music(path: String, loop := true) -> AudioStream:
 	if music_cache.has(path):
 		return music_cache[path]
 	var stream: AudioStream
@@ -241,7 +339,7 @@ func load_music(path: String) -> AudioStream:
 		push_warning("No se pudo cargar la música: " + path)
 		return null
 	music_loads += 1
-	configure_music_loop(stream)
+	configure_music_loop(stream, loop)
 	# Keep only the playing track and the new one (the previous fades out).
 	for cached in music_cache.keys():
 		if cached != music_path:
@@ -250,92 +348,142 @@ func load_music(path: String) -> AudioStream:
 	return stream
 
 
-func configure_music_loop(stream: AudioStream) -> void:
+func configure_music_loop(stream: AudioStream, loop := true) -> void:
 	if stream is AudioStreamWAV:
-		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD if loop else AudioStreamWAV.LOOP_DISABLED
 		stream.loop_begin = 0
 		# Imported WAV can be compressed; count samples from duration instead of data bytes.
 		stream.loop_end = roundi(stream.get_length() * stream.mix_rate)
 	elif stream is AudioStreamOggVorbis or stream is AudioStreamMP3:
-		stream.loop = true
+		stream.loop = loop
 
 
-# Menus, shop and results use the menu stem; rounds use combat; round ten uses boss.
 func desired_music_stem() -> String:
-	if state != "wave" or run.is_empty():
-		return "music_menu"
-	return "music_boss" if run["wave"] == Data.WAVES else "music"
+	if SELECTION_MUSIC.has(state):
+		return SELECTION_MUSIC[state]
+	match state:
+		"menu", "help": return "music_lobby"
+		"options": return "music_menu"
+		"over": return "jingle_victory" if won else "jingle_defeat"
+		"wave":
+			if paused:
+				return "music_menu"
+			if not run.is_empty():
+				if run["wave"] == Data.WAVES:
+					return Data.BOSSES.get(run.get("boss", ""), {}).get("music", "music_boss")
+				return "music"
+	return ""
 
 
-# A stem without tracks falls back to the combat music.
 func resolve_music_stem(stem: String) -> String:
-	return stem if not music_catalog.get(stem, []).is_empty() else "music"
+	if not music_catalog.get(stem, []).is_empty():
+		return stem
+	if stem in SELECTION_MUSIC.values():
+		return resolve_music_stem("music_select")
+	if stem.begins_with("music_boss_"):
+		return resolve_music_stem("music_boss")
+	if stem == "music_boss":
+		return resolve_music_stem("music")
+	return ""
 
 
 # new_pick: a round start asks for a fresh random variant of its stem.
 func sync_music(new_pick := false) -> void:
-	var stem := resolve_music_stem(desired_music_stem())
+	var desired := desired_music_stem()
+	var jingle := desired in JINGLE_STEMS
+	var stem := resolve_music_stem(desired)
 	var paths: Array = music_catalog.get(stem, [])
-	if stem == music_stem and not new_pick and music_player.stream != null and music_path in paths:
+	if stem == music_stem and not new_pick and (stem.is_empty() or music_path in paths):
 		return
-	var index := Data.pick_variant(paths.size(), music_index.get(stem, -1), music_rng.randf())
 	music_stem = stem
+	var index := Data.pick_variant(paths.size(), music_index.get(stem, -1), music_rng.randf())
 	if index < 0:
-		music_path = ""
-		music_player.stop()
-		music_player.stream = null
+		play_music("", null, jingle)
 		return
 	music_index[stem] = index
 	if paths[index] == music_path and music_player.stream != null:
 		return
-	var stream := load_music(paths[index])
-	if stream == null:
-		return
-	play_music(paths[index], stream)
+	var stream := load_music(paths[index], not jingle)
+	play_music(paths[index] if stream != null else "", stream, jingle)
 
 
-# Crossfades: the old track moves to the fade player while the new one fades in.
-func play_music(path: String, stream: AudioStream) -> void:
+# Move the outgoing track to the fade player; jingles enter at full volume.
+func play_music(path: String, stream: AudioStream, jingle := false) -> void:
 	if music_tween != null:
 		music_tween.kill()
 	music_fade_player.stop()
-	var had_track := music_player.playing and music_player.stream != null
-	if had_track:
+	music_fade_player.stream = null
+	var fade := (stream != null or jingle) and music_player.playing and is_inside_tree()
+	if fade:
 		music_fade_player.stream = music_player.stream
 		music_fade_player.volume_db = music_player.volume_db
 		music_fade_player.play(music_player.get_playback_position())
+	music_player.stop()
 	music_path = path
-	music_plays += 1
 	music_player.stream = stream
-	music_player.volume_db = -40.0 if had_track else MUSIC_VOLUME_DB
-	music_player.play()
-	if had_track and is_inside_tree():
-		music_tween = create_tween().set_parallel(true)
-		music_tween.tween_property(music_player, "volume_db", MUSIC_VOLUME_DB, MUSIC_FADE_TIME)
-		music_tween.tween_property(music_fade_player, "volume_db", -60.0, MUSIC_FADE_TIME)
-		music_tween.chain().tween_callback(music_fade_player.stop)
-	else:
-		music_player.volume_db = MUSIC_VOLUME_DB
+	var crossfade := fade and not jingle
+	music_player.volume_db = -40.0 if crossfade else MUSIC_VOLUME_DB
+	if stream != null:
+		music_plays += 1
+		music_player.play()
+	if fade:
+		music_tween = create_tween().set_parallel(true).set_ignore_time_scale(true)
+		if crossfade:
+			music_tween.tween_property(music_player, "volume_db", MUSIC_VOLUME_DB, MUSIC_FADE_TIME)
+		music_tween.tween_property(music_fade_player, "volume_db", -60.0, 0.2 if jingle else MUSIC_FADE_TIME)
+		music_tween.chain().tween_callback(finish_music_fade)
+
+
+func finish_music_fade() -> void:
+	music_fade_player.stop()
+	music_fade_player.stream = null
 
 
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(settings_path)
+	var resolution: Variant = cfg.get_value("display", "resolution", DEFAULT_RESOLUTION)
+	if not (resolution is int and resolution >= 0 and resolution < WINDOW_RESOLUTIONS.size()):
+		resolution = DEFAULT_RESOLUTION
+	var view: Variant = cfg.get_value("display", "view", VIEW_MODES[0])
+	if not (view is String and view in VIEW_MODES):
+		view = VIEW_MODES[0]
+	var danger: Variant = cfg.get_value("gameplay", "danger", 0)
+	if not (danger is int and danger >= 0 and danger < Data.DANGER.size()):
+		danger = 0
 	settings = {
-		"Music": clampi(int(cfg.get_value("audio", "music", 100)), 0, 100),
-		"SFX": clampi(int(cfg.get_value("audio", "sfx", 100)), 0, 100),
+		"danger": danger,
+		"resolution": resolution,
+		"view": view,
 		"fullscreen": cfg.get_value("display", "fullscreen", false) == true,
 	}
-	for bus in ["Music", "SFX"]:
+	for bus in AUDIO_BUSES:
+		var value: Variant = cfg.get_value("audio", bus.to_lower(), 100)
+		settings[bus] = int(clampf(value, 0, 100)) if (value is int or value is float) and is_finite(value) else 100
 		apply_volume(bus)
+	for key in PERFORMANCE_DEFAULTS:
+		var fallback: Variant = PERFORMANCE_DEFAULTS[key]
+		var value: Variant = cfg.get_value("performance", key, fallback)
+		var valid := typeof(value) == typeof(fallback)
+		if key == "fps_limit":
+			valid = valid and value in FPS_LIMITS
+		elif key == "effects_quality":
+			valid = valid and value >= 0 and value < Data.EFFECTS_QUALITY.size()
+		settings[key] = value if valid else fallback
 	apply_fullscreen()
+	apply_quality()
 
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("audio", "music", settings["Music"])
-	cfg.set_value("audio", "sfx", settings["SFX"])
+	for bus in AUDIO_BUSES:
+		cfg.set_value("audio", bus.to_lower(), settings[bus])
+	for key in PERFORMANCE_DEFAULTS:
+		cfg.set_value("performance", key, settings[key])
 	cfg.set_value("display", "fullscreen", settings["fullscreen"])
+	cfg.set_value("display", "resolution", settings["resolution"])
+	cfg.set_value("display", "view", settings["view"])
+	cfg.set_value("gameplay", "danger", settings["danger"])
 	var result := cfg.save(settings_path)
 	if result != OK:
 		push_warning("No se pudieron guardar las opciones: " + error_string(result))
@@ -348,11 +496,66 @@ func apply_volume(bus: String) -> void:
 	AudioServer.set_bus_volume_db(index, linear_to_db(maxi(1, percent) / 100.0))
 
 
+func vsync_mode() -> DisplayServer.VSyncMode:
+	return DisplayServer.VSYNC_ENABLED if settings["vsync"] else DisplayServer.VSYNC_DISABLED
+
+
+func effective_effects() -> Dictionary:
+	return Data.EFFECTS_QUALITY[settings["effects_quality"]]
+
+
+func apply_quality() -> void:
+	Engine.max_fps = settings["fps_limit"]
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_vsync_mode(vsync_mode())
+	if run.has("particles"):
+		var particles: Array = run["particles"]
+		if particles.size() > effective_effects()["particles"]:
+			particles.resize(effective_effects()["particles"])
+	queue_redraw()
+
+
+func set_quality(value: Variant, key: String) -> void:
+	settings[key] = value
+	apply_quality()
+	save_settings()
+
+
 func apply_fullscreen() -> void:
 	if DisplayServer.get_name() != "headless":
 		var mode := Window.MODE_FULLSCREEN if settings["fullscreen"] else Window.MODE_WINDOWED
 		if get_window().mode != mode:
 			get_window().mode = mode
+		if mode == Window.MODE_WINDOWED:
+			apply_window_resolution()
+
+
+func apply_window_resolution() -> void:
+	if DisplayServer.get_name() == "headless" or settings["fullscreen"]:
+		return
+	var window := get_window()
+	var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
+	var size: Vector2i = WINDOW_RESOLUTIONS[settings["resolution"]]
+	# A preset larger than the usable screen shrinks to fit, keeping its 16:9 shape.
+	var fit := minf(1.0, minf(float(usable.size.x) / size.x, float(usable.size.y) / size.y))
+	window.size = Vector2i(floori(size.x * fit), floori(size.y * fit))
+	window.position = usable.position + (usable.size - window.size) / 2
+
+
+func set_resolution(index: int) -> void:
+	if settings["fullscreen"] or index < 0 or index >= WINDOW_RESOLUTIONS.size():
+		return
+	settings["resolution"] = index
+	apply_window_resolution()
+	save_settings()
+
+
+func set_view_mode(index: int) -> void:
+	if index < 0 or index >= VIEW_MODES.size():
+		return
+	settings["view"] = VIEW_MODES[index]
+	save_settings()
+	queue_redraw()
 
 
 func set_fullscreen(value: bool) -> void:
@@ -362,19 +565,42 @@ func set_fullscreen(value: bool) -> void:
 	var toggle := ui.find_child("Fullscreen", true, false) as CheckButton
 	if toggle != null:
 		toggle.set_pressed_no_signal(value)
+	var selector := ui.find_child("Resolution", true, false) as OptionButton
+	if selector != null:
+		selector.disabled = value
 
 
 func play_sfx(name: String) -> void:
 	if not sfx.has(name):
 		return
+	var now := Time.get_ticks_msec()
+	if now - sfx_last_ms.get(name, -100000) < SFX_MIN_GAP_MS.get(name, 0):
+		return
 	for pl in sfx_pool:
 		if not pl.playing:
+			sfx_last_ms[name] = now
+			sfx_counts[name] = sfx_counts.get(name, 0) + 1
 			pl.stream = sfx[name]
+			pl.pitch_scale = sfx_rng.randf_range(0.94, 1.06) if name in SFX_PITCH_VARIATION else 1.0
+			pl.volume_db = SFX_BASE_DB + SFX_OFFSET_DB.get(name, 0.0)
 			pl.play()
 			return
 
 
 # ------------------------------------------------------------------ run setup
+# A null RNG keeps the legacy global draw (including its seeded sequence).
+func pick_bosses(count: int, rng: RandomNumberGenerator = null) -> Array[String]:
+	var chosen: Array[String] = []
+	var pool: Array = []
+	for i in count:
+		if pool.is_empty():
+			pool = Data.BOSSES.keys()
+		var id: String = pool.pick_random() if rng == null else pool[rng.randi_range(0, pool.size() - 1)]
+		chosen.append(id)
+		pool.erase(id)
+	return chosen
+
+
 func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	Engine.time_scale = 1.0
 	var ch: Dictionary = Data.CHARACTERS[0]
@@ -389,15 +615,17 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 		b[k] += ch["stats"][k]
 	var starter: String = weapon_id if weapon_id in ch["weapons"] else ch["weapon"]
 	run = {
-		"boss": Data.BOSSES.keys().pick_random(),
+		"boss": pick_bosses(1)[0],
 		"ch": ch, "starter": starter, "danger": clampi(danger, 0, Data.DANGER.size() - 1), "wave": 0, "time_left": 0.0, "spawn_t": 0.0, "bonus": b,
-		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "score": 0, "kills": 0,
+		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "coin_reserve": 0, "score": 0, "kills": 0,
+		"harvest_growth": 0, "harvest_paid": 0, "coins_earned": 0,
 		"p": {"pos": Data.ARENA_RECT.get_center(), "hp": float(Data.BASE_HP) + b["hp"], "inv": 0.0, "face": 1.0, "moving": false},
 		"weapons": [weapon_slot(starter, 1, price_of(Data.WEAPONS[starter]["price"], 1))],
-		"enemies": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
+		"enemies": [], "props": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
 		"particles": [], "shake": 0.0, "aim": 0.0, "visual_t": 0.0,
 		"offers": [], "items": {}, "item_perks": {}, "coin_carry": 0.0, "rerolls": 0, "msg": "",
 	}
+	recompute_weapon_classes()
 	start_wave()
 
 
@@ -408,17 +636,18 @@ func set_run_boss(id: String) -> bool:
 	return true
 
 
-func max_hp() -> float:
-	return maxf(10.0, Data.BASE_HP + run["bonus"]["hp"]) + int(run["level"]) - 1
+func max_hp(delta := 0.0) -> float:
+	return maxf(10.0, Data.BASE_HP + run["bonus"]["hp"] + delta) + int(run["level"]) - 1
 
 
 func start_wave() -> void:
 	run["wave"] += 1
+	run["hitstop"] = 0.0
 	state = "wave"
 	paused = false
 	options_from_pause = false
 	banner_layer.show()
-	run["time_left"] = Data.wave_time(run["wave"])
+	run["time_left"] = INF if Data.wave_untimed(run["wave"]) else Data.wave_time(run["wave"])
 	run["spawn_t"] = 0.5
 	var rules: Dictionary = Data.DANGER[run["danger"]]
 	var params := Data.spawn_params(run["wave"])
@@ -427,6 +656,11 @@ func start_wave() -> void:
 	params["damage"] *= rules["damage"]
 	run["spawn_params"] = params
 	run["spawn_count"] = 0
+	run["spawn_clock"] = 0.0
+	run["spawn_warnings"] = []
+	run["spawn_carry"] = 0.0
+	run["spawn_slots"] = 0
+	run["swarm_pending"] = false
 	run["horde_pending"] = params["horde"] > 0
 	run["enemies"] = []
 	run["bullets"] = []
@@ -441,12 +675,13 @@ func start_wave() -> void:
 		slot["muzzle"] = 0.0
 	run["p"]["hp"] = minf(max_hp(), run["p"]["hp"])
 	if run["wave"] == Data.WAVES:
-		spawn_enemy("boss", run["boss"])
+		spawn_enemy("boss", run["boss"], Vector2.INF, true)
 		for type in ["runner", "runner", "runner", "zombie", "zombie", "bloater"]:
-			spawn_enemy(type)
+			spawn_enemy(type, "", Vector2.INF, true)
 		play_sfx("boss")
 	else:
 		play_sfx("wave_start")
+	spawn_props()
 	clear_ui()
 	choose_ground()
 	sync_music(true)
@@ -454,13 +689,154 @@ func start_wave() -> void:
 	show_banner("RONDA %d" % run["wave"])
 
 
+# ------------------------------------------------------------------ loot props
+const PROP_WARNING_TIME := 1.0
+const PROP_STAGGER_TIME := 1.5
+const PROP_REVEAL_TIME := 0.25
+
+
+func prop_count(wave: int, mult: float) -> int:
+	if Data.wave_untimed(wave) or mult == 0.0:
+		return 0
+	return maxi(1, roundi((2 + floori(wave / 3.0)) * mult))
+
+
+func spawn_props() -> void:
+	run["props"].clear()
+	var pending: Array = []
+	run["prop_warnings"] = pending
+	var count := prop_count(run["wave"], Data.DANGER[run["danger"]]["prop_mult"])
+	if count == 0:
+		return
+	var bounds := Data.ARENA_RECT.grow(-120.0)
+	var weights := PackedFloat32Array()
+	var kinds := Data.PROPS.keys()
+	for kind in kinds:
+		weights.append(Data.PROPS[kind]["weight"])
+	for i in count:
+		var kind: String = kinds[prop_rng.rand_weighted(weights)]
+		var t: Dictionary = Data.PROPS[kind]
+		for attempt in 32:
+			var pos := Vector2(prop_rng.randf_range(bounds.position.x, bounds.end.x), prop_rng.randf_range(bounds.position.y, bounds.end.y))
+			if pos.distance_to(bounds.get_center()) < 350.0:
+				continue
+			if pending.any(func(w): return pos.distance_to(w["pos"]) < 250.0):
+				continue
+			if run["spawn_warnings"].any(func(w): return pos.distance_to(w["enemy"]["pos"]) <= t["size"] + 25.0):
+				continue
+			# Negative IDs share projectile hit tracking without touching enemy IDs.
+			pending.append({"type": kind, "t": t, "id": -1 - i, "pos": pos})
+			break
+
+	# Fork the prop stream so timing never changes subsequent prop placement.
+	var timing_rng := RandomNumberGenerator.new()
+	timing_rng.state = prop_rng.state
+	var slot := PROP_STAGGER_TIME / count
+	for i in pending.size():
+		var delay := (i + timing_rng.randf_range(0.0, 0.8)) * slot if i > 0 else 0.0
+		pending[i]["start"] = run["spawn_clock"] + delay
+
+
+func activate_prop_warnings(clock: float) -> void:
+	var pending: Array = run["prop_warnings"]
+	while not pending.is_empty():
+		var warning: Dictionary = pending[0]
+		var due: float = warning["start"] + PROP_WARNING_TIME
+		if clock + 0.000001 < due:
+			break
+		pending.pop_front()
+		run["props"].append({"type": warning["type"], "t": warning["t"], "id": warning["id"],
+			"pos": warning["pos"], "hp": warning["t"]["hp"], "flash": 0.0, "revealed": due})
+
+
+func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.INF) -> void:
+	if p["hp"] <= 0.0:
+		return
+	p["hp"] -= dmg
+	p["flash"] = 0.12
+	var pos: Vector2 = p["pos"]
+	var t: Dictionary = p["t"]
+	play_sfx("hit")
+	emit_hit_sparks(pos, p["id"])
+	emit_impact_sprite(pos if contact == Vector2.INF else contact, crit)
+	add_floater(pos - Vector2(0, t["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
+	if p["hp"] > 0.0:
+		return
+	run["props"].erase(p)
+	add_combat_fx({"kind": "puff", "pos": pos, "r": t["size"], "life": 0.3, "max": 0.3, "color": Color("e5aa6c")})
+	var loot: Array[Dictionary] = []
+	# Attach the old XP parcels to coin drops without changing either total.
+	for i in maxi(t["coins"], t["gems"]):
+		loot.append({"v": t["coin"] if i < t["coins"] else 0,
+			"xp": t["xp"] if i < t["gems"] else 0})
+	var chance: float = t["tamal"] * Data.DANGER[run["danger"]]["heal_mult"]
+	if chance > 0.0 and tamal_count() < Data.TAMAL_CAP and tamal_rng.randf() < chance:
+		loot.append({"tamal": true})
+	for i in loot.size():
+		add_drop(pos + Vector2.from_angle(TAU * i / loot.size()) * 38.0, loot[i])
+
+
 # ------------------------------------------------------------------ enemies
-func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF) -> void:
+# The live wave queues a telegraph; immediate placement is available for combat fixtures.
+func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF, warn := false) -> void:
+	if type != "boss":
+		var limit: int = Data.ENEMIES[type].get("max_alive", 0)
+		if limit > 0 and count_live_enemies(func(e): return e["type"] == type) >= limit:
+			type = "zombie"
+	var bounds := Data.ARENA_RECT.grow(-Data.ARENA_SPAWN_INSET)
+	var player: Vector2 = run["p"]["pos"]
+	var pos := spawn_at
+	if pos != Vector2.INF:
+		pos = pos.clamp(bounds.position, bounds.end)
+	elif type == "boss":
+		pos = Vector2(bounds.get_center().x, bounds.position.y + 60.0)
+		if pos.distance_to(player) < Data.ARENA_SPAWN_MIN:
+			pos.x += -520.0 if player.x >= pos.x else 520.0
+	else:
+		# Leave clearance for the full group so companions obey the same spawn limits.
+		var offset: float = Data.ENEMIES["swarm"]["group_offset"] if type == "swarm" else 0.0
+		pos = pick_spawn_position(bounds.grow(-offset), player, Data.ARENA_SPAWN_MIN + offset, Data.ARENA_SPAWN_MAX - offset)
+	var leader := spawn_one_enemy(type, boss_id, pos, warn)
+	if leader["type"] == "swarm":
+		var offset: float = leader["t"]["group_offset"]
+		for i in range(1, leader["t"]["group_size"]):
+			var companion := pos + Vector2.from_angle(randf() * TAU) * offset
+			spawn_one_enemy("swarm", "", companion.clamp(bounds.position, bounds.end), warn)
+
+
+func pick_spawn_position(bounds: Rect2, player: Vector2, minimum: float, maximum: float) -> Vector2:
+	for i in 64:
+		var at := Vector2(randf_range(bounds.position.x, bounds.end.x), randf_range(bounds.position.y, bounds.end.y))
+		var distance := at.distance_to(player)
+		if distance >= minimum and distance <= maximum:
+			return at
+	var farthest := bounds.position
+	for corner: Vector2 in [bounds.end, Vector2(bounds.position.x, bounds.end.y), Vector2(bounds.end.x, bounds.position.y)]:
+		if corner.distance_squared_to(player) > farthest.distance_squared_to(player):
+			farthest = corner
+	# If rejection sampling missed a thin valid band, find it along this segment.
+	var nearest := player.clamp(bounds.position, bounds.end)
+	if farthest.distance_to(player) > maximum and nearest.distance_to(player) <= maximum:
+		for i in 24:
+			var mid := nearest.lerp(farthest, 0.5)
+			if mid.distance_to(player) > maximum:
+				farthest = mid
+			else:
+				nearest = mid
+		if nearest.distance_to(player) >= minimum:
+			return nearest
+	return farthest
+
+
+func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, owner_id := -1) -> Dictionary:
 	var rules: Dictionary = Data.DANGER[run["danger"]]
 	var elite := false
-	if type != "boss":
+	# Personal summons are regular swarm; they do not advance the scheduled elite cadence.
+	if type != "boss" and owner_id == -1:
 		run["spawn_count"] += 1
-		elite = rules["elites"] and run["wave"] >= Data.ELITE["first_wave"] and run["spawn_count"] % Data.ELITE["every"] == 0
+		var first_wave: int = rules.get("elite_first_wave", Data.ELITE["first_wave"])
+		var every: int = rules.get("elite_every", Data.ELITE["every"])
+		elite = rules["elites"] and run["wave"] >= first_wave and run["spawn_count"] % every == 0
 	if elite:
 		type = "zombie"
 	var t: Dictionary = Data.ENEMIES[type] if type != "boss" else (
@@ -470,36 +846,76 @@ func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF) -> void:
 		t["size"] *= Data.ELITE["size"]
 		t["coin"] *= Data.ELITE["coins"]
 		t["xp"] *= Data.ELITE["xp"]
-	var side := randi() % 4
-	var m := Data.ARENA_ENTRY_GAP
-	var arena := Data.ARENA_RECT
-	var pos := Vector2.ZERO
-	match side:
-		0: pos = Vector2(randf_range(arena.position.x, arena.end.x), arena.position.y - m)
-		1: pos = Vector2(randf_range(arena.position.x, arena.end.x), arena.end.y + m)
-		2: pos = Vector2(arena.position.x - m, randf_range(arena.position.y, arena.end.y))
-		_: pos = Vector2(arena.end.x + m, randf_range(arena.position.y, arena.end.y))
-	if spawn_at != Vector2.INF:
-		pos = spawn_at.clamp(arena.position + Vector2.ONE, arena.end - Vector2.ONE)
-	elif not boss_id.is_empty():
-		var bounds := arena.grow(-32.0)
-		pos = pos.clamp(bounds.position, bounds.end)
 	var hp: float = t["hp"] * rules["hp"]
-	if type != "boss":
+	if type == "boss":
+		hp *= rules.get("boss_hp", 1.0)
+	else:
 		hp *= run["spawn_params"]["hp"]
 	var damage: float = t["dmg"] * run["spawn_params"]["damage"]
 	if elite:
 		hp *= Data.ELITE["hp"]
 		damage *= Data.ELITE["damage"]
 	var enemy := {"id": next_id, "type": type, "t": t, "pos": pos, "hp": hp, "max_hp": hp,
-		"elite": elite, "dmg": damage, "inside": arena.has_point(pos),
-		"kb": Vector2.ZERO, "ph": randf() * TAU, "flash": 0.0}
+		"elite": elite, "dmg": damage,
+		"kb": Vector2.ZERO, "ph": randf() * TAU, "flash": 0.0, "squash": 0.0}
 	if not boss_id.is_empty():
 		enemy["boss_id"] = boss_id
 		enemy["ai"] = {"phase": "idle", "move": "", "elapsed": 0.0, "index": 0, "clock": 0.0, "rush_left": 0,
 			"summon_at": t.get("summon_period", INF)}
-	run["enemies"].append(enemy)
+	if owner_id != -1:
+		enemy["owner_id"] = owner_id
+	if warn:
+		run["spawn_warnings"].append({"enemy": enemy, "due": run["spawn_clock"] + Data.ARENA_SPAWN_WARNING})
+	else:
+		run["enemies"].append(enemy)
 	next_id += 1
+	return enemy
+
+
+func activate_spawn_warnings() -> void:
+	var pending: Array = run["spawn_warnings"]
+	while not pending.is_empty() and pending[0]["due"] <= run["spawn_clock"] + 0.000001:
+		run["enemies"].append(pending.pop_front()["enemy"])
+
+
+func count_live_enemies(matches: Callable) -> int:
+	var count := 0
+	for e in run["enemies"]:
+		if e["hp"] > 0.0 and matches.call(e):
+			count += 1
+	for w in run["spawn_warnings"]:
+		if matches.call(w["enemy"]):
+			count += 1
+	return count
+
+
+func enemy_spawn_room() -> int:
+	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"]) else Data.TIMED_ROUND_ENEMY_CAP
+	return maxi(0, cap - run["enemies"].size() - run["spawn_warnings"].size())
+
+
+func spawn_scheduled(slots: int, last_batch := false) -> void:
+	var room := enemy_spawn_room()
+	if room == 0:
+		run["spawn_slots"] = 0
+		run["swarm_pending"] = false
+		return
+	var budget: int = run["spawn_slots"] + slots
+	run["spawn_slots"] = mini(budget, room)
+	# Discard overflow and use singles if a full swarm cannot fit at the cap.
+	last_batch = last_batch or budget >= room
+	while run["spawn_slots"] > 0:
+		var type := "swarm" if run["swarm_pending"] else pick_type()
+		# Hold a swarm pick until its full group fits in the scheduled budget.
+		if type == "swarm" and run["spawn_slots"] < Data.ENEMIES["swarm"]["group_size"]:
+			if not last_batch:
+				run["swarm_pending"] = true
+				return
+			type = "zombie"  # Spend any leftover slots before the timed round ends.
+		run["swarm_pending"] = false
+		var before: int = run["spawn_count"]
+		spawn_enemy(type, "", Vector2.INF, true)
+		run["spawn_slots"] -= run["spawn_count"] - before
 
 
 func pick_type() -> String:
@@ -507,29 +923,63 @@ func pick_type() -> String:
 	return pool[randi() % pool.size()]
 
 
-func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false) -> void:
+func cache_flash_texture(texture: Texture2D) -> void:
+	# Cache alpha-preserving white masks once, never during combat drawing.
+	var image := texture.get_image()
+	if image.is_compressed() and image.decompress() != OK:
+		return
+	image.clear_mipmaps()
+	image.convert(Image.FORMAT_RGBA8)
+	var pixels := image.get_data()
+	for i in range(0, pixels.size(), 4):
+		pixels[i] = 255
+		pixels[i + 1] = 255
+		pixels[i + 2] = 255
+	var mask := Image.create_from_data(image.get_width(), image.get_height(), false, Image.FORMAT_RGBA8, pixels)
+	flash_textures[texture] = ImageTexture.create_from_image(mask)
+
+
+func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact := Vector2.INF) -> void:
 	if e["hp"] <= 0:
 		return
 	e["hp"] -= dmg
-	e["kb"] += kb
-	e["flash"] = 0.12
+	var boss: bool = e["type"] == "boss"
+	var impact := 0.0
+	if boss and e["hp"] <= 0.0:
+		impact = Data.HITSTOP_BOSS_DEATH
+	elif crit and (boss or e["elite"]):
+		impact = Data.HITSTOP_CRIT
+	if impact > 0.0 and state == "wave" and not paused:
+		run["hitstop"] = minf(0.06, run["hitstop"] + impact)
+	e["kb"] += kb * e["t"].get("kb_scale", 1.0)
+	e["flash"] = HIT_FLASH_TIME
+	e["squash"] = HIT_SQUASH_TIME
 	emit_hit_sparks(e["pos"], e["id"])
+	emit_impact_sprite(e["pos"] if contact == Vector2.INF else contact, crit)
+	if crit:
+		emit_hit_sparks(e["pos"], e["id"], 6, Color("ffcf53"), true)
 	play_sfx("zombie_die" if e["hp"] <= 0 else "hit")
 	add_floater(e["pos"] + Vector2(0, -e["t"]["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
 	if e["hp"] <= 0:
 		add_combat_fx({"kind": "puff", "pos": e["pos"], "r": e["t"]["size"] * 1.8, "life": 0.3, "max": 0.3})
 		run["kills"] += 1
 		run["score"] += 500 if e["type"] == "boss" else 10
-		run["drops"].append({"pos": e["pos"], "v": e["t"]["coin"]})
-		run["drops"].append({"pos": e["pos"] + Vector2(-12, -8), "xp": e["t"]["xp"]})
+		add_drop(e["pos"], {"v": e["t"].get("coin", 0), "xp": e["t"].get("xp", 0)})
 		if run["item_perks"].has("extra_coin") and roll_chance(0.20):
-			run["drops"].append({"pos": e["pos"] + Vector2(12.0, 0.0), "v": 1})
+			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1, "xp": 0})
 		if e["type"] != "boss" and tamal_count() < Data.TAMAL_CAP:
-			var luck := clampf(run["bonus"]["luck"], -0.25, 1.0)
-			var chance := clampf(tamal_drop_chance * (1.0 + 0.25 * luck), 0.0, 1.0)
+			var chance := effective_tamal_chance(tamal_drop_chance, run["bonus"]["luck"], run["danger"])
 			if chance >= 1.0 or (chance > 0.0 and tamal_rng.randf() < chance):
-				var pos: Vector2 = e["pos"] + Vector2(9.0, 9.0)
-				run["drops"].append({"pos": pos.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end), "tamal": true})
+				add_drop(e["pos"] + Vector2(9.0, 9.0), {"tamal": true})
+
+
+func effective_tamal_chance(base: float, luck: float, danger: int) -> float:
+	return clampf(base * (1.0 + 0.25 * clampf(luck, -0.25, 1.0)), 0.0, 1.0) * Data.DANGER[danger]["heal_mult"]
+
+
+func add_drop(pos: Vector2, drop: Dictionary) -> void:
+	drop["pos"] = pos.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end)
+	run["drops"].append(drop)
 
 
 func tamal_count() -> int:
@@ -541,6 +991,8 @@ func tamal_count() -> int:
 
 
 func add_floater(pos: Vector2, caption: String, kind := "damage", life := 0.6) -> void:
+	if kind in ["damage", "crit"]:
+		life *= effective_effects()["damage_life"]
 	var entries: Array = run["floaters"]
 	if entries.size() >= FLOATER_CAP:
 		entries.pop_front()
@@ -561,12 +1013,16 @@ func roll_chance(chance: float) -> bool:
 	return chance > 0.0 and (chance >= 1.0 or combat_rng.randf() < chance)
 
 
-func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary) -> void:
+func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary, contact := Vector2.INF) -> void:
 	if e["hp"] <= 0:
 		return
 	var bonus: Dictionary = run["bonus"]
-	var crit := roll_chance(bonus["crit"])
-	damage_enemy(e, dmg * (2.0 if crit else 1.0), kb, crit)
+	var crit := roll_chance(effective_stat("crit"))
+	dmg *= 2.0 if crit else 1.0
+	if e["id"] < 0:
+		damage_prop(e, dmg, crit, contact)
+		return
+	damage_enemy(e, dmg, kb, crit, contact)
 	if roll_chance(bonus["lifesteal"]):
 		heal_player(1.0)
 	if e["hp"] <= 0:
@@ -584,19 +1040,23 @@ func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary) -> v
 
 # ------------------------------------------------------------------ weapons
 func weapon_damage(w: Dictionary) -> float:
-	var b: Dictionary = run["bonus"]
-	var m: float = 1.0 + b["dmg"] + (b["ranged_dmg"] if w["type"] == "ranged" else b["melee_dmg"])
+	var stat := "ranged_dmg" if w["type"] == "ranged" else "melee_dmg"
+	var m: float = 1.0 + run["bonus"]["dmg"] + effective_stat(stat)
 	return maxf(1.0, w["dmg"] * m)
 
 
 func nearest_enemy() -> Dictionary:
+	return nearest_target(run["enemies"])
+
+
+func nearest_target(targets: Array, reach := INF, melee := false) -> Dictionary:
 	var best_e := {}
 	var bd := 1e9
-	for e in run["enemies"]:
+	for e in targets:
 		if e["hp"] <= 0:
 			continue
 		var d: float = run["p"]["pos"].distance_to(e["pos"])
-		if d < bd:
+		if d < bd and d <= reach + (e["t"]["size"] if melee else 0.0):
 			bd = d
 			best_e = e
 	if best_e.is_empty():
@@ -607,25 +1067,33 @@ func nearest_enemy() -> Dictionary:
 func fire_weapons(dt: float) -> void:
 	var near := nearest_enemy()
 	var pp: Vector2 = run["p"]["pos"]
-	var aspd := maxf(0.1, 1.0 + run["bonus"]["atk_speed"])
-	var aim: float = PI if run["p"]["face"] < 0.0 else 0.0
-	if not near.is_empty():
-		aim = (near["e"]["pos"] - pp).angle()
-	run["aim"] = aim
+	var aspd := maxf(0.1, 1.0 + effective_stat("atk_speed"))
+	var idle_aim: float = PI if run["p"]["face"] < 0.0 else 0.0
+	run["aim"] = idle_aim if near.is_empty() else (near["e"]["pos"] - pp).angle()
 	var slots: Array = run["weapons"]
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
 		slot["t"] -= dt
-		if slot["t"] > 0.0 or near.is_empty():
+		if slot["t"] > 0.0 or (near.is_empty() and run["props"].is_empty()):
 			continue
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot.get("tier", 1))
-		var target: Dictionary = near["e"]
-		if w["type"] == "melee":
-			if near["d"] > w["range"] + target["t"]["size"]:
+		var melee: bool = w["type"] == "melee"
+		var target := near
+		if target.is_empty() or target["d"] > w["range"] + (target["e"]["t"]["size"] if melee else 0.0):
+			target = nearest_target(run["props"], w["range"], melee)
+			# Do not retarget to scenery when a larger enemy still overlaps melee reach.
+			if not target.is_empty() and melee and not near.is_empty() and not nearest_target(run["enemies"], w["range"], true).is_empty():
 				continue
+		if target.is_empty():
+			continue
+		var aim: float = (target["e"]["pos"] - pp).angle()
+		if near.is_empty():
+			run["aim"] = aim
+		if melee:
 			slot["t"] = w["cd"] / aspd
 			var half := deg_to_rad(w["arc"] / 2.0)
-			for e in run["enemies"]:
+			var contact := false
+			for e in run["enemies"] + run["props"]:
 				if e["hp"] <= 0:
 					continue
 				var d: float = pp.distance_to(e["pos"])
@@ -635,18 +1103,20 @@ func fire_weapons(dt: float) -> void:
 				if half < PI and d > e["t"]["size"] + 15.0 and absf(angle_difference(aim, ang)) > half:
 					continue
 				hit_with_weapon(e, weapon_damage(w), Vector2.from_angle(ang) * w["kb"], w)
-			play_sfx("swing")
+				contact = true
+			if contact and w["anim"] == "swing":
+				play_sfx("swing")
+				if DisplayServer.get_name() != "headless":
+					run["shake"] = maxf(run["shake"], SHAKE_TIME * 0.45)
 			slot["aim"] = aim
-			slot["swing"] = SWING_TIME
+			slot["swing"] = THRUST_TIME if w["anim"] == "thrust" else SWING_TIME
 		else:
-			if near["d"] > w["range"]:
-				continue
 			slot["t"] = w["cd"] / aspd
 			play_sfx("shoot")
 			slot["aim"] = aim
 			slot["recoil"] = RECOIL_TIME
 			slot["muzzle"] = MUZZLE_TIME
-			var offset := weapon_slot_offset(i, slots.size()) + Vector2.from_angle(aim) * (MUZZLE_DISTANCE - 8.0)
+			var offset := weapon_slot_offset(i, slots.size()) + Vector2.from_angle(aim) * (MUZZLE_DISTANCE - RECOIL_DISTANCE)
 			for pellet in w["pellets"]:
 				var a: float = aim + deg_to_rad(randf_range(-w["spread"], w["spread"]))
 				run["bullets"].append({"pos": pp, "vel": Vector2.from_angle(a) * w["speed"], "dmg": weapon_damage(w),
@@ -657,20 +1127,25 @@ func fire_weapons(dt: float) -> void:
 func explode_at(b: Dictionary) -> void:
 	play_sfx("explosion")
 	var w: Dictionary = b["weapon"]
-	add_combat_fx({"kind": "boom", "pos": b["pos"], "r": b["explode"], "life": 0.25, "max": 0.25,
-		"color": projectile_color(w)})
 	if DisplayServer.get_name() != "headless":
 		run["shake"] = SHAKE_TIME
 	var hit := false
-	for e in run["enemies"]:
+	for e in run["enemies"] + run["props"]:
 		if e["hp"] > 0 and b["pos"].distance_to(e["pos"]) <= b["explode"] + e["t"]["size"]:
 			hit_with_weapon(e, b["dmg"], Vector2.ZERO, w)
-			hit = true
+			hit = hit or e["id"] > 0
 	if hit and w.has("heal_on_hit"):
 		heal_player(w["heal_on_hit"])
+	add_combat_fx({"kind": "boom", "pos": b["pos"], "r": b["explode"], "life": 0.22, "max": 0.22,
+		"color": projectile_color(w), "dark": true})
 
 
 func update_bullets(dt: float) -> void:
+	# Preserve the existing combat envelope relative to the arena, not the viewport.
+	if run["bullets"].is_empty():
+		return
+	var bounds := Data.ARENA_RECT.grow(Data.ARENA_PROJECTILE_MARGIN)
+	var targets: Array = run["enemies"] + run["props"]
 	for i in range(run["bullets"].size() - 1, -1, -1):
 		var b: Dictionary = run["bullets"][i]
 		b["age"] += dt
@@ -688,20 +1163,21 @@ func update_bullets(dt: float) -> void:
 			b["left"] -= b["vel"].length() * dt
 		var p: Vector2 = b["pos"]
 		var turn := false
-		if not b["returning"] and (b["left"] <= 0 or p.x < -50 or p.y < -50 or p.x > Data.W + 50 or p.y > Data.H + 50):
+		if not b["returning"] and (b["left"] <= 0 or p != p.clamp(bounds.position, bounds.end)):
 			turn = returns
 			dead = not returns
-		for e in run["enemies"]:
+		for e in targets:
 			if dead:
 				break
-			if e["hp"] <= 0 or b["hit"].has(e["id"]) or p.distance_to(e["pos"]) > e["t"]["size"] + 6.0:
+			if e["hp"] <= 0 or p.distance_to(e["pos"]) > e["t"]["size"] + 6.0 or b["hit"].has(e["id"]):
 				continue
 			b["hit"].append(e["id"])
 			if b["explode"] > 0:
 				explode_at(b)
 				dead = true
 			else:
-				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w)
+				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w, p)
+				emit_hit_sparks(p, e["id"], 5, Color("fff3c4"), true)
 				if not returns:
 					b["pierce"] -= 1
 					if b["pierce"] < 0:
@@ -724,8 +1200,39 @@ func slash_color(w: Dictionary) -> Color:
 	return projectile_color(w).lerp(Color.WHITE, 0.45)
 
 
+func thrust_extension(w: Dictionary, elapsed: float) -> float:
+	var extension := smoothstep(0.0, THRUST_OUT, elapsed)
+	if elapsed >= THRUST_OUT:
+		extension = 1.0 - smoothstep(THRUST_OUT + THRUST_HOLD, THRUST_TIME, elapsed)
+	return w["range"] * 0.45 * extension
+
+
 func swing_angle(w: Dictionary, progress: float) -> float:
-	return deg_to_rad(w["arc"]) * (progress - 0.5)
+	if w["anim"] == "spin":
+		return TAU * progress
+	var half := deg_to_rad(w["arc"] * 0.5)
+	if progress < 0.18:
+		return -half * smoothstep(0.0, 0.18, progress)
+	if progress < 0.40:
+		return lerpf(-half, 0.0, inverse_lerp(0.18, 0.40, progress))
+	if progress < 0.68:
+		return half * inverse_lerp(0.40, 0.68, progress)
+	return half * (1.0 - smoothstep(0.68, 1.0, progress))
+
+
+func recoil_distance(remaining: float) -> float:
+	var kick := clampf(remaining / RECOIL_TIME, 0.0, 1.0)
+	return RECOIL_DISTANCE * kick * kick
+
+
+func enemy_hit_scale(e: Dictionary) -> float:
+	var elapsed := HIT_SQUASH_TIME - float(e.get("squash", 0.0))
+	var pop := smoothstep(0.0, 0.025, elapsed) * (1.0 - smoothstep(0.025, HIT_SQUASH_TIME, elapsed))
+	return 1.0 + 0.15 * pop
+
+
+func enemy_flash_color(e: Dictionary, base: Color) -> Color:
+	return Color.WHITE if e["flash"] > 0.0 else base
 
 
 func weapon_slot_offset(i: int, count: int) -> Vector2:
@@ -740,17 +1247,29 @@ func add_combat_fx(effect: Dictionary) -> void:
 	fx.append(effect)
 
 
-func emit_hit_sparks(pos: Vector2, enemy_id: int) -> void:
+func emit_impact_sprite(pos: Vector2, crit: bool) -> void:
+	if fx_art.has("impact"):
+		add_combat_fx({"kind": "impact", "pos": pos, "life": IMPACT_TIME, "max": IMPACT_TIME,
+			"angle": fx_rng.randf_range(0.0, TAU), "size": fx_rng.randf_range(25.0, 34.0) * (1.5 if crit else 1.0),
+			"color": Color("ffdc72") if crit else Color.WHITE})
+
+
+func emit_hit_sparks(pos: Vector2, enemy_id: int, count := 4, color := HIT_GREEN, bright := false) -> void:
 	var particles: Array = run["particles"]
 	var phase: float = enemy_id * 2.4 + run["visual_t"] * 13.0
-	for i in mini(4, PARTICLE_CAP - particles.size()):
-		var vel := Vector2.from_angle(phase + i * TAU / 4.0) * (45.0 + i * 18.0)
-		particles.append({"pos": pos + vel * 0.07, "vel": vel, "life": 0.17 + i * 0.025})
+	for i in mini(count, effective_effects()["particles"] - particles.size()):
+		var vel := Vector2.from_angle(phase + i * TAU / count) * (45.0 + i * 11.0)
+		var life := IMPACT_TIME if bright else 0.15
+		var tint := HIT_RED if not bright and i % 2 == 1 else color
+		particles.append({"pos": pos + vel * (0.09 if bright else 0.05), "vel": vel,
+			"life": life, "color": tint, "bright": bright})
 
 
 func advance_combat_visuals(dt: float) -> void:
 	run["visual_t"] += dt
 	run["shake"] = maxf(0.0, run["shake"] - dt)
+	for p in run["props"]:
+		p["flash"] = maxf(0.0, p["flash"] - dt)
 	for slot in run["weapons"]:
 		slot["swing"] = maxf(0.0, slot.get("swing", 0.0) - dt)
 		slot["recoil"] = maxf(0.0, slot.get("recoil", 0.0) - dt)
@@ -770,6 +1289,8 @@ func advance_combat_visuals(dt: float) -> void:
 
 
 func shake_offset() -> Vector2:
+	if not settings["screen_shake"]:
+		return Vector2.ZERO
 	var strength: float = run["shake"] / SHAKE_TIME
 	var t: float = run["visual_t"] * 95.0
 	return Vector2(sin(t), cos(t * 1.31)) * (3.0 * strength)
@@ -777,6 +1298,7 @@ func shake_offset() -> Vector2:
 
 # ------------------------------------------------------------------ update
 func _process(dt: float) -> void:
+	advance_menu_card(dt)
 	dt = minf(dt, 0.05 * Engine.time_scale)
 	if not paused:
 		anim_t += dt
@@ -801,7 +1323,10 @@ func hurt_player(damage: float) -> void:
 	var p: Dictionary = run["p"]
 	if p["inv"] > 0.0:
 		return
-	var armor: float = run["bonus"]["armor"]
+	if combat_rng.randf() < clampf(run["bonus"]["dodge"], 0.0, 0.60):
+		add_floater(p["pos"] + Vector2(0, -20), "ESQUIVA", "dodge")
+		return
+	var armor := effective_stat("armor")
 	var multiplier := 15.0 / (15.0 + absf(armor))
 	if armor < 0.0:
 		multiplier = 2.0 - multiplier
@@ -876,8 +1401,9 @@ func boss_attack_start(e: Dictionary) -> void:
 			boss_aoe(ai["target"], rule["radius"], e["dmg"] * 1.45)
 		"summon":
 			ai["summon_at"] += e["t"]["summon_period"]
-			for i in 3:
-				spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0)
+			# Summons share the boss-round live-enemy cap with regular spawns.
+			for i in mini(3, enemy_spawn_room()):
+				spawn_enemy("zombie", "", e["pos"] + Vector2.from_angle(TAU * i / 3) * 57.0, true)
 		"radial":
 			boss_ring(e, 14, ai["angle"], 115.0, "note")
 		"triple":
@@ -972,9 +1498,125 @@ func update_shockwaves(dt: float) -> void:
 			run["shockwaves"].remove_at(i)
 
 
+func looter_velocity(e: Dictionary, to_player: Vector2, bounds: Rect2, dt: float) -> Vector2:
+	var t: Dictionary = e["t"]
+	var at: Vector2 = e["pos"]
+	var fleeing: bool = to_player.length() <= t["flee_range"]
+	var away := -to_player.normalized() if not to_player.is_zero_approx() else Vector2.RIGHT
+	var velocity := away * float(t["speed"]) if fleeing else (
+		Vector2.from_angle(e["ph"] + 0.9 * e["age"]) * float(t["wander_speed"]))
+	var wanted := at + velocity * dt
+	var clamped := wanted.clamp(bounds.position, bounds.end)
+	if fleeing and dt > 0.0:
+		var blocked := wanted - clamped
+		var tangent: Vector2 = e.get("wall_tangent", Vector2.ZERO)
+		if not tangent.is_zero_approx() and not is_zero_approx(blocked.cross(tangent)):
+			var slide := (at + tangent * velocity.length() * dt).clamp(bounds.position, bounds.end)
+			if not slide.is_equal_approx(at):
+				return tangent * velocity.length()
+		e.erase("wall_tangent")
+		if clamped.is_equal_approx(at) and not blocked.is_zero_approx():
+			# With no forward progress, commit to a tangent instead of bouncing at the corner.
+			var axis := Vector2.DOWN if absf(blocked.x) >= absf(blocked.y) else Vector2.RIGHT
+			var along := (bounds.get_center() - at).dot(axis)
+			tangent = axis * (-1.0 if along < 0.0 else 1.0)
+			e["wall_tangent"] = tangent
+			return tangent * velocity.length()
+	else:
+		e.erase("wall_tangent")
+	return velocity
+
+
+func charger_bounds(e: Dictionary) -> Rect2:
+	return Data.ARENA_RECT.grow(-e["t"]["size"])
+
+
+func charge_end(at: Vector2, direction: Vector2, distance: float, bounds: Rect2) -> Vector2:
+	var wall := bounds.end
+	if direction.x < 0.0:
+		wall.x = bounds.position.x
+	if direction.y < 0.0:
+		wall.y = bounds.position.y
+	if not is_zero_approx(direction.x):
+		distance = minf(distance, (wall.x - at.x) / direction.x)
+	if not is_zero_approx(direction.y):
+		distance = minf(distance, (wall.y - at.y) / direction.y)
+	return (at + direction * maxf(0.0, distance)).clamp(bounds.position, bounds.end)
+
+
+func update_charger(e: Dictionary, dt: float, move_ratio: float) -> void:
+	var bounds := charger_bounds(e)
+	var t: Dictionary = e["t"]
+	var player: Vector2 = run["p"]["pos"]
+	var phase: String = e.get("charge_phase", "chase")
+	var left: float = e.get("charge_left", 0.0)
+	var cooldown: float = e.get("charge_cd", 0.0)
+	while dt > 0.000001:
+		var at: Vector2 = e["pos"]
+		if phase == "chase":
+			var to := player - at
+			if cooldown > 0.000001 or to.length() > t["charge_range"]:
+				var walk := minf(dt, cooldown) if cooldown > 0.000001 else dt
+				e["pos"] = at.move_toward(player, t["speed"] * walk * move_ratio).clamp(bounds.position, bounds.end)
+				cooldown -= walk
+				dt -= walk
+				continue
+			phase = "telegraph"
+			left = t["telegraph"]
+			cooldown = t["cooldown"]
+			e["charge_dir"] = to.normalized() if not to.is_zero_approx() else Vector2.RIGHT
+			e["charge_hit"] = false
+		var elapsed := minf(left, dt)
+		if phase == "dash":
+			var end := charge_end(at, e["charge_dir"], t["dash_speed"] * elapsed, bounds)
+			e["pos"] = end
+			var nearest := at if at == end else Geometry2D.get_closest_point_to_segment(player, at, end)
+			if not e["charge_hit"] and nearest.distance_to(player) < (t["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE:
+				e["charge_hit"] = true
+				hurt_player(e["dmg"])
+		dt -= elapsed
+		left -= elapsed
+		cooldown -= elapsed
+		if left <= 0.000001:
+			match phase:
+				"telegraph":
+					phase = "dash"
+					left = t["dash_time"]
+				"dash":
+					phase = "recover"
+					left = t["recover"]
+				"recover":
+					phase = "chase"
+	e["charge_phase"] = phase
+	e["charge_left"] = left
+	e["charge_cd"] = maxf(0.0, cooldown)
+
+
+func update_summoner(e: Dictionary, dt: float, bounds: Rect2) -> void:
+	var t: Dictionary = e["t"]
+	var elapsed: float = e.get("summon_elapsed", 0.0) + dt
+	if elapsed + 0.000001 >= t["summon_period"]:
+		elapsed = fposmod(elapsed + 0.000001, t["summon_period"])
+		var owned := count_live_enemies(func(child): return child.get("owner_id") == e["id"])
+		var count := mini(t["summon_count"], mini(t["summon_limit"] - owned, enemy_spawn_room()))
+		for i in count:
+			var at: Vector2 = e["pos"] + Vector2.from_angle(randf() * TAU) * (sqrt(randf()) * t["summon_radius"])
+			spawn_one_enemy("swarm", "", at.clamp(bounds.position, bounds.end), true, e["id"])
+	e["summon_elapsed"] = elapsed
+
+
 func step(dt: float, dir: Vector2) -> void:
 	if state != "wave" or paused:
 		return
+	if run["hitstop"] > 0.0:
+		var frozen := minf(dt, run["hitstop"])
+		run["hitstop"] -= frozen
+		dt -= frozen
+		if run["hitstop"] > 0.0:
+			return
+		check_wave_end()
+		if state != "wave" or dt <= 0.0:
+			return
 	var p: Dictionary = run["p"]
 	advance_combat_visuals(dt)
 	var sp: float = Data.BASE_SPEED * maxf(0.3, 1.0 + run["bonus"]["speed"])
@@ -985,20 +1627,23 @@ func step(dt: float, dir: Vector2) -> void:
 	if dir.x != 0.0:
 		p["face"] = signf(dir.x)
 	p["inv"] = maxf(0.0, p["inv"] - dt)
-	p["hp"] = minf(max_hp(), p["hp"] + run["bonus"]["regen"] * dt)
+	p["hp"] = minf(max_hp(), p["hp"] + effective_stat("regen") * dt)
 
 	run["time_left"] -= dt
 	run["spawn_t"] -= dt
+	run["spawn_clock"] += dt
 	var params: Dictionary = run["spawn_params"]
 	if run["time_left"] > 0.0:
+		var boost := 1.0 if Data.wave_untimed(run["wave"]) else Data.ARENA_SPAWN_BOOST
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
-			for i in params["batch"]:
-				spawn_enemy(pick_type())
+			var budget: float = params["batch"] * boost + run["spawn_carry"]
+			var slots := floori(budget)
+			run["spawn_carry"] = budget - slots
+			spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
 		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
 			run["horde_pending"] = false
-			for i in params["horde"]:
-				spawn_enemy(pick_type())
+			spawn_scheduled(params["horde"])
 			# Breathing room after the burst.
 			run["spawn_t"] += 1.9
 
@@ -1008,6 +1653,7 @@ func step(dt: float, dir: Vector2) -> void:
 			run["enemies"].remove_at(j)
 			continue
 		e["flash"] = maxf(0.0, e["flash"] - dt)
+		e["squash"] = maxf(0.0, e.get("squash", 0.0) - dt)
 		var burn: float = e.get("burn_left", 0.0)
 		if burn > 0.0:
 			e["burn_left"] = maxf(0.0, burn - dt)
@@ -1032,14 +1678,49 @@ func step(dt: float, dir: Vector2) -> void:
 			update_boss(e, dt, moving_time - 0.5 * slowed_time)
 			e["kb"] *= pow(0.001, dt)
 			continue
-		var to: Vector2 = (p["pos"] - e["pos"]).normalized()
-		e["pos"] += to * e["t"]["speed"] * (moving_time - 0.5 * slowed_time) + e["kb"] * moving_time
-		if Data.ARENA_RECT.has_point(e["pos"]):
-			e["inside"] = true
-		if e["inside"]:
-			e["pos"] = e["pos"].clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end - Vector2.ONE)
+		var t: Dictionary = e["t"]
+		var move_time := moving_time - 0.5 * slowed_time
+		var enemy_bounds := Rect2(Data.ARENA_RECT.position, Data.ARENA_RECT.size - Vector2.ONE)
+		if e["type"] == "charger":
+			update_charger(e, dt, move_time / dt if dt > 0.0 else 0.0)
+			e["kb"] *= pow(0.001, dt)
+			continue
+		var to: Vector2 = p["pos"] - e["pos"]
+		var direction := to.normalized()
+		var travel: float = t["speed"] * move_time
+		if e["type"] == "looter":
+			e["age"] = e.get("age", 0.0) + dt
+			if e["age"] + 0.000001 >= t["escape_time"]:
+				add_combat_fx({"kind": "puff", "pos": e["pos"], "r": t["size"], "life": 0.3, "max": 0.3})
+				run["enemies"].remove_at(j)
+				continue
+			var velocity := looter_velocity(e, to, enemy_bounds, move_time)
+			direction = velocity.normalized()
+			travel = velocity.length() * move_time
+		elif e["type"] == "summoner":
+			var distance := to.length()
+			if distance < t["near"]:
+				direction = -direction if distance > 0.0 else Vector2.RIGHT
+				travel = minf(travel, t["near"] - distance)
+			else:
+				travel = minf(travel, maxf(0.0, distance - t["far"]))
+		elif e["type"] == "spitter":
+			var to_range := maxf(0.0, to.length() - t["shot_range"])
+			if to_range <= travel:
+				var aiming_time := moving_time if to_range == 0.0 else moving_time * (1.0 - to_range / travel)
+				var elapsed: float = e.get("shot_elapsed", 0.0) + aiming_time
+				while elapsed >= t["shot_period"]:
+					elapsed -= t["shot_period"]
+					add_enemy_bullet(e["pos"] + direction * to_range, direction, t["shot_speed"], e["dmg"] * t["shot_damage"], "spit")
+				e["shot_elapsed"] = elapsed
+				travel = to_range
+		e["pos"] += direction * travel + e["kb"] * moving_time
+		e["pos"] = e["pos"].clamp(enemy_bounds.position, enemy_bounds.end)
 		e["kb"] *= pow(0.001, dt)
-		if p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < e["t"]["size"] + 14.0:
+		if e["type"] == "summoner":
+			update_summoner(e, dt, enemy_bounds)
+		var contact: float = (t["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE
+		if e["dmg"] > 0.0 and p["inv"] <= 0.0 and p["pos"].distance_to(e["pos"]) < contact:
 			hurt_player(e["dmg"])
 
 	fire_weapons(dt)
@@ -1063,30 +1744,49 @@ func step(dt: float, dir: Vector2) -> void:
 		if run["floaters"][q]["life"] <= 0:
 			run["floaters"].remove_at(q)
 
-	if p["hp"] <= 0:
+	activate_spawn_warnings()
+	activate_prop_warnings(run["spawn_clock"])
+	if run["hitstop"] <= 0.0:
+		check_wave_end()
+
+
+func check_wave_end() -> void:
+	if run["p"]["hp"] <= 0:
 		end_run(false)
-	elif run["time_left"] <= 0:
+	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"])
+			and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)
+			and not run["spawn_warnings"].any(func(w): return w["enemy"].has("ai"))):
 		end_wave()
 
 
 func award_drop(value: int) -> void:
 	var earned: float = value * maxf(0.0, 1.0 + run["bonus"]["coin_gain"]) + run["coin_carry"]
 	var whole := floori(earned + 0.000001)
-	run["coins"] += whole
+	credit_coins(whole)
 	run["coin_carry"] = maxf(0.0, earned - whole)
+
+
+func credit_coins(amount: int) -> void:
+	run["coins"] += amount
+	run["coins_earned"] += amount
 
 
 func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 	if drop.has("tamal"):
 		if during_wave:
 			heal_player(max_hp() * Data.TAMAL_HEAL)
-	elif drop.has("xp"):
-		gain_xp(drop["xp"], during_wave)
-	else:
-		award_drop(drop["v"])
-		if during_wave:
-			run["score"] += drop["v"]
-			play_sfx("coin")
+		return
+	var value: int = drop.get("v", 0)
+	if value > 0:
+		var bonus := 0
+		if during_wave and state == "wave":
+			bonus = mini(value, run["coin_reserve"])
+			run["coin_reserve"] -= bonus
+			run["score"] += value
+		award_drop(value + bonus)
+	var xp: float = drop.get("xp", 0)
+	if xp > 0.0:
+		gain_xp(xp, during_wave)
 
 
 func xp_hud_data() -> Dictionary:
@@ -1095,8 +1795,8 @@ func xp_hud_data() -> Dictionary:
 		"fill": float(run["xp"]) / target}
 
 
-func gain_xp(base: float, notify := true) -> void:
-	run["xp"] += base * maxf(0.0, 1.0 + run["bonus"]["xp_gain"])
+func gain_xp(base: float, notify := true, apply_bonus := true) -> void:
+	run["xp"] += base * (maxf(0.0, 1.0 + run["bonus"]["xp_gain"]) if apply_bonus else 1.0)
 	var gained := 0
 	var target := Data.xp_to_next(run["level"])
 	while run["xp"] >= target:
@@ -1113,25 +1813,46 @@ func gain_xp(base: float, notify := true) -> void:
 		play_sfx("click")
 
 
+func harvest_income() -> int:
+	return int(run["bonus"]["harvest"]) + int(run["harvest_growth"])
+
+
+func harvest_caption() -> String:
+	return "+%d recolección" % run["harvest_paid"]
+
+
 func end_wave() -> void:
 	if state != "wave":
 		return
 	for d in run["drops"]:
-		collect_drop(d, false)
+		if not d.has("tamal"):
+			run["coin_reserve"] += d.get("v", 0)
+			var xp: float = d.get("xp", 0)
+			if xp > 0.0:
+				gain_xp(xp, false)
 	run["drops"] = []
 	run["enemies"] = []
+	run["props"].clear()
+	run["prop_warnings"].clear()
+	run["spawn_warnings"].clear()
 	run["bullets"] = []
 	run["enemy_bullets"] = []
 	run["shockwaves"] = []
 	run["floaters"].clear()
 	run["score"] += 100 * run["wave"]
+	var harvest := harvest_income()
+	run["harvest_paid"] = maxi(harvest, 0)
+	if harvest > 0:
+		credit_coins(harvest)
+		gain_xp(harvest, false, false)
+		run["harvest_growth"] += ceili(harvest / 20.0)
 	run["upgrade_total"] = run["pending_upgrades"].size()
 	if run["upgrade_total"] > 0:
 		open_upgrade_choice()
 	else:
 		finish_wave_rewards()
 	boss_banner_pending = false
-	show_banner("¡RONDA COMPLETADA!")
+	show_banner("¡RONDA COMPLETADA!" + ("\n" + harvest_caption() if harvest > 0 else ""))
 
 
 func finish_wave_rewards() -> void:
@@ -1146,13 +1867,19 @@ func finish_wave_rewards() -> void:
 
 
 func end_run(victory: bool) -> void:
+	if state == "over":
+		return
 	Engine.time_scale = 1.0
 	paused = false
 	state = "over"
+	run["props"].clear()
+	run["prop_warnings"].clear()
 	boss_banner_pending = false
 	banner_panel.hide()
 	won = victory
-	play_sfx("victory" if victory else "defeat")
+	sync_music()
+	if music_stem.is_empty():
+		play_sfx("victory" if victory else "defeat")
 	if run["score"] > best:
 		best = run["score"]
 		if save_best:
@@ -1242,6 +1969,32 @@ func make_offer(kind: String, ref: Dictionary, base: int, tier := 1) -> Dictiona
 	return offer
 
 
+func class_bonus_at(weapon_class: Dictionary, count: int) -> float:
+	for threshold in [6, 4, 2]:
+		if count >= threshold:
+			return weapon_class["bonuses"][threshold]
+	return 0.0
+
+
+func recompute_weapon_classes() -> void:
+	var counts := {}
+	for slot in run["weapons"]:
+		var id: String = Data.WEAPONS[slot["id"]]["class"]
+		counts[id] = counts.get(id, 0) + 1
+	var bonuses := {}
+	for id in counts:
+		var weapon_class: Dictionary = Data.WEAPON_CLASSES[id]
+		var stat: String = weapon_class["stat"]
+		bonuses[stat] = bonuses.get(stat, 0.0) + class_bonus_at(weapon_class, counts[id])
+	# Keep derived bonuses apart from permanent mods so removing a slot cannot accumulate rounding error.
+	run["class_counts"] = counts
+	run["class_bonus"] = bonuses
+
+
+func effective_stat(key: String) -> float:
+	return run["bonus"].get(key, 0.0) + run["class_bonus"].get(key, 0.0)
+
+
 func weapon_slot(id: String, tier: int, paid: int) -> Dictionary:
 	return {"id": id, "tier": tier, "t": 0.0, "paid": paid}
 
@@ -1277,6 +2030,7 @@ func combine(i: int) -> bool:
 	var partner := matching_weapon(slots[i], i)
 	promote_weapon(mini(i, partner))
 	slots.remove_at(maxi(i, partner))
+	recompute_weapon_classes()
 	run["msg"] = "Combinaste dos armas."
 	return true
 
@@ -1295,6 +2049,7 @@ func recycle(i: int) -> bool:
 		return false
 	var refund := recycle_value(slots[i])
 	slots.remove_at(i)
+	recompute_weapon_classes()
 	run["coins"] += refund
 	run["msg"] = "Reciclaste un arma por %d monedas." % refund
 	return true
@@ -1333,6 +2088,7 @@ func buy(i: int) -> bool:
 			combined = true
 		else:
 			run["weapons"].append(slot)
+		recompute_weapon_classes()
 	else:
 		if at_item_cap(ref):
 			run["msg"] = "Ya alcanzaste el límite de %s." % ref["name"]
@@ -1357,7 +2113,7 @@ func apply_item(item: Dictionary) -> void:
 	apply_stat_mods(item["mods"])
 	match special:
 		"rebate":
-			run["coins"] += 8
+			credit_coins(8)
 		"extra_coin":
 			run["item_perks"][special] = true
 
@@ -1388,8 +2144,20 @@ func reroll() -> bool:
 
 
 # ------------------------------------------------------------------ UI
+# Preserve the 640-unit layout height and widen the design space to 16:9.
+func make_screen_root(layer: CanvasLayer) -> Control:
+	var control := Control.new()
+	control.name = "ScreenUI"
+	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(control)
+	control.size = UI_SIZE
+	control.scale = Vector2.ONE * UI_SCALE
+	return control
+
+
 func clear_ui() -> void:
-	clear_children(ui)
+	menu_card_host = null
+	clear_children(screen_ui)
 
 
 # Builds a full-screen dark overlay and returns the VBox where content goes.
@@ -1400,11 +2168,11 @@ func make_overlay(color := Color(0.08, 0.04, 0.0, 0.94)) -> VBoxContainer:
 	bg.theme = ui_theme
 	bg.color = color
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(bg)
+	screen_ui.add_child(bg)
 	var center := CenterContainer.new()
 	center.theme = ui_theme
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(center)
+	screen_ui.add_child(center)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1486,6 +2254,10 @@ func pregame_column(panel: Control, width: float, height := 0.0) -> VBoxContaine
 	return col
 
 
+func large_weapon_icon(id: String) -> Texture2D:
+	return weapon_icons_hires.get(id, weapon_icons.get(id))
+
+
 func pregame_art(parent: Control, icon: Texture2D, fallback: String, extent: Vector2) -> void:
 	if icon == null:
 		var label := add_label(parent, fallback, int(minf(extent.x, extent.y) * 0.55))
@@ -1495,6 +2267,8 @@ func pregame_art(parent: Control, icon: Texture2D, fallback: String, extent: Vec
 		return
 	var preview := TextureRect.new()
 	preview.texture = icon
+	if icon.resource_path.begins_with(WEAPON_ICON_HIRES_DIR):
+		preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	preview.custom_minimum_size = extent
@@ -1523,6 +2297,327 @@ func pregame_tile(grid: GridContainer, id: String, caption: String, icon: Textur
 	return button
 
 
+const MARKET_CREAM := Color("f8e3b5")
+const MARKET_GOLD := Color("edbd64")
+const MARKET_TEAL := Color("203b40")
+const MARKET_INK := Color("211b15")
+var market_textures := {}
+var badge_ink := {}
+var ribbon_fonts := {}
+const MENU_CARD_RECT := Rect2(166, 130, 568, 880)
+const MENU_CARD_FADE := 0.4
+var menu_card_index := 0
+var menu_card_elapsed := 0.0
+var menu_card_host: Control
+var menu_card_front: Control
+var menu_card_back: Control
+var menu_card_fading := false
+
+
+func market_texture(stem: String) -> Texture2D:
+	if not market_textures.has(stem):
+		var relative := stem if "/" in stem else "skin/" + stem
+		var path := "res://assets/ui/%s.png" % relative
+		var texture: Texture2D
+		if ResourceLoader.exists(path, "Texture2D"):
+			texture = load(path)
+		var image: Image
+		if texture != null:
+			image = texture.get_image()
+		elif FileAccess.file_exists(path):
+			image = Image.load_from_file(path)
+		if image != null and not image.is_empty() and (texture == null or not image.has_mipmaps()):
+			image.generate_mipmaps()
+			texture = ImageTexture.create_from_image(image)
+		market_textures[stem] = texture
+	return market_textures[stem]
+
+
+func market_flat(fill: Color, border: Color, width := 2) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(width)
+	style.set_corner_radius_all(9)
+	return style
+
+
+func market_slice(stem: String, margins: Vector4i, fill: Color) -> StyleBox:
+	var texture := market_texture(stem)
+	if texture == null:
+		return market_flat(fill, MARKET_GOLD)
+	var style := StyleBoxTexture.new()
+	style.texture = texture
+	for side in 4:
+		style.set_texture_margin(side, margins[side])
+	return style
+
+
+func make_panel(stem := "panel") -> Panel:
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel", market_slice(stem,
+		Data.UI_PANEL_MARGINS if stem == "panel" else Data.UI_BUTTON_MARGINS, MARKET_TEAL))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return panel
+
+
+func skin_button(button: Button, stem := "button") -> void:
+	var states := {"normal": "normal", "hover": "normal", "pressed": "pressed", "hover_pressed": "pressed",
+		"disabled": "disabled", "focus": "focused"}
+	for mode in states:
+		var fill := MARKET_TEAL
+		if mode in ["disabled", "pressed", "hover_pressed"]:
+			fill = fill.darkened(0.45)
+		elif mode == "hover":
+			fill = fill.lightened(0.16)
+		var style := market_slice(stem + "_" + states[mode], Data.UI_BUTTON_MARGINS, fill)
+		for side in 4:
+			style.set_content_margin(side, 24 if side in [SIDE_LEFT, SIDE_RIGHT] else 4)
+		if style is StyleBoxTexture and mode == "hover":
+			style.modulate_color = Color(1.22, 1.22, 1.16)
+		elif mode == "focus":
+			style.draw_center = false
+		button.add_theme_stylebox_override(mode, style)
+	for mode in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(mode, MARKET_GOLD if mode == "font_focus_color" else MARKET_CREAM)
+	button.add_theme_color_override("font_disabled_color", Color("a9a18a"))
+	button.add_theme_font_size_override("font_size", 36)
+
+
+func make_button(id: String, caption: String, action: Callable, stem := "button") -> Button:
+	var button := Button.new()
+	button.name = id
+	button.text = caption.to_upper()
+	button.pressed.connect(action)
+	skin_button(button, stem)
+	return button
+
+
+# Cancel the legacy 640-unit scale on these two pages. The canvas_items stretch
+# then applies the window scale without resampling a low-resolution UI viewport.
+func market_root() -> Control:
+	clear_ui()
+	sync_music()
+	var page := Control.new()
+	screen_ui.add_child(page)
+	page.scale = Vector2.ONE / UI_SCALE
+	page.size = Vector2(Data.W, Data.H)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	page.theme = Theme.new()
+	var bold := FontVariation.new()
+	bold.base_font = ui_theme.default_font
+	bold.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 850}
+	bold.variation_transform = Transform2D(Vector2(0.93, 0), Vector2(0, 1), Vector2.ZERO)
+	page.theme.default_font = bold
+	page.theme.default_font_size = 30
+	market_background(page)
+	var paper := market_art(page, "PapelPicado", market_texture("papel_picado_banner"), Rect2(0, 0, 1920, 120))
+	paper.stretch_mode = TextureRect.STRETCH_TILE
+	return page
+
+
+func market_place(parent: Control, node: Control, rect: Rect2) -> void:
+	parent.add_child(node)
+	node.position = rect.position
+	node.size = rect.size
+
+
+func market_art(parent: Control, id: String, texture: Texture2D, rect: Rect2) -> TextureRect:
+	var image := TextureRect.new()
+	image.name = id
+	image.texture = texture
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, image, rect)
+	return image
+
+
+func fit_font_size(text: String, width: float, max_size: int, min_size: int, face: Font = null) -> int:
+	if face == null:
+		face = screen_ui.get_theme_font("font")
+	var points := max_size
+	while points > min_size and face.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > width + 2.0:
+		points -= 1
+	return points
+
+
+func market_label(parent: Control, caption: String, rect: Rect2, points: int, color := MARKET_CREAM,
+		comic := false) -> Label:
+	var label := Label.new()
+	label.text = caption
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", points)
+	if comic:
+		label.add_theme_font_override("font", display_font)
+	label.set_meta("text_area", rect.size)
+	market_place(parent, label, rect)
+	return label
+
+
+func market_background(page: Control) -> void:
+	var backdrop := ColorRect.new()
+	var shader := Shader.new()
+	shader.code = """
+		shader_type canvas_item;
+		void fragment() {
+			vec3 teal = mix(vec3(0.04, 0.08, 0.10), vec3(0.13, 0.24, 0.26), sin(UV.y * 3.0));
+			float vignette = smoothstep(0.15, 0.65, length((UV - vec2(0.5, 0.48)) * vec2(1.1, 0.9)));
+			COLOR = vec4(mix(teal, vec3(0.025, 0.037, 0.045), vignette * 0.9), 1.0);
+		}"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	backdrop.material = material
+	market_place(page, backdrop, Rect2(Vector2.ZERO, page.size))
+	var cords := Node2D.new()
+	var lamps := Node2D.new()
+	page.add_child(cords)
+	page.add_child(lamps)
+	var bulbs := PackedVector2Array()
+	for arc in [Vector3(-36, 230, 660), Vector3(590, 250, 750), Vector3(1290, 234, 660),
+			Vector3(-130, 488, 800), Vector3(1210, 445, 850)]:
+		var wire := PackedVector2Array()
+		for i in 25:
+			var t := i / 24.0
+			var point := Vector2(arc.x + t * arc.z, arc.y + sin(t * PI) * 108.0)
+			wire.append(point)
+			if i % 4 == 2:
+				bulbs.append(point + Vector2(0, 11))
+		cords.draw.connect(func(): cords.draw_polyline(wire, Color("111718"), 4, true))
+	lamps.draw.connect(func():
+		for point in bulbs:
+			for radius in [26, 20, 15, 11]:
+				lamps.draw_circle(point, radius, Color(1.0, 0.65, 0.24, 0.045), true, -1, true)
+			lamps.draw_circle(point, 5.5, MARKET_GOLD, true, -1, true)
+			lamps.draw_circle(point, 2.8, MARKET_CREAM, true, -1, true))
+	var twinkle := lamps.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	twinkle.tween_property(lamps, "modulate:a", 0.76, 2.4)
+	twinkle.tween_property(lamps, "modulate:a", 1.0, 2.8)
+
+
+func frame_badge(frame: Rect2, area: Rect2) -> Rect2:
+	return Rect2(frame.position + frame.size * Data.UI_CARD_BADGE_CENTER - area.size / 2, area.size)
+
+
+func market_number(parent: Control, digit: String, badge: Rect2, points: int, color: Color,
+		font: Font = null) -> Label:
+	var number := Label.new()
+	number.text = digit
+	# Keep the semantic label, but position its visible glyph using the rasterized ink.
+	number.add_theme_color_override("font_color", Color.TRANSPARENT)
+	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, number, badge)
+	font = display_font if font == null else font
+	var code := digit.unicode_at(0)
+	var rid := font.get_rids()[0]
+	var key := [rid, code, points]
+	if not badge_ink.has(key):
+		var server := TextServerManager.get_primary_interface()
+		var glyph := server.font_get_glyph_index(rid, points, code, 0)
+		var size_key := Vector2i(points, 0)
+		server.font_render_glyph(rid, size_key, glyph)
+		var ink := Rect2(server.font_get_glyph_offset(rid, size_key, glyph),
+			server.font_get_glyph_size(rid, size_key, glyph))
+		var atlas_index := server.font_get_glyph_texture_idx(rid, size_key, glyph)
+		if atlas_index >= 0:
+			var atlas := server.font_get_texture_image(rid, size_key, atlas_index)
+			var uv := Rect2i(server.font_get_glyph_uv_rect(rid, size_key, glyph))
+			var bounds := Rect2i()
+			for y in uv.size.y:
+				for x in uv.size.x:
+					if atlas.get_pixel(uv.position.x + x, uv.position.y + y).a >= 0.5:
+						var pixel := Rect2i(x, y, 1, 1)
+						bounds = bounds.merge(pixel) if bounds.has_area() else pixel
+			if bounds.has_area():
+				var unit := ink.size / Vector2(uv.size)
+				ink = Rect2(ink.position + Vector2(bounds.position) * unit, Vector2(bounds.size) * unit)
+		badge_ink[key] = ink
+	var ink: Rect2 = badge_ink[key]
+	var baseline := badge.size / 2 - ink.get_center()
+	number.set_meta("text_ink", Rect2(baseline + ink.position, ink.size))
+	number.draw.connect(func(): font.draw_char(number.get_canvas_item(), baseline, code, points, color))
+	return number
+
+
+func hero_card_texture(id: String) -> Texture2D:
+	for suffix in ["_card", "_portrait"]:
+		var art := market_texture("cards/" + id + suffix)
+		if art != null:
+			return art
+	return tex.get(id)
+
+
+func hero_card_area(card: Rect2) -> Rect2:
+	var opening := Data.UI_CARD_OPENING
+	var top := maxf(opening.position.y, Data.UI_CARD_BADGE.end.y + Data.UI_CARD_ART_GAP)
+	var bottom := minf(opening.end.y, Data.UI_CARD_RIBBON.position.y - Data.UI_CARD_ART_GAP)
+	return Rect2(card.position + Vector2(opening.position.x, top) * card.size,
+		Vector2(opening.size.x, bottom - top) * card.size)
+
+
+func make_menu_hero(index: int, id: String) -> Control:
+	var layer := Control.new()
+	layer.name = id
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_card_host.add_child(layer)
+	var hero: Dictionary = Data.CHARACTERS[index]
+	var card := MENU_CARD_RECT
+	var area := hero_card_area(card)
+	var art := market_art(layer, "HeroArt", hero_card_texture(hero.id), area)
+	if art.texture == null:
+		market_label(layer, hero.emoji, area, 150)
+	var framed := market_texture("lottery_frame") != null
+	var badge := Rect2(189, 176, 112, 76)
+	var number := market_number(layer, str(index + 1), frame_badge(card, badge) if framed else badge, 50,
+		MARKET_INK if framed else MARKET_CREAM)
+	number.name = "HeroNumber"
+	number.z_index = 2
+	var ribbon := Rect2(271, 903, 358, 64) if framed else Rect2(211, 916, 478, 64)
+	var points := 39 if framed else 42
+	while display_font.get_string_size(hero.card_title, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > ribbon.size.x:
+		points -= 1
+	var title := market_label(layer, hero.card_title, ribbon, points,
+		MARKET_INK if framed else MARKET_CREAM, framed)
+	curve_card_title(title, card)
+	title.name = "HeroTitle"
+	title.z_index = 2
+	return layer
+
+
+func refresh_menu_fade() -> void:
+	var progress := clampf(menu_card_elapsed / MENU_CARD_FADE, 0.0, 1.0)
+	menu_card_front.modulate.a = progress if is_instance_valid(menu_card_back) else 1.0
+	if is_instance_valid(menu_card_back):
+		if progress >= 1.0:
+			menu_card_host.remove_child(menu_card_back)
+			menu_card_back.queue_free()
+			menu_card_back = null
+			menu_card_fading = false
+		else:
+			menu_card_back.modulate.a = 1.0 - progress
+
+
+func advance_menu_card(dt: float) -> void:
+	if state != "menu" or not is_instance_valid(menu_card_host):
+		return
+	menu_card_elapsed += dt
+	var steps := floori((menu_card_elapsed + 0.000001) / Data.MENU_CARD_PERIOD)
+	if steps > 0:
+		menu_card_elapsed = maxf(0.0, menu_card_elapsed - steps * Data.MENU_CARD_PERIOD)
+		clear_children(menu_card_host)
+		menu_card_index = (menu_card_index + steps) % Data.CHARACTERS.size()
+		menu_card_fading = menu_card_elapsed < MENU_CARD_FADE
+		if menu_card_fading:
+			menu_card_back = make_menu_hero(posmod(menu_card_index - 1, Data.CHARACTERS.size()), "MenuHeroOutgoing")
+		else:
+			menu_card_back = null
+		menu_card_front = make_menu_hero(menu_card_index, "MenuHero")
+	refresh_menu_fade()
+
+
 func show_menu() -> void:
 	Engine.time_scale = 1.0
 	paused = false
@@ -1531,67 +2626,186 @@ func show_menu() -> void:
 	options_from_pause = false
 	boss_banner_pending = false
 	banner_panel.hide()
-	var vb := make_overlay(Color("0d1716"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
-	vb.add_child(row)
-	var art := pregame_column(row, 300, 350)
-	art.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_label(art, "SUPERVIVENCIA CALLEJERA", 15, HUD_GOLD)
-	pregame_art(art, tex.get("pastor"), "🌮", Vector2(270, 245))
-	var actions := pregame_column(row, 410, 350)
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	add_label(actions, "BROCHACHO", 58, HUD_GOLD)
-	add_label(actions, "Diez rondas contra la horda zombi", 19, HUD_MUTED)
-	pregame_button(actions, "Play", "Jugar", begin_selection, true)
-	pregame_button(actions, "HowTo", "Cómo jugar", show_how_to)
-	var extras := HBoxContainer.new()
-	extras.add_theme_constant_override("separation", 10)
-	actions.add_child(extras)
-	pregame_button(extras, "Options", "Opciones", show_options).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pregame_button(extras, "Credits", "Créditos", show_credits).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pregame_button(actions, "Quit", "Salir", func(): get_tree().quit())
-	add_label(actions, "Mejor puntuación: %d" % best, 17, HUD_GOLD)
+	var page := market_root()
+	market_place(page, make_panel(), MENU_CARD_RECT.grow(-8))
+	menu_card_host = Control.new()
+	menu_card_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(menu_card_host)
+	menu_card_back = null
+	if menu_card_fading:
+		menu_card_back = make_menu_hero(posmod(menu_card_index - 1, Data.CHARACTERS.size()), "MenuHeroOutgoing")
+	menu_card_front = make_menu_hero(menu_card_index, "MenuHero")
+	refresh_menu_fade()
+	market_art(page, "LoteriaFrame", market_texture("lottery_frame"), MENU_CARD_RECT).z_index = 1
+	var title := market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(910, 121, 900, 312))
+	if title.texture == null:
+		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
+	var index := 0
+	for item in [["Play", "Jugar", begin_selection], ["HowTo", "Cómo jugar", show_how_to],
+			["Options", "Opciones", show_options],
+			["Quit", "Salir", func(): get_tree().quit()]]:
+		var button := make_button(item[0], item[1], item[2])
+		market_place(page, button, Rect2(1108, 437 + index * 136, 504, 86))
+		if index == 0:
+			button.grab_focus()
+		index += 1
+	var plate := Rect2(1143, 947, 434, 69)
+	var best_plate := make_panel("button_normal")
+	market_place(page, best_plate, plate)
+	var score_area := plate.grow_individual(-34, 0, -34, 0)
+	var score := "MEJOR PUNTUACIÓN: %d" % best
+	market_label(page, score, score_area, fit_font_size(score, score_area.size.x, 29, 12, page.get_theme_font("font")),
+		MARKET_GOLD).name = "BestScore"
+
+
+func market_section(parent: Control, heading: String, area: Rect2) -> Panel:
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel", market_flat(Color("d8bd8c"), Color("a78854")))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, panel, area)
+	var banner := Rect2(area.size.x / 2 - 146, -24, 292, 49)
+	var plate := make_panel("button_normal")
+	market_place(panel, plate, banner)
+	market_label(panel, "✦  " + heading + "  ✦", banner, 32, MARKET_CREAM, true).set_meta("text_frame", plate)
+	return panel
+
+
+func market_control_icon(body: String, width: int, height: int) -> Texture2D:
+	var image := Image.new()
+	image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d">%s</svg>' % [width, height, body])
+	return ImageTexture.create_from_image(image)
 
 
 func show_options() -> void:
 	options_from_pause = state == "wave" and paused
-	var body := pregame_column(make_overlay(Color("0d1716")), 450)
-	body.add_theme_constant_override("separation", 16)
-	add_label(body, "Opciones", 46, HUD_GOLD)
-	add_label(body, "AUDIO Y PANTALLA", 15, HUD_MUTED)
-	add_volume_option(body, "Music", "Música")
-	add_volume_option(body, "SFX", "Efectos")
+	if not options_from_pause:
+		state = "options"
+	var page := market_root()
+	var board := make_panel()
+	market_place(page, board, Rect2(426, 123, 1068, 873))
+	var paper := Panel.new()
+	paper.add_theme_stylebox_override("panel", market_flat(Color("e6cea1"), Color("ad884c"), 3))
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(board, paper, Rect2(33, 34, 1002, 805))
+	var plaque := Rect2(696, 64, 528, 119)
+	market_place(page, make_panel("button_normal"), plaque)
+	market_label(page, "✦  OPCIONES  ✦", plaque, 72, MARKET_GOLD, true)
+	var audio := market_section(board, "AUDIO", Rect2(84, 102, 900, 204))
+	add_volume_option(audio, "Master", "Volumen general", 31)
+	add_volume_option(audio, "Music", "Música", 85)
+	add_volume_option(audio, "SFX", "Efectos", 139)
+	var display := market_section(board, "PANTALLA", Rect2(84, 343, 900, 224))
+	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", Rect2(29, 29, 842, 56),
+		settings["fullscreen"], set_fullscreen)
+	var sizes := PackedStringArray()
+	for size in WINDOW_RESOLUTIONS:
+		sizes.append("%dx%d" % [size.x, size.y])
+	var selector := market_selector(display, "Resolution", "Resolución de ventana", 87,
+		sizes, settings["resolution"], set_resolution)
+	selector.disabled = settings["fullscreen"]
+	market_selector(display, "ViewMode", "Vista de la arena", 153, PackedStringArray(VIEW_LABELS),
+		VIEW_MODES.find(settings["view"]), set_view_mode)
+	var quality := market_section(board, "Rendimiento", Rect2(84, 604, 900, 224))
+	market_toggle(quality, "VSync", "VSync", Rect2(29, 29, 376, 56),
+		settings["vsync"], set_quality.bind("vsync"))
+	market_toggle(quality, "ScreenShake", "Sacudida de pantalla", Rect2(465, 29, 408, 56),
+		settings["screen_shake"], set_quality.bind("screen_shake"))
+	market_selector(quality, "FpsLimit", "Límite de FPS", 87, PackedStringArray(["30", "60", "120", "Sin límite"]),
+		FPS_LIMITS.find(settings["fps_limit"]), func(i: int): set_quality(FPS_LIMITS[i], "fps_limit"))
+	var labels := PackedStringArray()
+	for preset in Data.EFFECTS_QUALITY:
+		labels.append(preset["label"])
+	market_selector(quality, "EffectsQuality", "Calidad de efectos", 153, labels,
+		settings["effects_quality"], set_quality.bind("effects_quality"))
+	var back := make_button("CloseOptions", "Atrás", close_options)
+	market_place(page, back, Rect2(762, 963, 396, 96))
+	back.grab_focus()
+
+
+func market_toggle(parent: Control, id: String, caption: String, rect: Rect2,
+		enabled: bool, change: Callable) -> void:
 	var toggle := CheckButton.new()
-	toggle.name = "Fullscreen"
-	toggle.text = "Pantalla completa (F11)"
-	toggle.set_pressed_no_signal(settings["fullscreen"])
-	toggle.toggled.connect(set_fullscreen)
-	body.add_child(toggle)
-	add_label(body, "Los cambios se guardan automáticamente.", 15, HUD_MUTED)
-	pregame_button(body, "CloseOptions", "Atrás", close_options, true)
+	toggle.name = id
+	toggle.text = caption
+	toggle.set_pressed_no_signal(enabled)
+	toggle.toggled.connect(change)
+	skin_button(toggle)
+	for mode in ["normal", "hover", "pressed", "hover_pressed"]:
+		toggle.add_theme_stylebox_override(mode, StyleBoxEmpty.new())
+	for mode in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		toggle.add_theme_color_override(mode, MARKET_INK)
+	var square := '<rect x="2" y="2" width="40" height="40" rx="7" fill="#203b40" stroke="#ad884c" stroke-width="3"/>'
+	toggle.add_theme_icon_override("unchecked", market_control_icon(square, 44, 44))
+	toggle.add_theme_icon_override("checked", market_control_icon(square +
+		'<path d="M10 22l8 8 16-17" fill="none" stroke="#edbd64" stroke-width="5"/>', 44, 44))
+	toggle.add_theme_font_size_override("font_size", 30)
+	market_place(parent, toggle, rect)
 
 
-func add_volume_option(parent: Control, bus: String, caption: String) -> void:
-	var group := VBoxContainer.new()
-	group.add_theme_constant_override("separation", 8)
-	pause_box(parent, Color("202f2d"), 12).add_child(group)
-	var row := HBoxContainer.new()
-	group.add_child(row)
-	var title := add_label(row, caption)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var percent := add_label(row, "%d %%" % settings[bus], 18, HUD_GOLD)
+func market_field_label(parent: Control, caption: String, rect: Rect2) -> void:
+	market_label(parent, caption, rect, 30, MARKET_INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+
+
+func market_selector(parent: Control, id: String, title: String, y: int, choices: PackedStringArray,
+		selected: int, change: Callable) -> OptionButton:
+	market_field_label(parent, title, Rect2(29, y, 390, 61))
+	var selector := OptionButton.new()
+	selector.name = id
+	selector.accessibility_name = title
+	for choice in choices:
+		selector.add_item(choice)
+	selector.select(selected)
+	selector.item_selected.connect(change)
+	skin_button(selector)
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		var fill := MARKET_TEAL.lightened(0.1) if mode == "hover" else MARKET_TEAL
+		if mode in ["pressed", "hover_pressed", "disabled"]:
+			fill = fill.darkened(0.3)
+		var style := market_flat(fill, MARKET_GOLD if mode == "focus" else Color("997844"), 3)
+		style.draw_center = mode != "focus"
+		style.content_margin_left = 18
+		selector.add_theme_stylebox_override(mode, style)
+	selector.add_theme_font_size_override("font_size", 30)
+	selector.add_theme_constant_override("arrow_margin", 18)
+	selector.add_theme_icon_override("arrow", market_control_icon('<path d="M1 2h22L12 14z" fill="#edbd64"/>', 24, 16))
+	var popup := selector.get_popup()
+	popup.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, MARKET_GOLD))
+	popup.add_theme_stylebox_override("hover", market_flat(Color("405453"), MARKET_GOLD))
+	popup.add_theme_color_override("font_color", MARKET_CREAM)
+	popup.add_theme_color_override("font_hover_color", MARKET_GOLD)
+	popup.add_theme_constant_override("v_separation", 12)
+	market_place(parent, selector, Rect2(465, y, 408, 61))
+	return selector
+
+
+func add_volume_option(parent: Control, bus: String, caption: String, y: int) -> void:
+	market_field_label(parent, caption, Rect2(29, y, 265, 54))
+	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(792, y, 86, 54), 30, MARKET_INK)
 	var slider := HSlider.new()
 	slider.name = bus + "Volume"
+	slider.focus_mode = Control.FOCUS_ALL
+	slider.accessibility_name = caption
+	percent.name = bus + "VolumePercent"
 	slider.max_value = 100.0
 	slider.step = 1.0
 	slider.value = settings[bus]
-	slider.custom_minimum_size.y = 24
-	group.add_child(slider)
+	var track := market_flat(MARKET_TEAL, Color("18292c"), 3)
+	track.content_margin_top = 10
+	track.content_margin_bottom = 10
+	var fill := track.duplicate() as StyleBoxFlat
+	fill.bg_color = MARKET_GOLD
+	slider.add_theme_stylebox_override("slider", track)
+	slider.add_theme_stylebox_override("grabber_area", fill)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var knob := '<circle cx="22" cy="22" r="19" fill="#edbd64" stroke="#211b15" stroke-width="3"/>'
+	slider.add_theme_icon_override("grabber", market_control_icon(knob, 44, 44))
+	slider.add_theme_icon_override("grabber_highlight", market_control_icon(knob +
+		'<circle cx="22" cy="22" r="12" fill="none" stroke="#fff0c7" stroke-width="3"/>', 44, 44))
+	slider.add_theme_stylebox_override("focus", market_flat(Color.TRANSPARENT, MARKET_GOLD, 3))
+	market_place(parent, slider, Rect2(301, y + 5, 481, 44))
 	slider.value_changed.connect(func(value: float):
 		settings[bus] = int(value)
-		percent.text = "%d %%" % int(value)
+		percent.text = "%d%%" % int(value)
 		apply_volume(bus)
 		save_settings())
 
@@ -1605,46 +2819,265 @@ func close_options() -> void:
 		show_menu()
 
 
-func show_credits() -> void:
-	var body := pregame_column(make_overlay(Color("0d1716")), 480)
-	body.add_theme_constant_override("separation", 14)
-	add_label(body, "Créditos", 46, HUD_GOLD)
-	add_label(body, "BROCHACHO  /  PROYECTO UNIVERSITARIO", 15, HUD_MUTED)
-	var details := VBoxContainer.new()
-	pause_box(body, Color("202f2d"), 18).add_child(details)
-	add_label(details, "Integrantes: [...]\nMotor: Godot 4.7.2\nArte generado con IA (ChatGPT/Gemini)\nAudio generado por código\nInspiración: Brotato", 19).name = "CreditDetails"
-	pregame_button(body, "CloseCredits", "Atrás", show_menu, true)
+class CurvedRibbonTitle extends Control:
+	var ribbon: TextureRect
+	var font: Font
+	var paint_font: Font
+	var points: int
+	var outline: int
+	var glyphs: Array[Dictionary] = []
+	var caption := ""
+	var half_width: float
+	var fill: Color
+
+	func fit(label: Label, area: Rect2, texture_size: Vector2, center: float,
+			source_radius: float, source_sag: float, safe_radius: float, ink_height_limit: float) -> void:
+		caption = label.text
+		font = label.get_theme_font("font")
+		fill = label.get_theme_color("font_color")
+		points = label.get_theme_font_size("font_size")
+		outline = label.get_theme_constant("outline_size")
+		var scale_by := area.size / texture_size
+		half_width = safe_radius * scale_by.x
+		var radius := source_radius * scale_by.x
+		var sag := source_sag * scale_by.y
+		var codes := label.text.to_utf32_buffer().to_int32_array()
+		var width := 0.0
+		var ink := Vector2.ZERO
+		while true:
+			width = 0.0
+			for code in codes:
+				width += font.get_char_size(code, points).x
+			# Extra room for italic overhang and the rotated outline.
+			if width * 0.5 + outline + points * 0.17 <= half_width or points == 1:
+				ink = ink_height(codes)
+				if ink.y - ink.x + outline <= ink_height_limit * scale_by.y or points == 1:
+					break
+			points -= 1
+		var baseline := center * scale_by.y - (ink.x + ink.y) * 0.5
+		var x := -width * 0.5
+		for code in codes:
+			var half_advance := font.get_char_size(code, points).x * 0.5
+			var u := x + half_advance
+			glyphs.append({"code": code, "at": Vector2(u, baseline + sag * pow(u / radius, 2)),
+				"angle": atan(2.0 * sag * u / (radius * radius)), "advance": half_advance})
+			x += 2.0 * half_advance
+		position = area.position - label.position
+		size = area.size
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name = "CurvedTitle"
+
+	# Unlike line metrics, the ink bounds include the raised accents in CRÉDITOS and CÓMO.
+	func ink_height(codes: PackedInt32Array) -> Vector2:
+		var server := TextServerManager.get_primary_interface()
+		var rid := font.get_rids()[0]
+		var key := Vector2i(points, 0)
+		var top := 0.0
+		var bottom := 0.0
+		for code in codes:
+			var glyph := server.font_get_glyph_index(rid, points, code, 0)
+			server.font_render_glyph(rid, key, glyph)
+			var y := server.font_get_glyph_offset(rid, key, glyph).y
+			top = minf(top, y)
+			bottom = maxf(bottom, y + server.font_get_glyph_size(rid, key, glyph).y)
+		return Vector2(top, bottom)
+
+	func text_overflow_bounds() -> Array:
+		var server := TextServerManager.get_primary_interface()
+		var rid := font.get_rids()[0]
+		var extents := Rect2()
+		for glyph in glyphs:
+			var index := server.font_get_glyph_index(rid, points, glyph.code, 0)
+			var key := Vector2i(points, 0)
+			var origin := Vector2(-glyph.advance, 0) + server.font_get_glyph_offset(rid, key, index)
+			var ink := Rect2(origin, server.font_get_glyph_size(rid, key, index))
+			if not ink.has_area():
+				continue
+			var transform := Transform2D(glyph.angle, Vector2(size.x * 0.5, 0) + glyph.at)
+			var bounds: Rect2 = transform * ink.grow(outline * 0.5)
+			extents = extents.merge(bounds) if extents.has_area() else bounds
+		return [extents, Rect2(size.x / 2 - half_width, 0, half_width * 2, size.y), caption]
+
+	func _draw() -> void:
+		for draw_outline in [true, false]:
+			for glyph in glyphs:
+				draw_set_transform(Vector2(size.x * 0.5, 0) + glyph.at, glyph.angle)
+				var start := Vector2(-glyph.advance, 0)
+				if not draw_outline:
+					paint_font.draw_char(get_canvas_item(), start, glyph.code, points, fill)
+				elif outline > 0:
+					paint_font.draw_char_outline(get_canvas_item(), start, glyph.code, points, outline, MARKET_INK)
+		draw_set_transform(Vector2.ZERO)
+
+
+func ribbon_paint_font(font: Font) -> Font:
+	if not ribbon_fonts.has(font):
+		var variation := font as FontVariation
+		var source := (variation.base_font if variation != null else font) as FontFile
+		if source == null:
+			return font
+		# Keep the original raster metrics for fitting. Only rotated drawing uses MSDF.
+		var paint := source.duplicate() as FontFile
+		paint.multichannel_signed_distance_field = true
+		paint.msdf_pixel_range = 16
+		paint.msdf_size = 96
+		if variation != null:
+			var copy := variation.duplicate() as FontVariation
+			copy.base_font = paint
+			ribbon_fonts[font] = copy
+		else:
+			ribbon_fonts[font] = paint
+	return ribbon_fonts[font]
+
+
+func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, red := false) -> Label:
+	var art := market_art(parent, "Ribbon", market_texture("hud/round_ribbon"), area)
+	art.stretch_mode = TextureRect.STRETCH_SCALE
+	if red:
+		# Recolor the blue fabric without tinting the gold trim or the black outline.
+		var shader := Shader.new()
+		shader.code = """
+			shader_type canvas_item;
+			void fragment() {
+				vec4 ink = texture(TEXTURE, UV);
+				float cloth = smoothstep(0.0, 0.055, ink.b - ink.r);
+				COLOR = vec4(mix(ink.rgb, ink.rgb * vec3(2.6, 0.67, 0.59), cloth), ink.a);
+			}"""
+		var material := ShaderMaterial.new()
+		material.shader = shader
+		art.material = material
+	var label := market_label(parent, caption, Rect2(area.position, area.size * Vector2(1, 0.66)), points, MARKET_GOLD, red)
+	label.add_theme_color_override("font_outline_color", MARKET_INK)
+	label.add_theme_constant_override("outline_size", 8 if red else 4)
+	if art.texture != null and (not red or (display_font != null and display_font != ThemeDB.fallback_font)):
+		var curve := CurvedRibbonTitle.new()
+		curve.ribbon = art
+		curve.fit(label, art.get_rect(), art.texture.get_size(), Data.SCREEN_RIBBON_CENTER,
+			Data.SCREEN_RIBBON_SAG_RADIUS, Data.SCREEN_RIBBON_SAG, Data.SCREEN_RIBBON_SAFE_RADIUS,
+			Data.SCREEN_RIBBON_INK_HEIGHT)
+		attach_curved_title(label, curve)
+	return label
+
+
+func curve_card_title(label: Label, frame: Rect2) -> void:
+	var texture := market_texture("lottery_frame")
+	if texture == null or display_font == null or display_font == ThemeDB.fallback_font:
+		return
+	label.add_theme_font_override("font", display_font)
+	label.add_theme_constant_override("outline_size", 0)
+	var curve := CurvedRibbonTitle.new()
+	curve.fit(label, frame, texture.get_size(), Data.UI_CARD_SCROLL_CENTER,
+		Data.UI_CARD_SCROLL_RADIUS, Data.UI_CARD_SCROLL_SAG, Data.UI_CARD_SCROLL_RADIUS,
+		Data.UI_CARD_SCROLL_INK_HEIGHT)
+	attach_curved_title(label, curve)
+
+
+func attach_curved_title(label: Label, curve: CurvedRibbonTitle) -> void:
+	curve.paint_font = ribbon_paint_font(curve.font)
+	label.add_child(curve)
+	label.self_modulate.a = 0.0  # The full caption stays on the original Label.
+
+
+func screen_parchment(page: Control, area: Rect2) -> Panel:
+	var frame := make_panel()
+	var border := frame.get_theme_stylebox("panel") as StyleBoxTexture
+	border.draw_center = false
+	var paper := AtlasTexture.new()
+	paper.atlas = market_texture("shop/scroll_title")
+	paper.region = Rect2(66, 4, 498, 86)
+	paper.filter_clip = true
+	market_place(page, frame, area)
+	var backing := market_art(frame, "Parchment", paper, Rect2(Vector2.ZERO, area.size).grow(-32))
+	backing.stretch_mode = TextureRect.STRETCH_SCALE
+	return frame
+
+
+func screen_back(page: Control, id: String) -> void:
+	var back := make_button(id, "Atrás", show_menu)
+	if not shop_art.is_empty():
+		shop_button_skin(back, "gold_button", 41, MARKET_INK)
+		screen_gold_focus(back)
+	market_place(page, back, Rect2(790, 956, 340, 96))
+	back.grab_focus()
+
+
+func screen_gold_focus(button: Button) -> void:
+	var ring := market_flat(Color.TRANSPARENT, MARKET_GOLD, 3)
+	ring.draw_center = false
+	for side in 4:
+		ring.set_expand_margin(side, 3)
+	button.add_theme_stylebox_override("focus", ring)
+
+
+func screen_has_frame() -> bool:
+	return market_texture("panel") != null and market_texture("hud/round_ribbon") != null \
+		and market_texture("shop/scroll_title") != null
 
 
 func show_how_to() -> void:
-	for id in ["Play", "HowTo", "Options", "Credits", "Quit"]:
+	state = "help"
+	sync_music()
+	var icons: Array[Texture2D] = []
+	for i in range(1, 7):
+		icons.append(market_texture("screens/help_%d" % i))
+	if screen_has_frame() and not icons.has(null):
+		var page := market_root()
+		var panel := screen_parchment(page, Rect2(346, 218, 1228, 724))
+		panel.name = "HelpPanel"
+		screen_ribbon(page, "CÓMO JUGAR", Rect2(582, 38, 756, 235), 91, true)
+		var lessons := ["MUÉVETE CON WASD O LAS FLECHAS", "TUS ARMAS APUNTAN Y ATACAN SOLAS",
+			"RECOGE FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", "SUBE DE NIVEL Y ELIGE UNA MEJORA",
+			"COMPRA ARMAS Y OBJETOS EN LA TIENDA", "SOBREVIVE 10 RONDAS Y VENCE AL JEFE FINAL"]
+		for i in lessons.size():
+			var row := Panel.new()
+			row.name = "HelpRow%d" % (i + 1)
+			row.add_theme_stylebox_override("panel", market_flat(Color("e9d8ac"), Color("b69a6d"), 2))
+			market_place(panel, row, Rect2(97, 88 + i * 97, 1056, 74))
+			market_art(row, "Icon", icons[i], Rect2(-20, -10, 94, 94))
+			var badge := Panel.new()
+			badge.add_theme_stylebox_override("panel", market_flat(Color("dbc292"), Color("a68a60")))
+			market_place(row, badge, Rect2(83, 14, 48, 46))
+			market_label(row, str(i + 1), Rect2(83, 14, 48, 46), 29, MARKET_INK).name = "Number"
+			var lesson := market_label(row, lessons[i], Rect2(148, 0, 888, 74), 28, MARKET_INK)
+			lesson.name = "Lesson"
+			lesson.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		screen_back(page, "CloseHelp")
+		return
+	menu_card_host = null
+	for id in ["Play", "HowTo", "Options", "Quit"]:
 		var button := ui.find_child(id, true, false) as Button
-		button.focus_mode = Control.FOCUS_NONE
+		if button != null:
+			button.focus_mode = Control.FOCUS_NONE
 	var shade := ColorRect.new()
 	shade.theme = ui_theme
+	# The card's labels use z=2 so the reusable frame can sit between them and the art.
+	shade.z_index = 3
 	shade.color = Color(0.02, 0.035, 0.03, 0.88)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ui.add_child(shade)
+	screen_ui.add_child(shade)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(center)
-	var body := pregame_column(center, 500)
+	var body := pregame_column(center, 680)
+	body.add_theme_constant_override("separation", 3)
 	body.get_parent().name = "HelpPanel"
 	add_label(body, "Cómo jugar", 34, HUD_GOLD)
 	for line in [
-		"WASD o flechas: muévete y esquiva.",
+		"WASD o flechas: muévete. La estadística Esquiva evita hasta el 60 % de los golpes.",
+		"Elige Picante 0–5 antes de empezar. A mayor Picante, más fuertes y numerosos son los enemigos.",
 		"Tus armas apuntan y atacan automáticamente.",
 		"P o Esc: pausa o reanuda la ronda. F11: pantalla completa.",
+		"En Opciones puedes cambiar la vista y la resolución de ventana.",
 		"Recoge Tamales para recuperar PS.",
-		"Recoge monedas y haz clic en una oferta para comprar armas u objetos.",
+		"Recoge monedas para comprar armas u objetos. Las que dejes pasan a una reserva que duplica futuras recogidas hasta agotarse.",
 		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
-		"Las gemas llenan la barra de XP. Cada nivel da +1 PS máximo.",
-		"Al acabar la ronda, elige una mejora por cada nivel ganado antes de entrar a la tienda.",
+		"Las fichas doradas dan monedas y XP. Cada nivel da +1 PS máximo.",
+		"Fin de ronda: Recolección paga monedas y XP. Elige mejoras antes de ir a la tienda.",
 		"Puedes repetir las cuatro mejoras con monedas. Sobrevive diez rondas.",
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
 	]:
-		var label := add_label(body, line, 18)
+		var label := add_label(body, line, 17)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pregame_button(body, "CloseHelp", "Atrás", show_menu).grab_focus()
 
@@ -1652,7 +3085,7 @@ func show_how_to() -> void:
 func begin_selection() -> void:
 	selected_character = ""
 	selected_weapon = ""
-	selected_danger = 0
+	selected_danger = settings["danger"]
 	show_character_select()
 
 
@@ -1661,7 +3094,7 @@ func selection_layout(step_number: int, title: String, back: Callable) -> VBoxCo
 	vb.custom_minimum_size.x = 818
 	var row := HBoxContainer.new()
 	vb.add_child(row)
-	pregame_button(row, "Back", "Atrás", back).custom_minimum_size.x = 100
+	pregame_button(row, "Back", "Atrás", selection_action("back", back)).custom_minimum_size.x = 100
 	var heading := add_label(row, title, 36, HUD_GOLD)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var step_label := add_label(row, "%02d / 03" % step_number, 18, HUD_MUTED)
@@ -1670,14 +3103,205 @@ func selection_layout(step_number: int, title: String, back: Callable) -> VBoxCo
 
 
 func selection_next(vb: VBoxContainer, id: String, title: String, action: Callable) -> Button:
-	var button := pregame_button(vb, id, title, action, true)
+	var button := pregame_button(vb, id, title, selection_action("confirm", action), true)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	button.custom_minimum_size.x = 190
 	return button
 
 
+func selection_action(cue: String, action: Callable) -> Callable:
+	return func():
+		play_sfx(cue)
+		action.call()
+
+
+# Track the highlighted tile separately from the confirmed choice (hover only previews).
+# Connect after initial focus/selection so opening a screen is quiet.
+func wire_selection_cursor(grid: GridContainer, initial: String) -> void:
+	grid.set_meta("cursor_tile", initial if not initial.is_empty() else str(grid.get_child(0).name))
+	for tile: Button in grid.get_children():
+		if tile.name == &"Random":
+			continue
+		var move := move_selection_cursor.bind(grid, str(tile.name))
+		tile.mouse_entered.connect(move)
+		tile.focus_entered.connect(move)
+
+
+func move_selection_cursor(grid: GridContainer, id: String) -> void:
+	if not grid.has_meta("cursor_tile") or grid.get_meta("cursor_tile") == id:
+		return
+	grid.set_meta("cursor_tile", id)
+	play_sfx("cursor")
+
+
+func selection_has_art(stems: Array) -> bool:
+	for stem in stems + ["shop/stats_panel", "papel_picado_banner", "hud/round_ribbon", "shop/gold_button"]:
+		if market_texture(stem) == null:
+			return false
+	return true
+
+
+func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable) -> Control:
+	var page := market_root()
+	screen_ribbon(page, title, Rect2(498, 26, 924, 232), 83, true)
+	selection_button(page, "Back", "Atrás", selection_action("back", back), Rect2(64, 972, 284, 76))
+	selection_button(page, id, caption, selection_action("confirm", forward), Rect2(1410, 958, 446, 94), true)
+	return page
+
+
+func selection_button(page: Control, id: String, caption: String, action: Callable,
+		area: Rect2, gold := false) -> Button:
+	var button := make_button(id, caption, action)
+	if gold:
+		shop_button_skin(button, "gold_button", 42, MARKET_INK)
+		screen_gold_focus(button)
+	market_place(page, button, area)
+	return button
+
+
+func selection_grid(page: Control, id: String, columns: int, origin: Vector2, gap: int) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.name = id
+	grid.columns = columns
+	grid.add_theme_constant_override("h_separation", gap)
+	grid.add_theme_constant_override("v_separation", gap)
+	market_place(page, grid, Rect2(origin, Vector2.ZERO))
+	return grid
+
+
+func selection_card(grid: GridContainer, id: String, extent: Vector2, action: Callable,
+		inset := Vector2.ZERO) -> Button:
+	var button := Button.new()
+	button.name = id
+	button.toggle_mode = true
+	button.custom_minimum_size = extent
+	for part in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		button.add_theme_stylebox_override(part, StyleBoxEmpty.new())
+	button.pressed.connect(action)
+	grid.add_child(button)
+	var face := Control.new()
+	face.name = "Face"
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(button, face, Rect2(Vector2.ZERO, extent))
+	var glow := Panel.new()
+	glow.name = "SelectionGlow"
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ring := market_flat(Color.TRANSPARENT, MARKET_GOLD, 3)
+	ring.draw_center = false
+	ring.shadow_color = Color(1.0, 0.64, 0.18, 0.75)
+	ring.shadow_size = 15
+	glow.add_theme_stylebox_override("panel", ring)
+	var edge := Rect2(inset, extent - 2 * inset)
+	market_place(face, glow, edge.grow(3))
+	var focus := Panel.new()
+	focus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var outline := market_flat(Color.TRANSPARENT, MARKET_CREAM, 2)
+	outline.draw_center = false
+	focus.add_theme_stylebox_override("panel", outline)
+	market_place(face, focus, edge.grow(5))
+	focus.hide()
+	button.focus_entered.connect(focus.show)
+	button.focus_exited.connect(focus.hide)
+	return button
+
+
+func selection_detail(page: Control, id: String, area: Rect2) -> VBoxContainer:
+	var panel := shop_panel(page, "stats_panel", area)
+	var body := VBoxContainer.new()
+	body.name = id
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var padding := Vector2(33, 13)
+	market_place(panel, body, Rect2(padding, area.size - 2 * padding))
+	return body
+
+
+func selection_fit(label: Label, width: float, points: int, height := 0.0) -> void:
+	var font := label.get_theme_font("font")
+	while points > 10:
+		var fits := true
+		if label.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			for line in label.text.split("\n"):
+				fits = fits and font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x <= width
+		if height > 0:
+			var measured := font.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, width, points)
+			fits = fits and measured.y <= height
+		if fits:
+			break
+		points -= 1
+	label.add_theme_font_size_override("font_size", points)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_market_character_select() -> void:
+	var page := selection_page("ELIGE TU PERSONAJE", show_menu, "Next", "Siguiente", show_weapon_select)
+	var grid := selection_grid(page, "CharacterGrid", 5, Vector2(140, 284), 25)
+	var preview := selection_detail(page, "CharacterPreview", Rect2(342, 739, 1236, 199))
+	preview.set_meta("market_selection", true)
+	var next := page.get_node("Next") as Button
+	next.disabled = selected_character.is_empty()
+	var extent := Vector2(308, 421)
+	for i in Data.CHARACTERS.size():
+		var c: Dictionary = Data.CHARACTERS[i]
+		var id: String = c["id"]
+		var tile := selection_card(grid, id, extent, choose_character.bind(c, grid, preview, next))
+		var face := tile.get_node("Face") as Control
+		market_place(face, make_panel(), Rect2(10, 8, 288, 405))
+		market_art(face, "Portrait", hero_card_texture(id), hero_card_area(Rect2(Vector2.ZERO, extent)))
+		market_art(face, "Loteria", market_texture("lottery_frame"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		var badge := Rect2(14, 12, 57, 55)
+		if market_texture("lottery_frame") != null:
+			badge = frame_badge(Rect2(Vector2.ZERO, extent), badge)
+		market_number(face, str(i + 1), badge, 37, MARKET_INK).name = "Number"
+		var title := market_label(face, c["card_title"], Rect2(51, 368, 206, 30), 24, MARKET_INK)
+		selection_fit(title, 202, 24)
+		title.size = Vector2(206, 30)
+		title.name = "HeroTitle"
+		curve_card_title(title, Rect2(Vector2.ZERO, extent))
+		tile.mouse_entered.connect(show_character_preview.bind(preview, c))
+		tile.mouse_exited.connect(restore_character_preview.bind(preview))
+	selection_button(page, "Random", "⚄ Aleatorio",
+		func(): choose_character(Data.CHARACTERS.pick_random(), grid, preview, next), Rect2(798, 972, 324, 76))
+	select_tile(grid, selected_character)
+	var selected := grid.get_node_or_null(NodePath(selected_character)) as Button
+	(selected if selected != null else grid.get_child(0)).grab_focus()
+	wire_selection_cursor(grid, selected_character)
+	restore_character_preview(preview)
+
+
+func show_market_character_preview(preview: VBoxContainer, c: Dictionary) -> void:
+	if c.is_empty():
+		add_label(preview, "Elige un personaje para ver sus estadísticas", 31, MARKET_GOLD)
+		return
+	add_label(preview, c["card_title"], 36, MARKET_GOLD).name = "PreviewName"
+	var desc := add_label(preview, c["desc"], 25, MARKET_CREAM)
+	desc.name = "PreviewDescription"
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	preview.add_child(row)
+	var stats: Dictionary = c["stats"]
+	var damage := "ranged_dmg" if stats.has("ranged_dmg") else "dmg"
+	var extra := "regen" if stats.has("regen") else ("atk_speed" if stats.has("atk_speed") else "armor")
+	for key in ["hp", "speed", damage, extra]:
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.28)))
+		row.add_child(chip)
+		var content := HBoxContainer.new()
+		content.add_theme_constant_override("separation", 6)
+		chip.add_child(content)
+		add_stat_icon(content, key, 30)
+		var value: float = stats.get(key, 0.0)
+		var amount := str(roundi(Data.BASE_HP + value)) if key == "hp" else upgrade_value(key, value)
+		add_label(content, "%s: %s  " % [Data.STATS[key][0], amount], 21, MARKET_CREAM)
+
+
 func show_character_select() -> void:
 	state = "select_character"
+	if selection_has_art(["lottery_frame"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
+		show_market_character_select()
+		return
 	var vb := selection_layout(1, "Elige tu personaje", show_menu)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
@@ -1707,6 +3331,7 @@ func show_character_select() -> void:
 	pregame_tile(grid, "Random", "Al azar", null, "?", Vector2(110, 138),
 		func(): choose_character(Data.CHARACTERS.pick_random(), grid, preview, next))
 	restore_character_preview(preview)
+	wire_selection_cursor(grid, selected_character)
 
 
 func character_by_id(id: String) -> Dictionary:
@@ -1717,6 +3342,7 @@ func character_by_id(id: String) -> Dictionary:
 
 
 func choose_character(c: Dictionary, grid: GridContainer, preview: VBoxContainer, next: Button) -> void:
+	move_selection_cursor(grid, c["id"])
 	if selected_character != c["id"]:
 		selected_weapon = c["weapon"]
 	selected_character = c["id"]
@@ -1727,7 +3353,15 @@ func choose_character(c: Dictionary, grid: GridContainer, preview: VBoxContainer
 
 func select_tile(grid: GridContainer, id: String) -> void:
 	for tile: Button in grid.get_children():
-		tile.set_pressed_no_signal(tile.name == id)
+		var selected := tile.name == id
+		tile.set_pressed_no_signal(selected)
+		var face := tile.get_node_or_null("Face") as Control
+		if face != null:
+			face.position.y = -10 if selected else 0
+			face.modulate = Color.WHITE if selected else Color(0.81, 0.81, 0.81)
+			face.get_node("SelectionGlow").visible = selected
+			if selected:
+				tile.grab_focus()
 
 
 func restore_character_preview(preview: VBoxContainer) -> void:
@@ -1742,6 +3376,9 @@ func clear_children(parent: Node) -> void:
 
 func show_character_preview(preview: VBoxContainer, c: Dictionary) -> void:
 	clear_children(preview)
+	if preview.has_meta("market_selection"):
+		show_market_character_preview(preview, c)
+		return
 	if c.is_empty():
 		add_label(preview, "FICHA DE PERSONAJE", 16, HUD_MUTED)
 		pregame_art(preview, null, "?", Vector2(0, 162))
@@ -1781,6 +3418,9 @@ func show_weapon_select() -> void:
 	state = "select_weapon"
 	if selected_weapon not in c["weapons"]:
 		selected_weapon = c["weapon"]
+	if selection_has_art(["shop/common_card", "shop/class_chip", "shop/stats_panel"]):
+		show_market_weapon_select(c)
+		return
 	var vb := selection_layout(2, "Elige tu arma inicial", show_character_select)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
@@ -1797,19 +3437,108 @@ func show_weapon_select() -> void:
 	var preview := pregame_column(row, 280, 360)
 	for wid: String in c["weapons"]:
 		var w: Dictionary = Data.WEAPONS[wid]
-		pregame_tile(grid, wid, w["name"], weapon_icons.get(wid), w["emoji"], Vector2(109, 139),
+		pregame_tile(grid, wid, w["name"], large_weapon_icon(wid), w["emoji"], Vector2(109, 139),
 			choose_weapon.bind(wid, grid, preview))
 	choose_weapon(selected_weapon, grid, preview)
 	selection_next(vb, "Next", "Continuar", show_danger_select)
+	wire_selection_cursor(grid, selected_weapon)
+
+
+func show_market_weapon_select(c: Dictionary) -> void:
+	var page := selection_page("ELIGE TU ARMA INICIAL", show_character_select, "Next", "Comenzar", show_danger_select)
+	var grid := selection_grid(page, "WeaponGrid", 4, Vector2(64, 278), 22)
+	var preview := selection_detail(page, "WeaponPreview", Rect2(1344, 271, 511, 669))
+	preview.set_meta("market_selection", true)
+	var extent := Vector2(298, 318)
+	var common := market_texture("shop/common_card")
+	var strip := AtlasTexture.new()
+	strip.atlas = common
+	strip.region = Rect2(0, 0, 330, 235)
+	strip.filter_clip = true
+	var paper := AtlasTexture.new()
+	paper.atlas = common
+	paper.region = Rect2(0, 235, 330, 265)
+	paper.filter_clip = true
+	for id: String in c["weapons"]:
+		var w: Dictionary = Data.WEAPONS[id]
+		var card := selection_card(grid, id, extent, choose_weapon.bind(id, grid, preview))
+		var face := card.get_node("Face") as Control
+		var common_frame := market_art(face, "CommonFrame", strip, Rect2(0, 0, 298, 242))
+		common_frame.stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "NameStrip", paper, Rect2(0, 242, 298, 76)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_label(face, "COMÚN", Rect2(75, 1, 148, 41), 25).set_meta("text_frame", common_frame)
+		selection_icon(face, large_weapon_icon(id), w["emoji"], Rect2(51, 50, 196, 185))
+		var title := market_label(face, w["name"].to_upper(), Rect2(15, 244, 268, 38), 26, MARKET_INK)
+		selection_fit(title, 264, 26)
+		title.size = Vector2(268, 38)
+		shop_panel(face, "class_chip", Rect2(55, 285, 188, 29))
+		market_label(face, weapon_select_type(w), Rect2(55, 285, 188, 29), 18)
+	choose_weapon(selected_weapon, grid, preview)
+	wire_selection_cursor(grid, selected_weapon)
+
+
+func weapon_select_type(w: Dictionary) -> String:
+	return "CUERPO A CUERPO" if w["type"] == "melee" else "A DISTANCIA"
+
+
+func selection_icon(parent: Control, icon: Texture2D, fallback: String, area: Rect2) -> void:
+	if icon != null:
+		var image := market_art(parent, "Icon", icon, area)
+		if icon.resource_path.begins_with(WEAPON_ICON_HIRES_DIR):
+			image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	else:
+		market_label(parent, fallback, area, 64).mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
+	var title := add_label(preview, w["name"], 35, MARKET_GOLD)
+	title.name = "PreviewName"
+	selection_fit(title, preview.size.x - 8, 35)
+	var portrait := Control.new()
+	portrait.custom_minimum_size = Vector2(248, 235)
+	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	preview.add_child(portrait)
+	shop_panel(portrait, "slot", Rect2(0, 0, 248, 232))
+	selection_icon(portrait, large_weapon_icon(w["id"]), w["emoji"], Rect2(18, 13, 212, 204))
+	var kind: Dictionary = Data.WEAPON_CLASSES[w["class"]]
+	var lines := [["dmg", "", "Daño: %s" % w["dmg"], MARKET_CREAM],
+		["atk_speed", "◷", "Recarga: %.2f s" % w["cd"], MARKET_CREAM],
+		["", "◎", "Alcance: %s px" % w["range"], MARKET_CREAM],
+		["", kind["emoji"], "Clase: %s" % kind["name"], kind["color"]]]
+	for i in lines.size():
+		var info: Array = lines[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var chip := PanelContainer.new()
+		var style := market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.45))
+		style.content_margin_top = 6
+		style.content_margin_bottom = 6
+		chip.add_theme_stylebox_override("panel", style)
+		preview.add_child(chip)
+		chip.add_child(row)
+		if info[0] != "":
+			add_stat_icon(row, info[0], 27)
+		else:
+			add_label(row, info[1], 25)
+		add_label(row, info[2], 26, info[3]).name = "WeaponStat%d" % i
+	var details := weapon_effects(w)
+	if w["type"] != "melee":
+		details.insert(0, "Velocidad: %s px/s · Perdigones: %d" % [w["speed"], w["pellets"]])
+	var note := add_label(preview, "\n".join(details) if not details.is_empty() else "Sin efecto especial", 20)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func choose_weapon(id: String, grid: GridContainer, preview: VBoxContainer) -> void:
+	move_selection_cursor(grid, id)
 	selected_weapon = id
 	select_tile(grid, id)
 	clear_children(preview)
 	var w: Dictionary = Data.WEAPONS[id]
+	if preview.has_meta("market_selection"):
+		show_market_weapon_preview(preview, w)
+		return
 	var melee: bool = w["type"] == "melee"
-	pregame_art(preview, weapon_icons.get(id), w["emoji"], Vector2(0, 105))
+	pregame_art(preview, large_weapon_icon(id), w["emoji"], Vector2(0, 105))
 	var title := add_label(preview, w["name"], 25, HUD_GOLD)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_label(preview, "Cuerpo a cuerpo" if melee else "A distancia", 16, HUD_MUTED)
@@ -1840,30 +3569,108 @@ func show_danger_select() -> void:
 		show_weapon_select()
 		return
 	state = "select_danger"
-	var vb := selection_layout(3, "Elige el peligro", show_weapon_select)
-	var choices := pregame_column(vb, 760, 138)
+	var stems := ["cards/card_frame_1"]
+	for i in Data.DANGER.size():
+		stems.append("screens/picante_%d" % (i + 1))
+	if selection_has_art(stems):
+		show_market_danger_select()
+		return
+	var vb := selection_layout(3, "ELIGE TU PICANTE", show_weapon_select)
+	add_label(vb, "%s  /  %s" % [character_by_id(selected_character)["name"],
+		Data.WEAPONS[selected_weapon]["name"]], 18, HUD_MUTED)
 	var grid := GridContainer.new()
 	grid.name = "DangerGrid"
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
-	choices.add_child(grid)
-	var preview := pregame_column(vb, 760, 202)
-	preview.alignment = BoxContainer.ALIGNMENT_CENTER
+	grid.add_theme_constant_override("v_separation", 12)
+	vb.add_child(grid)
 	for danger in Data.DANGER.size():
-		pregame_tile(grid, "Danger%d" % danger, "Peligro %d" % danger, null, str(danger),
-			Vector2(254, 138), choose_danger.bind(danger, grid, preview))
-	choose_danger(selected_danger, grid, preview)
+		var card := pregame_button(grid, "Danger%d" % danger, "", choose_danger.bind(danger, grid))
+		card.custom_minimum_size = Vector2(272, 155)
+		card.toggle_mode = true
+		var body := VBoxContainer.new()
+		card.add_child(body)
+		body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		body.offset_left = 12
+		body.offset_right = -12
+		body.alignment = BoxContainer.ALIGNMENT_CENTER
+		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_label(body, danger_text(danger), 22, HUD_GOLD).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var desc := add_label(body, Data.DANGER[danger]["desc"], 14)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	select_tile(grid, "Danger%d" % selected_danger)
+	grid.get_child(selected_danger).grab_focus()
+	add_label(vb, "Flechas o mando para navegar  ·  Teclas 0–%d para elegir" % (Data.DANGER.size() - 1),
+		15, HUD_MUTED)
 	selection_next(vb, "Begin", "¡Empezar!",
 		func(): new_run(selected_character, selected_weapon, selected_danger))
+	wire_selection_cursor(grid, "Danger%d" % selected_danger)
 
 
-func choose_danger(danger: int, grid: GridContainer, preview: VBoxContainer) -> void:
-	selected_danger = danger
+func show_market_danger_select() -> void:
+	var page := selection_page("ELIGE TU PICANTE", show_weapon_select, "Begin", "Empezar",
+		func(): new_run(selected_character, selected_weapon, selected_danger))
+	var grid := selection_grid(page, "DangerGrid", 6, Vector2(103, 271), 15)
+	var panel := selection_detail(page, "DangerPreview", Rect2(342, 733, 1236, 209))
+	add_label(panel, "", 33, MARKET_GOLD).name = "DangerName"
+	var description := add_label(panel, "", 18, MARKET_CREAM)
+	description.name = "DangerDescription"
+	description.add_theme_constant_override("line_spacing", 0)
+	var extent := Vector2(273, 445)
+	var hues := [Color("7bba6a"), Color("b1c65a"), Color("f7a24d"), Color("fa793d"), Color("ff5945"), Color("ff392a")]
+	for i in Data.DANGER.size():
+		var card := selection_card(grid, "Danger%d" % i, extent, choose_danger.bind(i, grid), Vector2(17, 28))
+		var face := card.get_node("Face") as Control
+		var heat := GradientTexture2D.new()
+		heat.gradient = Gradient.new()
+		heat.gradient.colors = PackedColorArray([hues[i], hues[i].darkened(0.78)])
+		heat.fill = GradientTexture2D.FILL_RADIAL
+		heat.fill_from = Vector2(0.5, 0.5)
+		heat.fill_to = Vector2(1.0, 1.0)
+		market_art(face, "Heat", heat, Rect2(53, 41, 167, 167)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Loteria", market_texture("cards/card_frame_1"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Emblem", market_texture("screens/picante_%d" % (i + 1)), Rect2(63, 53, 147, 147))
+		var badge := Panel.new()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_stylebox_override("panel", market_flat(MARKET_CREAM, MARKET_GOLD, 2))
+		market_place(face, badge, Rect2(28, 41, 39, 40))
+		market_number(badge, str(i), Rect2(0, 0, 39, 40), 28, MARKET_INK).name = "Number"
+		market_label(face, Data.DANGER[i]["name"].to_upper(), Rect2(37, 199, 199, 36), 26, MARKET_INK)
+		var area := Rect2(39, 261, 195, 119)
+		var rules := market_label(face, Data.DANGER[i]["desc"], area, 17)
+		rules.name = "Rules"
+		rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		rules.add_theme_constant_override("line_spacing", 0)
+		selection_fit(rules, area.size.x, 17, area.size.y)
+		rules.size = area.size
+	show_danger_preview(selected_danger, grid)
+	wire_selection_cursor(grid, "Danger%d" % selected_danger)
+
+
+func show_danger_preview(danger: int, grid: GridContainer) -> void:
 	select_tile(grid, "Danger%d" % danger)
-	clear_children(preview)
-	add_label(preview, character_by_id(selected_character)["name"] + "  /  " + Data.WEAPONS[selected_weapon]["name"], 17, HUD_MUTED)
-	add_label(preview, "Peligro %d" % danger, 32, HUD_GOLD)
-	add_label(preview, Data.DANGER[danger]["desc"], 20)
+	var panel := grid.get_parent().find_child("DangerPreview", true, false)
+	if panel != null:
+		var title := panel.get_node("DangerName") as Label
+		title.text = danger_text(danger).to_upper()
+		var description := panel.get_node("DangerDescription") as Label
+		description.text = Data.DANGER[danger]["desc"]
+		var safe_height: float = panel.size.y - 24.0 - title.get_minimum_size().y - panel.get_theme_constant("separation")
+		selection_fit(description, panel.size.x, 18, safe_height)
+
+
+func choose_danger(danger: int, grid: GridContainer) -> void:
+	move_selection_cursor(grid, "Danger%d" % danger)
+	selected_danger = danger
+	show_danger_preview(danger, grid)
+	if settings["danger"] != danger:
+		settings["danger"] = danger
+		save_settings()
+
+
+func danger_text(danger: int) -> String:
+	return "Picante %d · %s" % [danger, Data.DANGER[danger]["name"]]
 
 
 
@@ -1878,9 +3685,9 @@ func stat_color(value: float) -> Color:
 func roll_upgrades(previous_first := "") -> void:
 	var pool := Data.UPGRADES.duplicate()
 	var offers := []
-	for i in 4:
+	for i in mini(4, pool.size()):
 		var index := upgrade_rng.randi_range(0, pool.size() - 1)
-		if i == 0 and pool[index]["id"] == previous_first:
+		if i == 0 and pool.size() > 1 and pool[index]["id"] == previous_first:
 			index = (index + upgrade_rng.randi_range(1, pool.size() - 1)) % pool.size()
 		var card: Dictionary = pool.pop_at(index).duplicate(true)
 		var tier := Data.upgrade_tier(run["pending_upgrades"][0], run["bonus"]["luck"], upgrade_rng.randf())
@@ -1935,45 +3742,348 @@ func reroll_upgrade() -> bool:
 	return true
 
 
+const UPGRADE_CARD_SIZE := Vector2(312, 468)
+const UPGRADE_CARD_GAP := 32.0
+var card_frame_dir := "res://assets/ui/cards"
+
+
+func upgrade_plate(parent: Control, rect: Rect2, fill: Color, edge: Color, width := 3) -> void:
+	var panel := Panel.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", market_flat(fill, edge, width))
+	market_place(parent, panel, rect)
+
+
+func upgrade_value(key: String, value: float) -> String:
+	return Data.stat_value(key, value).replace(".0 %", "%").replace(" %", "%").replace(".0/s", "/s").trim_suffix(".0")
+
+
+func stat_icon(key: String) -> Texture2D:
+	var path := stat_icon_dir.path_join(key + ".png")
+	return load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+
+
+func add_stat_icon(row: HBoxContainer, key: String, points: float) -> TextureRect:
+	var texture := stat_icon(key)
+	if texture == null:
+		return null
+	var icon := TextureRect.new()
+	icon.name = "StatIcon_" + key
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2.ONE * points
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+	return icon
+
+
+func upgrade_effect_line(row: HBoxContainer, label_text: String, delta: String,
+		preview: String, tint: Color, points: int, width: float) -> RichTextLabel:
+	var effects := RichTextLabel.new()
+	effects.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	effects.bbcode_enabled = true
+	effects.scroll_active = false
+	effects.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	effects.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	effects.add_theme_color_override("default_color", MARKET_CREAM)
+	effects.fit_content = true
+	effects.autowrap_mode = TextServer.AUTOWRAP_OFF
+	effects.text = "%s [color=#%s]%s[/color]" % [label_text, tint.to_html(false), delta]
+	if not preview.is_empty():
+		effects.text += "\n[color=#dcc496]%s[/color]" % preview
+	row.add_child(effects)
+	for font_size in range(points, 13, -1):
+		effects.add_theme_font_size_override("normal_font_size", font_size)
+		if effects.get_content_width() <= width:
+			break
+	return effects
+
+
+func upgrade_effects(button: Button, card: Dictionary, index: int, box: Rect2, framed: bool) -> void:
+	var mods: Dictionary = card["mods"]
+	if not framed:
+		upgrade_plate(button, box, Color("28221e"), Color("8c704e"), 2)
+	var rows := VBoxContainer.new()
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rows.alignment = BoxContainer.ALIGNMENT_CENTER
+	market_place(button, rows, box.grow(-4))
+	for key in mods:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		rows.add_child(row)
+		var icon := add_stat_icon(row, key, 28.0 if mods.size() == 1 else 23.0)
+		var available := box.size.x - 8
+		if icon != null:
+			available -= icon.custom_minimum_size.x + row.get_theme_constant("separation")
+		var preview := ""
+		var delta: float = mods[key]
+		if mods.size() == 1:
+			var before := max_hp() if key == "hp" else effective_stat(key)
+			var after := max_hp(delta) if key == "hp" else before + delta
+			preview = "%s -> %s" % [upgrade_value(key, before).trim_prefix("+"), upgrade_value(key, after).trim_prefix("+")]
+		var effects := upgrade_effect_line(row, Data.STATS[key][0], upgrade_value(key, delta),
+			preview, stat_color(delta), 21 if mods.size() == 1 else 17, available if framed else 219.0)
+		if key == mods.keys()[0]:
+			effects.name = "UpgradeEffects%d" % index
+
+
+func make_upgrade_card(card: Dictionary, index: int, texture: Texture2D) -> Button:
+	var tier: int = card["tier"] - 1
+	# IV is red in the level-up mockup; the shop palette remains unchanged.
+	var accent: Color = Color("ff7770") if tier == 3 else Data.RARITY_COLORS[tier]
+	var fill := accent.darkened(0.66)
+	var button := Button.new()
+	button.name = "ChooseUpgrade%d" % index
+	button.tooltip_text = "Elegir: " + card["name"]
+	button.pivot_offset = UPGRADE_CARD_SIZE / 2.0
+	button.pressed.connect(choose_upgrade.bind(index))
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		var down: bool = mode in ["pressed", "hover_pressed"]
+		if texture != null and mode != "focus":
+			var art := StyleBoxTexture.new()
+			art.texture = texture
+			art.modulate_color = Color(0.71, 0.71, 0.71) if down else (Color(1.12, 1.12, 1.12) if mode == "hover" else Color.WHITE)
+			button.add_theme_stylebox_override(mode, art)
+			continue
+		var style := market_flat(fill.darkened(0.38) if down else fill, accent if mode == "normal" else MARKET_GOLD, 5)
+		style.set_corner_radius_all(21)
+		style.shadow_color = Color(0, 0, 0, 0.48)
+		style.shadow_size = 6 if mode != "focus" else 0
+		style.shadow_offset = Vector2(0, 5)
+		style.draw_center = mode != "focus"
+		button.add_theme_stylebox_override(mode, style)
+	var refresh := func():
+		if button.has_meta("lift"):
+			(button.get_meta("lift") as Tween).kill()
+		var target := 1.03 if button.is_hovered() or button.has_focus() else 1.0
+		var lift := button.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		button.set_meta("lift", lift)
+		lift.tween_property(button, "scale", Vector2.ONE * target, 0.11)
+	button.mouse_entered.connect(refresh)
+	button.mouse_exited.connect(refresh)
+	button.focus_entered.connect(refresh)
+	button.focus_exited.connect(refresh)
+	return button
+
+
+func card_rect(rect: Rect2) -> Rect2:
+	return Rect2(rect.position * UPGRADE_CARD_SIZE, rect.size * UPGRADE_CARD_SIZE)
+
+
+func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed: bool) -> void:
+	var badge := Rect2(20, 24, 60, 50)
+	var slot := Rect2(48, 53, 214, 214)
+	var ribbon := Rect2(23, 271, 264, 46)
+	var tier_box := Rect2(62, 409, 186, 32)
+	var effects := Rect2(25, 322, 260, 84)
+	if framed:
+		var center := Data.CARD_ICON_CENTER * UPGRADE_CARD_SIZE
+		var radius := Data.CARD_ICON_RADIUS * UPGRADE_CARD_SIZE.x
+		var side := radius * 1.84
+		slot = Rect2(center - Vector2.ONE * side / 2, Vector2.ONE * side)
+		# Back the transparent opening so background lights do not compete with the icon.
+		var well := Panel.new()
+		var lining := market_flat(Color("142629"), Color.TRANSPARENT, 0)
+		var well_radius := ceili(radius) + 6
+		lining.set_corner_radius_all(well_radius)
+		well.add_theme_stylebox_override("panel", lining)
+		well.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		well.show_behind_parent = true
+		var offset := Vector2.ONE * well_radius
+		market_place(button, well, Rect2(center - offset, offset * 2))
+		badge = Rect2(50, 68, 36, 36)
+		var chip := Panel.new()
+		var medallion := market_flat(Color("20292a"), MARKET_GOLD, 2)
+		medallion.set_corner_radius_all(18)
+		chip.add_theme_stylebox_override("panel", medallion)
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(button, chip, badge)
+		ribbon = card_rect(Data.CARD_NAME_RECT)
+		var panel := card_rect(Data.CARD_TEXT_RECT)
+		tier_box = Rect2(panel.position, Vector2(panel.size.x, 32))
+		effects = Rect2(panel.position + Vector2(0, 32), panel.size - Vector2(0, 32))
+	else:
+		var frame_area := Rect2(8, 8, 294, 452)
+		var frame := market_art(button, "LoteriaFrame", market_texture("lottery_frame"), frame_area)
+		frame.stretch_mode = TextureRect.STRETCH_SCALE
+		if frame.texture != null:
+			badge = frame_badge(frame_area, badge)
+		upgrade_plate(button, ribbon, Color("ead19b"), Color("9d7542"))
+		ribbon = ribbon.grow(-6)
+	market_number(button, str(index + 1), badge, 27 if framed else 41,
+		MARKET_GOLD if framed else MARKET_INK).name = "UpgradeBadge%d" % index
+	var path := "res://assets/icons/upgrades/%s.png" % card["id"]
+	var icon_id := "UpgradeIcon%d" % index
+	if ResourceLoader.exists(path, "Texture2D"):
+		market_art(button, icon_id, load(path), slot)
+	else:
+		market_label(button, card["emoji"], slot, 76 if framed else 133, Color.WHITE).name = icon_id
+	var caption: String = card["name"].to_upper()
+	var points := 30
+	if framed:
+		points = fit_font_size(caption, ribbon.size.x, points, 12, display_font)
+		while display_font.get_height(points) > ribbon.size.y + 2.0 and points > 12:
+			points -= 1
+	market_label(button, caption, ribbon, points, MARKET_INK, true).name = "UpgradeName%d" % index
+	var level := "MEJORAR " + str(Data.UPGRADE_TIERS[card["tier"] - 1])
+	market_label(button, level, tier_box, 24 if framed else 25, MARKET_GOLD if framed else MARKET_INK,
+		true).name = "UpgradeTier%d" % index
+	upgrade_effects(button, card, index, effects, framed)
+
+
 func show_levelup() -> void:
-	var page := make_overlay(Color("111b1a"))
-	page.add_theme_constant_override("separation", 16)
+	var page := market_root()
 	var level: int = run["pending_upgrades"][0]
 	var total: int = run["upgrade_total"]
 	var index: int = total - run["pending_upgrades"].size() + 1
-	add_label(page, "RONDA %d  /  BONO LV.%d" % [run["wave"], level], 16, HUD_MUTED)
-	add_label(page, "¡Más nivel! (%d de %d pendientes)" % [index, total], 33, HUD_GOLD).name = "UpgradeTitle"
-	add_label(page, "+1 PS máximo por nivel  ·  %d monedas" % run["coins"], 17, Color.WHITE)
-	var cards := HBoxContainer.new()
-	cards.name = "UpgradeCards"
-	cards.add_theme_constant_override("separation", 12)
-	page.add_child(cards)
-	for i in run["upgrade_offers"].size():
-		var card: Dictionary = run["upgrade_offers"][i]
-		var accent: Color = Data.RARITY_COLORS[card["tier"] - 1]
-		var panel := pause_box(cards, Color("202f2d"), 12)
-		panel.custom_minimum_size = Vector2(195, 220)
-		var body := VBoxContainer.new()
-		body.add_theme_constant_override("separation", 5)
-		panel.add_child(body)
-		add_label(body, card["emoji"], 38, accent)
-		add_label(body, card["name"], 17)
-		add_label(body, "Mejorar " + Data.UPGRADE_TIERS[card["tier"] - 1], 14, accent)
-		for key in card["mods"]:
-			var line := add_label(body, Data.mod_text(key, card["mods"][key]), 15, stat_color(card["mods"][key]))
-			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var spacer := Control.new()
-		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		body.add_child(spacer)
-		pregame_button(body, "ChooseUpgrade%d" % i, "Elegir", choose_upgrade.bind(i), true)
-	var repeat := pregame_button(page, "RepeatUpgrade", "REPETIR - %d" % upgrade_reroll_cost(), reroll_upgrade)
-	repeat.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	repeat.custom_minimum_size.x = 216
+	upgrade_plate(page, Rect2(485, 137, 950, 100), Color("531d23"), Color("a57b48"), 5)
+	var plaque := Rect2(524, 111, 872, 136)
+	upgrade_plate(page, plaque, Color("902e2d"), MARKET_GOLD, 6)
+	var title := market_label(page, "¡SUBISTE DE NIVEL!", plaque, 93, MARKET_GOLD, true)
+	title.name = "UpgradeTitle"
+	title.add_theme_constant_override("outline_size", 8)
+	title.add_theme_color_override("font_outline_color", Color("481a1c"))
+	var subtitle := Rect2(754, 259, 412, 53)
+	upgrade_plate(page, subtitle, Color("ead19b"), Color("9d7542"))
+	market_label(page, "✦   ELIGE UNA MEJORA   ✦", subtitle, 34, MARKET_INK, true)
+	if total > 1:
+		var pending := Rect2(1190, 265, 125, 41)
+		upgrade_plate(page, pending, Color("302820"), Color("9d7542"))
+		market_label(page, "%d DE %d" % [index, total], pending, 25).name = "UpgradePending"
+	market_label(page, "RONDA %d  /  BONO LV.%d   ·   +1 PS máximo por nivel   ·   %d monedas" %
+		[run["wave"], level, run["coins"]], Rect2(460, 318, 1000, 40), 26).name = "UpgradeContext"
+
+	var offers: Array = run["upgrade_offers"]
+	var row := Control.new()
+	row.name = "UpgradeCards"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var width := UPGRADE_CARD_SIZE.x * offers.size() + UPGRADE_CARD_GAP * maxi(0, offers.size() - 1)
+	market_place(page, row, Rect2((Data.W - width) / 2.0, 382, width, UPGRADE_CARD_SIZE.y))
+	for i in offers.size():
+		var path := card_frame_dir.path_join("card_frame_%d.png" % offers[i]["tier"])
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		var button := make_upgrade_card(offers[i], i, texture)
+		market_place(row, button, Rect2(Vector2(i * (UPGRADE_CARD_SIZE.x + UPGRADE_CARD_GAP), 0), UPGRADE_CARD_SIZE))
+		decorate_upgrade_card(button, offers[i], i, texture != null)
+	var repeat := make_button("RepeatUpgrade", "REPETIR  ·  %d MONEDAS" % upgrade_reroll_cost(), reroll_upgrade)
+	market_place(page, repeat, Rect2(700, 881, 520, 82))
+	var footer := Rect2(630, 987, 660, 46)
 	var message: String = run["msg"]
-	add_label(page, message if not message.is_empty() else "Elige una mejora permanente para esta partida.", 16, HUD_GOLD)
+	upgrade_plate(page, footer, Color("ead19b"), Color("9d7542"))
+	market_label(page, message if not message.is_empty() else "Pulsa 1–4 o selecciona una mejora para continuar.",
+		footer, 25, MARKET_INK).name = "UpgradeHint"
+
+
+const SHOP_FOLDER := "res://assets/ui/shop"
+const SHOP_FRAMES := ["common_card", "rare_card", "epic_card", "legendary_card"]
+var shop_art := {}
+
+
+func load_shop_art(folder := SHOP_FOLDER) -> void:
+	shop_art.clear()
+	var pieces := Data.SHOP_MARGINS.keys() + SHOP_FRAMES + ["scroll_title", "icon_button", "padlock", "slot"]
+	for stem in pieces:
+		var path := folder.path_join(stem + ".png")
+		if not ResourceLoader.exists(path, "Texture2D"):
+			shop_art.clear()
+			return
+		shop_art[stem] = load(path)
+
+
+func shop_style(stem: String, tint := Color.WHITE, padding := 0) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = shop_art[stem]
+	style.modulate_color = tint
+	var margins: Vector4i = Data.SHOP_MARGINS.get(stem, Vector4i.ZERO)
+	for side in 4:
+		style.set_texture_margin(side, margins[side])
+		style.set_content_margin(side, padding)
+	return style
+
+
+func shop_button_skin(button: Button, stem: String, points: int, ink := MARKET_CREAM, lit := false) -> void:
+	button.custom_minimum_size = Vector2.ZERO
+	button.add_theme_font_size_override("font_size", points)
+	for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		var tint := Color.WHITE if mode == "normal" else Color(1.15, 1.12, 1.05)
+		if lit:
+			tint *= Color(1.35, 1.18, 0.82)
+		if mode == "disabled":
+			tint = Color(0.58, 0.58, 0.58)
+		button.add_theme_stylebox_override(mode, shop_style(stem, tint))
+	for state_color in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state_color, ink)
+
+
+func shop_panel(parent: Control, stem: String, area: Rect2, id := "") -> Panel:
+	var panel := Panel.new()
+	if id != "":
+		panel.name = id
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", shop_style(stem))
+	market_place(parent, panel, area)
+	return panel
+
+
+func show_textured_shop() -> void:
+	var page := market_root()
+	var paper := page.get_node("PapelPicado") as TextureRect
+	paper.stretch_mode = TextureRect.STRETCH_SCALE
+	paper.position = Vector2(66, 116)
+	paper.size = Vector2(1788, 90)
+	shop_panel(page, "header", Rect2(48, 34, 1824, 133))
+	market_art(page, "ShopTitlePlate", shop_art["scroll_title"], Rect2(76, 50, 636, 100))
+	market_label(page, "TIENDA (RONDA %d)" % run["wave"], Rect2(134, 57, 520, 86), 54, MARKET_INK, true)
+	market_art(page, "ShopCoin", market_texture("hud/coin"), Rect2(1115, 52, 50, 50))
+	var wallet_text := "%d monedas  ·  PS %d/%d" % [run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())]
+	var wallet := market_label(page, wallet_text, Rect2(1174, 49, 336, 55),
+		fit_font_size(wallet_text, 336, 27, 14, page.get_theme_font("font")), MARKET_GOLD)
+	wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if run["harvest_paid"] > 0:
+		market_label(page, harvest_caption(), Rect2(1106, 103, 180, 42), 19, MARKET_GOLD)
+	if run["coin_reserve"] > 0:
+		market_label(page, "Reserva: %d" % run["coin_reserve"], Rect2(1290, 103, 182, 42), 19, MARKET_GOLD).name = "CoinReserve"
+	var repeat := pregame_button(page, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
+	shop_button_skin(repeat, "bronze_button", 29, MARKET_INK)
+	repeat.position = Vector2(1516, 62)
+	repeat.size = Vector2(324, 76)
+
+	var offers := Control.new()
+	offers.name = "Offers"
+	offers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(page, offers, Rect2(62, 226, 1240, 622))
+	for i in run["offers"].size():
+		shop_card(offers, i, true)
+	var message: String = run["msg"]
+	market_label(page, message if not message.is_empty() else "Haz clic en una oferta para comprarla.",
+		Rect2(62, 845, 1240, 36), 22, MARKET_GOLD)
+	var inventory := HBoxContainer.new()
+	inventory.name = "ShopInventory"
+	inventory.add_theme_constant_override("separation", 18)
+	market_place(page, inventory, Rect2(62, 888, 1240, 157))
+	shop_inventory(inventory, true)
+
+	var stats := shop_panel(page, "stats_panel", Rect2(1334, 220, 530, 570))
+	var contents := VBoxContainer.new()
+	market_place(stats, contents, Rect2(33, 28, 464, 510))
+	build_stats(contents, 464, true)
+	var classes := shop_panel(page, "class_strip", Rect2(1334, 796, 530, 150))
+	var class_body := VBoxContainer.new()
+	market_place(classes, class_body, Rect2(24, 7, 482, 122))
+	add_class_summary(class_body, false, true)
+	var next := pregame_button(page, "NextWave", "Ir (Ronda %d)" % (run["wave"] + 1), func(): play_sfx("click"); start_wave(), true)
+	shop_button_skin(next, "gold_button", 32, MARKET_INK)
+	next.position = Vector2(1334, 953)
+	next.size = Vector2(530, 92)
 
 
 func show_shop() -> void:
+	if not shop_art.is_empty():
+		show_textured_shop()
+		return
 	var page := make_overlay(Color("111b1a"))
 	page.add_theme_constant_override("separation", 12)
 	var header := HBoxContainer.new()
@@ -1981,9 +4091,17 @@ func show_shop() -> void:
 	var title := add_label(header, "Tienda (Ronda %d)" % run["wave"], 28, HUD_GOLD)
 	title.custom_minimum_size.x = 275
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var balance := add_label(header, "%d monedas  ·  PS %d/%d" % [
+	var wallet := VBoxContainer.new()
+	wallet.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(wallet)
+	add_label(wallet, "%d monedas  ·  PS %d/%d" % [
 		run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())], 20)
-	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if run["harvest_paid"] > 0:
+		add_label(wallet, harvest_caption(), 16, HUD_GOLD)
+	if run["coin_reserve"] > 0:
+		var reserve := add_label(header, "Reserva: %d" % run["coin_reserve"], 20, HUD_GOLD)
+		reserve.name = "CoinReserve"
 	var repeat := pregame_button(header, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
 	repeat.custom_minimum_size.x = 216
 	var columns := HBoxContainer.new()
@@ -2023,19 +4141,29 @@ func shop_line(parent: Control, caption: String, size_px: int, color: Color, wra
 	return line
 
 
-func shop_card(parent: Control, i: int) -> void:
-	var slot := VBoxContainer.new()
-	slot.add_theme_constant_override("separation", 5)
-	parent.add_child(slot)
+func shop_card(parent: Control, i: int, textured := false) -> void:
+	var slot: Control
+	if textured:
+		slot = Control.new()
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(parent, slot, Rect2(i * 313, 0, 301, 622))
+	else:
+		slot = VBoxContainer.new()
+		slot.add_theme_constant_override("separation", 5)
+		parent.add_child(slot)
 	var offer: Dictionary = run["offers"][i]
 	var ref: Dictionary = offer["ref"]
 	var is_weapon: bool = offer["kind"] == "weapon"
 	var tier: int = offer.get("tier", 1)
-	var accent: Color = Data.RARITY_COLORS[(tier if is_weapon else ref["rarity"]) - 1]
+	var rarity: int = tier if is_weapon else ref["rarity"]
+	var accent: Color = Data.RARITY_COLORS[rarity - 1]
 	var card := pregame_button(slot, "Offer%d" % i, "", func(): buy(i); show_shop())
 	card.custom_minimum_size = Vector2(168, 296)
 	card.disabled = offer["sold"]
-	if is_weapon:
+	if textured:
+		shop_button_skin(card, SHOP_FRAMES[rarity - 1], 22)
+		card.size = Vector2(301, 580)
+	elif is_weapon:
 		frame_weapon_button(card, accent)
 	else:
 		for mode in ["normal", "hover", "pressed"]:
@@ -2053,7 +4181,27 @@ func shop_card(parent: Control, i: int) -> void:
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_theme_constant_override("separation", 2)
 	var icon: Texture2D = (weapon_icons if is_weapon else item_icons).get(ref["id"])
-	if is_weapon:
+	if textured:
+		var regions := Data.SHOP_CARD_AREAS
+		var rarity_area: Rect2 = regions["tab"]
+		var rarity_text: String = Data.RARITY_NAMES[rarity - 1].to_upper()
+		var rarity_rect := Rect2(rarity_area.position * card.size, rarity_area.size * card.size)
+		market_label(card, rarity_text, rarity_rect,
+			fit_font_size(rarity_text, rarity_rect.size.x, 19, 12, card.get_theme_font("font")))
+		var icon_area: Rect2 = regions["icon"]
+		var art := Control.new()
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(card, art, Rect2(icon_area.position * card.size, icon_area.size * card.size))
+		var extent := art.size - Vector2(22, 14)
+		if is_weapon:
+			tier_weapon_art(art, ref, tier, extent).position = Vector2(11, 7)
+		else:
+			pregame_art(art, icon, ref["emoji"], extent)
+		var parchment: Rect2 = regions["parchment"]
+		body.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		body.position = parchment.position * card.size
+		body.size = parchment.size * card.size
+	elif is_weapon:
 		tier_weapon_art(body, ref, tier, Vector2(58, 46)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	elif icon != null:
 		pregame_art(body, icon, ref["emoji"], Vector2(0, 46))
@@ -2073,13 +4221,17 @@ func shop_card(parent: Control, i: int) -> void:
 		emoji.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		emoji.pivot_offset = Vector2(22, 14)
 		emoji.scale = Vector2(2.2, 2.2)
-	var title := shop_line(body, ref["name"], 16, Color.WHITE, true)
+	var title := shop_line(body, String(ref["name"]).to_upper() if textured else ref["name"], 16, Color.WHITE, true)
 	title.custom_minimum_size.y = 46
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if is_weapon:
 		shop_line(body, weapon_tier_tag(ref, tier), 12, accent).name = "WeaponTierTag"
+		add_weapon_class_tag(body, ref, "WeaponClassTag")
 	else:
-		shop_line(body, "Objeto · %s" % Data.RARITY_NAMES[ref["rarity"] - 1], 13, accent)
+		var kind := shop_line(body, "Objeto · %s" % Data.RARITY_NAMES[ref["rarity"] - 1], 13, accent)
+		if textured:
+			kind.name = "ShopItemTag"
+			kind.add_theme_color_override("font_color", MARKET_CREAM)
 	var stats := VBoxContainer.new()
 	stats.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2099,9 +4251,13 @@ func shop_card(parent: Control, i: int) -> void:
 		if ref.has("special"):
 			shop_line(stats, Data.SPECIAL_TEXT[ref["special"]], 13, STAT_POSITIVE, true)
 		card.tooltip_text = item_tooltip(ref)
-	var badge := pause_box(body, Color("171d1b"), 3)
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shop_line(badge, "VENDIDO" if offer["sold"] else "%d monedas" % offer["price"], 15, accent).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if textured:
+		shop_card_ink(body, title, stats)
+		add_shop_price(card, offer, i)
+	else:
+		var badge := pause_box(body, Color("171d1b"), 3)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shop_line(badge, "VENDIDO" if offer["sold"] else "%d monedas" % offer["price"], 15, accent).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var locked: bool = offer.get("locked", false)
 	var lock_button := pregame_button(slot, "Lock%d" % i, "🔒 Bloqueado" if locked else "Bloquear",
 		func(): toggle_lock(i); show_shop(), locked)
@@ -2110,6 +4266,64 @@ func shop_card(parent: Control, i: int) -> void:
 	lock_button.toggle_mode = true
 	lock_button.set_pressed_no_signal(locked)
 	lock_button.disabled = offer["sold"]
+	if textured:
+		shop_button_skin(lock_button, "lock_button", 20, MARKET_CREAM, locked)
+		lock_button.text = "Bloqueado" if locked else "Bloquear"
+		lock_button.icon = shop_art["padlock"]
+		lock_button.add_theme_constant_override("icon_max_width", 26)
+		lock_button.add_theme_color_override("icon_normal_color", Color.WHITE if locked else Color(0.8, 0.8, 0.8))
+		lock_button.size = Vector2(156, 42)
+		lock_button.position = Data.SHOP_CARD_AREAS["lock"] * card.size - lock_button.size * 0.5
+
+
+func shop_card_ink(body: VBoxContainer, title: Label, stats: VBoxContainer) -> void:
+	title.custom_minimum_size.y = 36
+	body.add_theme_constant_override("separation", 1)
+	stats.add_theme_constant_override("separation", 0)
+	for line in body.find_children("*", "Label", true, false):
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var tint: Color = line.get_theme_color("font_color")
+		if line.name in [&"WeaponClassTag", &"ShopItemTag"]:
+			line.add_theme_stylebox_override("normal", shop_style("class_chip", Color.WHITE, 2))
+		else:
+			line.add_theme_color_override("font_color", Color("245d31") if tint == STAT_POSITIVE else (
+				Color("8d3024") if tint == STAT_NEGATIVE else MARKET_INK))
+		var points := 18
+		if line == title:
+			points = 23
+			line.add_theme_font_override("font", display_font)
+		elif line.get_parent() == stats:
+			line.add_theme_font_override("font", ui_theme.default_font)
+			points = 18 if stats.get_child_count() <= 4 else (17 if stats.get_child_count() <= 6 else 15)
+		var font: Font = line.get_theme_font("font")
+		var height_limit := 130.0 / maxi(stats.get_child_count(), 1) if line.get_parent() == stats else INF
+		while points > 12 and (font.get_height(points) > height_limit or
+				font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > body.size.x - 8):
+			points -= 1
+		line.add_theme_font_size_override("font_size", points)
+		line.autowrap_mode = TextServer.AUTOWRAP_OFF
+
+
+func add_shop_price(card: Button, offer: Dictionary, i: int) -> void:
+	var price := PanelContainer.new()
+	price.name = "Price%d" % i
+	price.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price.add_theme_stylebox_override("panel", shop_style("price"))
+	var available: bool = run["coins"] >= offer["price"] and not offer["sold"]
+	if not available:
+		price.self_modulate = Color(0.65, 0.65, 0.65)
+	var extent := Vector2(196, 57)
+	market_place(card, price, Rect2(Data.SHOP_CARD_AREAS["price"] * card.size - extent * 0.5, extent))
+	var inner := Control.new()
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price.add_child(inner)
+	if not offer["sold"]:
+		market_art(inner, "Coin", market_texture("hud/coin"), Rect2(38, 10, 38, 38))
+	var caption := "VENDIDO" if offer["sold"] else str(offer["price"])
+	var amount := market_label(inner, caption, Rect2(0 if offer["sold"] else 66, 0,
+		196 if offer["sold"] else 88, 57), 29, MARKET_INK if available else Color("4d1310"))
+	amount.name = "PriceAmount%d" % i
+	amount.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 func weapon_tier_tag(w: Dictionary, tier: int) -> String:
@@ -2129,7 +4343,8 @@ func tier_weapon_art(parent: Control, w: Dictionary, tier: int, extent: Vector2)
 	art.custom_minimum_size = extent
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(art)
-	pregame_art(art, weapon_icons.get(w["id"]), w["emoji"], extent)
+	var icon := large_weapon_icon(w["id"]) if minf(extent.x, extent.y) > 100.0 else weapon_icons.get(w["id"]) as Texture2D
+	pregame_art(art, icon, w["emoji"], extent)
 	var badge := shop_line(art, Data.WEAPON_TIERS[tier - 1], 12, Data.RARITY_COLORS[tier - 1])
 	badge.name = "TierBadge"
 	badge.add_theme_constant_override("outline_size", 6)
@@ -2140,12 +4355,70 @@ func tier_weapon_art(parent: Control, w: Dictionary, tier: int, extent: Vector2)
 	return art
 
 
+func class_caption(weapon_class: Dictionary) -> String:
+	return "%s %s" % [weapon_class["emoji"], weapon_class["name"]]
+
+
+func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> void:
+	var weapon_class: Dictionary = Data.WEAPON_CLASSES[w["class"]]
+	shop_line(parent, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
+
+
+func add_class_summary(parent: Control, active_only: bool, textured := false) -> void:
+	var title := "Clases activas" if active_only else "Clases"
+	var prefix := "PauseClass_" if active_only else "ShopClass_"
+	var section := VBoxContainer.new()
+	section.add_theme_constant_override("separation", 2)
+	var chips := GridContainer.new()
+	if textured:
+		add_label(section, title.to_upper(), 16, MARKET_CREAM)
+		chips.columns = 2
+		section.add_child(chips)
+	else:
+		chips.free()
+	for id in Data.WEAPON_CLASSES:
+		var count: int = run["class_counts"].get(id, 0)
+		if count == 0:
+			continue
+		var weapon_class: Dictionary = Data.WEAPON_CLASSES[id]
+		var bonus := class_bonus_at(weapon_class, count)
+		if active_only and bonus == 0.0:
+			continue
+		if section.get_child_count() == 0:
+			shop_line(section, title, 14, HUD_GOLD)
+		var caption := class_caption(weapon_class)
+		if not active_only:
+			caption += "  %d/%d" % [count, Data.MAX_WEAPONS]
+		if bonus > 0.0:
+			caption += ("\n" if textured else "  ·  ") + Data.mod_text(weapon_class["stat"], bonus)
+		var host: Control = section
+		if textured:
+			host = PanelContainer.new()
+			host.custom_minimum_size = Vector2(236, 32)
+			host.add_theme_stylebox_override("panel", shop_style("class_chip", Color.WHITE, 1))
+			chips.add_child(host)
+		var line := shop_line(host, caption, 14 if textured else 13, weapon_class["color"] if bonus > 0.0 else HUD_MUTED)
+		line.name = prefix + id
+		if textured:
+			line.tooltip_text = caption
+			line.mouse_filter = Control.MOUSE_FILTER_STOP
+			line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			line.add_theme_constant_override("line_spacing", -3)
+			if bonus > 0.0:
+				line.add_theme_font_size_override("font_size", 13)
+			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if section.get_child_count() > 0:
+		parent.add_child(section)
+	else:
+		section.free()
+
+
 func add_weapon_stats(parent: Control, w: Dictionary) -> void:
-	var bonus: Dictionary = run["bonus"]
+	var crit := effective_stat("crit")
 	shop_line(parent, "Daño: %.1f" % weapon_damage(w), 13, STAT_POSITIVE)
-	if bonus["crit"] > 0:
-		shop_line(parent, "Crítico ×2: %s" % Data.stat_value("crit", minf(1.0, bonus["crit"])), 13, STAT_POSITIVE)
-	shop_line(parent, "Recarga: %.2f s" % (w["cd"] / maxf(0.1, 1.0 + bonus["atk_speed"])), 13, STAT_POSITIVE)
+	if crit > 0:
+		shop_line(parent, "Crítico ×2: %s" % Data.stat_value("crit", minf(1.0, crit)), 13, STAT_POSITIVE)
+	shop_line(parent, "Recarga: %.2f s" % (w["cd"] / maxf(0.1, 1.0 + effective_stat("atk_speed"))), 13, STAT_POSITIVE)
 	shop_line(parent, "Alcance: %d px" % w["range"], 13, STAT_POSITIVE)
 	if w["type"] == "ranged":
 		shop_line(parent, "Velocidad: %d px/s" % w["speed"], 13, STAT_POSITIVE)
@@ -2171,36 +4444,76 @@ func item_tooltip(item: Dictionary) -> String:
 	return details + ("\nLímite: %d" % item["max"] if item.has("max") else "")
 
 
-func shop_inventory(parent: Control) -> void:
+func shop_inventory(parent: Control, textured := false) -> void:
 	for is_weapon in [false, true]:
 		var panel := pause_box(parent, Color("202f2d"), 8)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var content := VBoxContainer.new()
-		content.custom_minimum_size.y = 170
+		content.custom_minimum_size.y = 0 if textured else 170
 		panel.add_child(content)
 		var caption := "Armas (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS] if is_weapon else "Objetos"
-		shop_line(content, caption, 20, HUD_GOLD)
+		var heading := shop_line(content, caption, 24 if textured else 20, HUD_GOLD)
 		var grid := GridContainer.new()
-		grid.columns = 3 if is_weapon else 7
-		content.add_child(grid)
+		grid.columns = 2 if is_weapon and not textured else (Data.MAX_WEAPONS if is_weapon else 7)
+		if textured:
+			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			panel.add_theme_stylebox_override("panel", shop_style("inventory_panel", Color.WHITE, 17))
+			grid.add_theme_constant_override("h_separation", 7)
+			grid.name = "ShopWeaponSlots" if is_weapon else "ShopItemSlots"
+			var scroll := ScrollContainer.new()
+			scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if is_weapon else ScrollContainer.SCROLL_MODE_AUTO
+			scroll.custom_minimum_size.y = 73
+			scroll.follow_focus = true
+			content.add_child(scroll)
+			var center := CenterContainer.new()
+			center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			scroll.add_child(center)
+			center.add_child(grid)
 		if is_weapon:
+			var equipped: HBoxContainer
+			if not textured:
+				equipped = HBoxContainer.new()
+				equipped.add_theme_constant_override("separation", 10)
+				content.add_child(equipped)
+				equipped.add_child(grid)
 			for i in run["weapons"].size():
 				var slot: Dictionary = run["weapons"][i]
 				var w: Dictionary = Data.WEAPONS[slot["id"]]
 				var tier: int = slot.get("tier", 1)
 				var tile := pregame_button(grid, "WeaponSlot%d" % i, "", open_weapon_popup.bind(i))
-				tile.custom_minimum_size = Vector2(72, 44)
-				tile.tooltip_text = "%s\n%s" % [w["name"], weapon_tier_tag(w, tier)]
+				tile.custom_minimum_size = Vector2(72, 40)
+				tile.tooltip_text = "%s\n%s\n%s" % [w["name"], weapon_tier_tag(w, tier), class_caption(Data.WEAPON_CLASSES[w["class"]])]
 				frame_weapon_button(tile, Data.RARITY_COLORS[tier - 1])
-				tier_weapon_art(tile, w, tier, Vector2(52, 37)).position = Vector2(10, 3)
-			shop_line(content, "Elige un arma para gestionarla.", 13, HUD_MUTED)
+				if textured:
+					tile.custom_minimum_size = Vector2(73, 73)
+					add_slot_art(tile, Vector2(73, 73))
+					tier_weapon_art(tile, w, tier, Vector2(61, 61)).position = Vector2(6, 6)
+				else:
+					tier_weapon_art(tile, w, tier, Vector2(52, 37)).position = Vector2(10, 1)
+			if not textured:
+				add_class_summary(equipped, false)
 		else:
-			if run["items"].is_empty():
+			if not textured:
+				content.add_child(grid)
+			if not textured and run["items"].is_empty():
 				shop_line(content, "Aún no tienes objetos.", 14, HUD_MUTED)
 			for item in Data.ITEMS:
 				var count: int = run["items"].get(item["id"], 0)
 				if count > 0:
-					inventory_tile(grid, item, item_icons.get(item["id"]), item_tooltip(item), count, Data.RARITY_COLORS[item["rarity"] - 1])
+					inventory_tile(grid, item, item_icons.get(item["id"]), item_tooltip(item), count,
+						Data.RARITY_COLORS[item["rarity"] - 1], textured)
+		if textured:
+			while grid.get_child_count() < grid.columns:
+				var empty := Control.new()
+				empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				empty.custom_minimum_size = Vector2(73, 73)
+				grid.add_child(empty)
+				add_slot_art(empty, empty.custom_minimum_size)
+
+
+func add_slot_art(tile: Control, extent: Vector2) -> void:
+	market_art(tile, "SlotArt", shop_art["slot"], Rect2(Vector2.ONE * 3, extent - Vector2.ONE * 6))
 
 
 func open_weapon_popup(i: int) -> void:
@@ -2213,7 +4526,7 @@ func open_weapon_popup(i: int) -> void:
 	shade.name = "WeaponPopup"
 	shade.theme = ui_theme
 	shade.color = Color(0.025, 0.04, 0.035, 0.66)
-	ui.add_child(shade)
+	screen_ui.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := pause_box(shade, Color("172424"), 14)
 	var frame := panel.get_theme_stylebox("panel") as StyleBoxFlat
@@ -2231,6 +4544,7 @@ func open_weapon_popup(i: int) -> void:
 	heading.add_child(titles)
 	shop_line(titles, w["name"], 16, Color.WHITE)
 	shop_line(titles, weapon_tier_tag(w, tier), 13, accent)
+	add_weapon_class_tag(titles, w, "WeaponDetailClass")
 	var stats := VBoxContainer.new()
 	stats.add_theme_constant_override("separation", 2)
 	body.add_child(stats)
@@ -2272,7 +4586,8 @@ func open_weapon_popup(i: int) -> void:
 	cancel.grab_focus()
 	var extent := panel.get_combined_minimum_size()
 	panel.size = extent
-	var at := anchor.get_global_rect()
+	var to_overlay := shade.get_global_transform().affine_inverse() * anchor.get_global_transform()
+	var at := to_overlay * Rect2(Vector2.ZERO, anchor.size)
 	var highlight := Panel.new()
 	var ring := StyleBoxFlat.new()
 	ring.draw_center = false
@@ -2285,13 +4600,14 @@ func open_weapon_popup(i: int) -> void:
 	shade.move_child(highlight, 0)
 	highlight.position = at.position
 	highlight.size = at.size
-	var bounds := shade.get_viewport_rect().size
+	var bounds := shade.size
 	panel.position = Vector2(
 		clampf(at.get_center().x - extent.x * 0.5, 8, bounds.x - extent.x - 8),
 		clampf(at.position.y - extent.y - 8, 8, bounds.y - extent.y - 8))
 
 
-func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, details: String, count: int, accent: Color) -> void:
+func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, details: String, count: int, accent: Color,
+		textured := false) -> void:
 	var tile := pause_box(grid, Color("141d1c"), 2)
 	var border := tile.get_theme_stylebox("panel") as StyleBoxFlat
 	border.border_color = accent.darkened(0.55)
@@ -2299,54 +4615,253 @@ func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, detai
 	tile.tooltip_text = details
 	var art := Control.new()
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.custom_minimum_size = Vector2(42, 30)
+	art.custom_minimum_size = Vector2(69, 69) if textured else Vector2(42, 30)
 	tile.add_child(art)
-	pregame_art(art, icon, ref["emoji"], Vector2(42, 30))
+	if textured:
+		border.border_color = accent
+		border.set_border_width_all(2)
+		add_slot_art(art, art.custom_minimum_size)
+		var holder := Control.new()
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(art, holder, Rect2(9, 7, 51, 51))
+		pregame_art(holder, icon, ref["emoji"], holder.size)
+	else:
+		pregame_art(art, icon, ref["emoji"], Vector2(42, 30))
 	if count > 1:
 		var stack := shop_line(art, "×%d" % count, 11, accent)
 		stack.add_theme_constant_override("outline_size", 5)
-		stack.position = Vector2(2, 19)
+		stack.position = Vector2(5, 50) if textured else Vector2(2, 19)
 
 
-func build_stats(panel: Control, width: float) -> void:
+func build_stats(panel: Control, width: float, textured := false) -> void:
 	var stats := VBoxContainer.new()
 	stats.custom_minimum_size.x = width
 	panel.add_child(stats)
-	add_label(stats, "Estadísticas", 21, HUD_GOLD)
+	if textured:
+		stats.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	else:
+		add_label(stats, "Estadísticas", 21, HUD_GOLD)
 	var tabs := TabContainer.new()
 	tabs.name = "StatsTabs"
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if textured:
+		tabs.tab_alignment = TabBar.ALIGNMENT_CENTER
+		tabs.add_theme_stylebox_override("tab_selected", shop_style("active_tab", Color.WHITE, 25))
+		tabs.add_theme_stylebox_override("tab_unselected", shop_style("inactive_tab", Color.WHITE, 25))
+		tabs.add_theme_stylebox_override("tab_hovered", shop_style("inactive_tab", Color(1.2, 1.2, 1.2), 25))
+		tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		tabs.add_theme_color_override("font_selected_color", MARKET_INK)
+		tabs.add_theme_color_override("font_unselected_color", MARKET_CREAM)
+		tabs.add_theme_font_size_override("font_size", 26)
 	stats.add_child(tabs)
 	var groups := [
 		["level", "hp", "regen", "dmg", "melee_dmg", "ranged_dmg", "atk_speed", "crit"],
-		["lifesteal", "armor", "speed", "pickup", "coin_gain", "xp_gain", "luck"],
+		["lifesteal", "armor", "dodge", "speed", "pickup", "coin_gain", "harvest", "xp_gain", "luck"],
 	]
 	for i in groups.size():
 		var entries := VBoxContainer.new()
 		entries.name = ["Principal", "Secundaria"][i]
-		entries.add_theme_constant_override("separation", 8)
+		entries.add_theme_constant_override("separation", 11 if textured else 8)
 		tabs.add_child(entries)
+		if textured:
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 5
+			entries.add_child(gap)
 		for key in groups[i]:
 			var line := HBoxContainer.new()
 			entries.add_child(line)
-			var value: float = run["bonus"].get(key, 0.0)
-			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], 13, HUD_MUTED)
+			var icon := add_stat_icon(line, key, 27.0 if textured else 13.0)
+			if icon != null:
+				icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var value: float = harvest_income() if key == "harvest" else effective_stat(key)
+			var points := 23 if textured else 13
+			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], points, MARKET_CREAM if textured else HUD_MUTED)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var number := Data.stat_value(key, value) if key != "level" else str(run["level"])
 			if key == "hp":
 				number = str(roundi(max_hp()))
-			add_label(line, number, 13, stat_color(value))
+			add_label(line, number, points, stat_color(value)).name = "StatValue_" + key
 	tabs.current_tab = stats_tab
 	tabs.tab_changed.connect(func(index: int): stats_tab = index)
 
 
+const RESULT_EMBLEMS := ["screens/defeat_result", "screens/victory_result"]
+
+
+class ResultConfetti extends Control:
+	var cap: int
+	const PALETTE := [Color("e7ad4d"), Color("b74e45"), Color("68a092"), Color("e3cf83")]
+	var papers := PackedVector4Array()
+	var elapsed := 0.0
+
+	func _ready() -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3801
+		papers.resize(cap)
+		for i in cap:
+			papers[i] = Vector4(rng.randf_range(0, Data.W), rng.randf_range(0, Data.H),
+				rng.randf_range(25, 68), rng.randf_range(-PI, PI))
+
+	func _process(dt: float) -> void:
+		elapsed += dt
+		queue_redraw()
+
+	func _draw() -> void:
+		for i in papers.size():
+			var p := papers[i]
+			var t := elapsed + p.w
+			var at := Vector2(p.x + 18 * sin(t), fposmod(p.y + elapsed * p.z, Data.H + 24) - 12)
+			draw_set_transform(at, p.w + t * 0.45)
+			draw_rect(Rect2(-5, -3, 10, 3 + 4 * absf(cos(t))), PALETTE[i % PALETTE.size()])
+		draw_set_transform(Vector2.ZERO)
+
+
 func show_over() -> void:
+	var skull := market_texture(RESULT_EMBLEMS[0])
+	var trophy := market_texture(RESULT_EMBLEMS[1])
+	if skull == null or trophy == null or market_texture("panel") == null or market_texture("lottery_frame") == null \
+			or market_texture("hud/round_ribbon") == null or market_texture("shop/scroll_title") == null \
+			or shop_art.is_empty():
+		show_flat_result()
+		return
+	var page := market_root()
+	page.name = "ResultScreen"
+	var paper := page.get_node("PapelPicado") as TextureRect
+	if not won:
+		var gray := Shader.new()
+		gray.code = """shader_type canvas_item;
+			void fragment() {
+				vec4 ink = COLOR;
+				float gray = dot(ink.rgb, vec3(0.299, 0.587, 0.114));
+				COLOR = vec4(mix(vec3(gray), ink.rgb, 0.36) * vec3(0.63, 0.70, 0.75), ink.a);
+			}"""
+		var material := ShaderMaterial.new()
+		material.shader = gray
+		paper.material = material
+		result_light(page, Rect2(0, 0, Data.W, Data.H), Color("091424bb"), true)
+		paper.move_to_front()
+		var cracks := Node2D.new()
+		page.add_child(cracks)
+		cracks.draw.connect(func():
+			for corner in [Vector2(0, 0), Vector2(Data.W, 0), Vector2(0, Data.H), Vector2(Data.W, Data.H)]:
+				var inward := Vector2(1 if corner.x == 0 else -1, 1 if corner.y == 0 else -1)
+				var fork: Vector2 = corner + Vector2(50, 136) * inward
+				cracks.draw_polyline(PackedVector2Array([corner + Vector2(102, 0) * inward,
+					fork, corner + Vector2(0, 236) * inward]), Color("b4c6cf35"), 1.6, true)
+				cracks.draw_line(fork, corner + Vector2(160, 192) * inward, Color("b4c6cf28"), 1.4, true))
+	else:
+		result_light(page, Rect2(18, 176, 864, 904), Color("ffbd5370"))
+		var confetti := ResultConfetti.new()
+		confetti.name = "ResultConfetti"
+		confetti.cap = effective_effects()["confetti"]
+		confetti.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(page, confetti, Rect2(Vector2.ZERO, page.size))
+	build_result_card(page, trophy if won else skull)
+	var ribbon := Rect2(575, 53, 786, 260) if won else Rect2(976, 95, 680, 228)
+	screen_ribbon(page, "¡VICTORIA!" if won else "¡HAS CAÍDO!", ribbon, 96 if won else 112, true).name = "ResultTitle"
+	build_result_summary(page)
+	var retry: Callable = begin_selection if won else new_run.bind(run["ch"]["id"], run["starter"], run["danger"])
+	var primary := make_button("ResultPrimary", "JUGAR DE NUEVO" if won else "REINTENTAR", retry)
+	var face := page.get_theme_font("font")
+	# Leave room for the stars and tapered end caps baked into the button skins.
+	shop_button_skin(primary, "gold_button", fit_font_size(primary.text, 215, 38, 18, face), MARKET_INK)
+	screen_gold_focus(primary)
+	market_place(page, primary, Rect2(938, 925, 365, 90))
+	primary.set_meta("text_area", Vector2(219, 90))
+	var menu := make_button("ResultMenu", "MENÚ PRINCIPAL", show_menu)
+	menu.add_theme_font_size_override("font_size", fit_font_size(menu.text, 276, 36, 18, face))
+	market_place(page, menu, Rect2(1325, 925, 369, 90))
+	# The overflow audit subtracts the 24 px style margin on each side.
+	menu.set_meta("text_area", Vector2(328, 90))
+	primary.focus_neighbor_right = primary.get_path_to(menu)
+	menu.focus_neighbor_left = menu.get_path_to(primary)
+	primary.grab_focus()
+
+
+func result_light(page: Control, area: Rect2, color: Color, vignette := false) -> void:
+	var light := GradientTexture2D.new()
+	light.width = 128
+	light.height = 128
+	light.fill = GradientTexture2D.FILL_RADIAL
+	light.fill_from = Vector2(0.5, 0.5)
+	light.fill_to = Vector2(0.98, 0.88) if vignette else Vector2(1.0, 0.5)
+	light.gradient = Gradient.new()
+	var clear := Color(color, 0)
+	light.gradient.colors = PackedColorArray([clear, color] if vignette else [color, clear])
+	market_art(page, "ResultLight", light, area).stretch_mode = TextureRect.STRETCH_SCALE
+
+
+func build_result_card(page: Control, emblem: Texture2D) -> void:
+	var card := Rect2(195, 300, 468, 726) if won else Rect2(166, 133, 557, 864)
+	var hero: Dictionary = run["ch"]
+	var tint := Color.WHITE if won else Color("87999f")
+	market_place(page, make_panel(), card.grow(-8))
+	var art := market_art(page, "HeroArt", hero_card_texture(hero.id), hero_card_area(card))
+	art.modulate = tint
+	if art.texture == null:
+		market_label(page, hero.emoji, hero_card_area(card), 150)
+	var border := market_art(page, "LoteriaFrame", market_texture("lottery_frame"), card)
+	border.modulate = Color(1.23, 1.13, 0.88) if won else tint
+	var plate := Rect2(card.position + Vector2(0.18, 0.884) * card.size, Vector2(0.64, 0.073) * card.size)
+	var title := market_label(page, hero.card_title, plate,
+		fit_font_size(hero.card_title, plate.size.x, 39, 12, display_font), MARKET_INK, true)
+	title.name = "HeroTitle"
+	curve_card_title(title, card)
+	var badge := Rect2(card.position + Vector2(0.04, 0.025) * card.size, Vector2(0.20, 0.10) * card.size)
+	if border.texture != null:
+		badge = frame_badge(card, badge)
+	market_number(page, str(Data.CHARACTERS.find(hero) + 1), badge, 44, MARKET_INK).name = "HeroNumber"
+	var stamp := 130 if won else 154
+	market_art(page, "ResultEmblem", emblem, Rect2(card.end.x - stamp - 14, card.position.y + 50, stamp, stamp))
+
+
+func build_result_summary(page: Control) -> void:
+	var panel := screen_parchment(page, Rect2(880, 354, 872, 544))
+	panel.name = "ResultSummary"
+	screen_ribbon(panel, "RESUMEN", Rect2(248, -37, 376, 120), 51, true)
+	var rows := Control.new()
+	rows.name = "ResultRows"
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(panel, rows, Rect2(60, 79, 752, 394))
+	var danger: int = run["danger"]
+	var entries := [
+		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [Data.WAVES if won else run["wave"], Data.WAVES], market_texture("hud/end_skull")],
+		["ZOMBIS ELIMINADOS", str(run["kills"]), stat_icon("dmg")],
+		["MONEDAS GANADAS", str(run["coins_earned"]), market_texture("hud/coin")],
+		["NIVEL FINAL", str(run["level"]), stat_icon("xp_gain")],
+		["PICANTE", "%d · %s" % [danger, Data.DANGER[danger].name.to_upper()], market_texture("screens/picante_%d" % (danger + 1))],
+		["MEJOR PUNTUACIÓN", str(best), market_texture(RESULT_EMBLEMS[1])],
+	]
+	var face := page.get_theme_font("font")
+	for i in entries.size():
+		var row := Control.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(rows, row, Rect2(0, i * 66, 752, 66))
+		market_art(row, "Icon", entries[i][2], Rect2(4, 10, 46, 46))
+		var caption: String = entries[i][0]
+		var value: String = entries[i][1]
+		var heading := market_label(row, caption, Rect2(62, 0, 408, 64), fit_font_size(caption, 408, 33, 18, face), MARKET_INK)
+		heading.name = "Caption"
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var amount := market_label(row, value, Rect2(480, 0, 266, 64), fit_font_size(value, 266, 36, 18, face), MARKET_INK)
+		amount.name = "Value"
+		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		if i < entries.size() - 1:
+			var line := ColorRect.new()
+			line.color = Color("6b492a50")
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			market_place(row, line, Rect2(0, 65, 752, 2))
+
+
+func show_flat_result() -> void:
 	var vb := make_overlay()
 	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % Data.WAVES) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
-	add_label(vb, "Personaje: %s %s" % [run["ch"]["emoji"], run["ch"]["name"]])
+	add_label(vb, "Personaje: %s %s  /  %s" % [run["ch"]["emoji"], run["ch"]["name"], danger_text(run["danger"])])
 	add_label(vb, "Enemigos derrotados: %d" % run["kills"])
+	add_label(vb, "Monedas ganadas: %d   ·   Nivel: %d" % [run["coins_earned"], run["level"]])
 	add_label(vb, "Puntuación: %d   ·   Mejor: %d" % [run["score"], best], 22, Color(1, 0.84, 0.3))
 	var b := Button.new()
+	b.name = "FlatResultMenu"
 	b.text = "Volver al menú"
 	b.pressed.connect(show_menu)
 	vb.add_child(b)
@@ -2383,6 +4898,7 @@ func set_run_paused(value: bool) -> void:
 		clear_ui()
 		options_from_pause = false
 	paused = value
+	sync_music()
 	banner_layer.visible = not paused
 	if paused:
 		show_pause()
@@ -2391,10 +4907,10 @@ func set_run_paused(value: bool) -> void:
 
 
 func close_pause() -> void:
-	var overlay := ui.get_node_or_null("PauseOverlay")
+	var overlay := screen_ui.get_node_or_null("PauseOverlay")
 	if overlay != null:
 		overlay.queue_free()
-		ui.remove_child(overlay)
+		screen_ui.remove_child(overlay)
 
 
 func restart_from_pause() -> void:
@@ -2412,8 +4928,11 @@ func show_pause() -> void:
 	bg.name = "PauseOverlay"
 	bg.theme = ui_theme
 	bg.color = Color(0.015, 0.026, 0.026, 0.77)
-	ui.add_child(bg)
+	screen_ui.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if screen_has_frame() and not shop_art.is_empty():
+		show_market_pause(bg)
+		return
 	var center := CenterContainer.new()
 	bg.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2423,7 +4942,7 @@ func show_pause() -> void:
 	body.add_theme_constant_override("separation", 14)
 	panel.add_child(body)
 	add_label(body, "PAUSA", 32, HUD_GOLD)
-	add_label(body, "%s  /  RONDA %02d  /  Peligro %d" % [run["ch"]["name"], run["wave"], run["danger"]], 16, HUD_MUTED).name = "RunSummary"
+	add_label(body, pause_summary(), 16, HUD_MUTED).name = "RunSummary"
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
 	body.add_child(columns)
@@ -2431,22 +4950,15 @@ func show_pause() -> void:
 	actions.custom_minimum_size.x = 220
 	actions.add_theme_constant_override("separation", 8)
 	pause_box(columns, Color("202f2d"), 12).add_child(actions)
-	pause_button(actions, "Continue", "Continuar", set_run_paused.bind(false)).grab_focus()
-	pause_button(actions, "Restart", "Reiniciar", restart_from_pause)
-	pause_button(actions, "PauseOptions", "Opciones", show_options)
-	pause_button(actions, "MainMenu", "Volver al menú principal", leave_from_pause)
+	for item in pause_actions(false):
+		var button := pause_button(actions, item[0], item[1], item[2])
+		if item[0] == "Continue":
+			button.grab_focus()
 	add_label(actions, "Velocidad de juego", 14, HUD_MUTED)
 	var speeds := HBoxContainer.new()
 	speeds.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_child(speeds)
-	var rates := {"1": 1.0, "1.5": 1.5, "2": 2.0}
-	for rate in rates:
-		var speed: float = rates[rate]
-		var button := pause_button(speeds, "Speed" + rate.replace(".", "_"), rate + "x", set_game_speed.bind(speed, speeds))
-		button.custom_minimum_size.x = 60
-		button.toggle_mode = true
-		button.set_meta("rate", speed)
-		button.set_pressed_no_signal(Engine.time_scale == speed)
+	build_speed_buttons(speeds, false)
 
 	var weapons := VBoxContainer.new()
 	weapons.custom_minimum_size.x = 210
@@ -2458,9 +4970,108 @@ func show_pause() -> void:
 		weapons.add_child(row)
 		tier_weapon_art(row, w, slot.get("tier", 1), Vector2(36, 34))
 		add_label(row, w["name"], 14)
+	add_class_summary(weapons, true)
 
 	build_stats(pause_box(columns, Color("202f2d"), 12), 220)
 	add_label(body, "P / Esc para continuar", 14, HUD_MUTED)
+
+
+func pause_summary() -> String:
+	return "%s  /  RONDA %02d  /  %s" % [run["ch"]["name"], run["wave"], danger_text(run["danger"])]
+
+
+func pause_actions(textured: bool) -> Array:
+	return [["Continue", "Continuar", set_run_paused.bind(false)], ["Restart", "Reiniciar", restart_from_pause],
+		["PauseOptions", "Opciones", show_options],
+		["MainMenu", "Menú principal" if textured else "Volver al menú principal", leave_from_pause]]
+
+
+func build_speed_buttons(speeds: HBoxContainer, textured: bool) -> void:
+	var rates := {"1": 1.0, "1.5": 1.5, "2": 2.0}
+	for rate in rates:
+		var speed: float = rates[rate]
+		var button := pause_button(speeds, "Speed" + rate.replace(".", "_"), rate + "x", set_game_speed.bind(speed, speeds))
+		if textured:
+			skin_button(button)
+			button.add_theme_font_size_override("font_size", 28)
+			var active := market_flat(Color("e8b95e"), Color("795c34"), 4)
+			button.add_theme_stylebox_override("pressed", active)
+			button.add_theme_stylebox_override("hover_pressed", active)
+			button.add_theme_color_override("font_pressed_color", MARKET_INK)
+			button.add_theme_color_override("font_hover_pressed_color", MARKET_INK)
+		button.custom_minimum_size = Vector2(121, 60) if textured else Vector2(60, 36)
+		button.toggle_mode = true
+		button.set_meta("rate", speed)
+		button.set_pressed_no_signal(Engine.time_scale == speed)
+
+
+func show_market_pause(bg: Control) -> void:
+	var page := Control.new()
+	page.scale = Vector2.ONE / UI_SCALE
+	market_place(bg, page, Rect2(0, 0, Data.W, Data.H))
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var panel := PanelContainer.new()
+	panel.name = "PausePanel"
+	var style := market_slice("panel", Data.UI_PANEL_MARGINS, MARKET_TEAL)
+	for side in 4:
+		style.set_content_margin(side, 0)
+	panel.add_theme_stylebox_override("panel", style)
+	market_place(page, panel, Rect2(127, 237, 1666, 763))
+	var body := Control.new()
+	panel.add_child(body)
+	screen_ribbon(page, "PAUSA", Rect2(655, 71, 610, 222), 104, true)
+	market_label(body, pause_summary(), Rect2(41, 36, 1584, 48), 29, MARKET_GOLD).name = "RunSummary"
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 18)
+	market_place(body, actions, Rect2(78, 126, 432, 0))
+	for item in pause_actions(true):
+		var button := make_button(item[0], item[1], item[2])
+		actions.add_child(button)
+		if item[0] == "Continue":
+			shop_button_skin(button, "gold_button", 38, MARKET_INK)
+			screen_gold_focus(button)
+			button.grab_focus()
+		button.custom_minimum_size.y = 82
+	var speed_panel := shop_panel(body, "class_strip", Rect2(77, 576, 434, 130))
+	screen_ribbon(speed_panel, "VELOCIDAD DE JUEGO", Rect2(31, -21, 372, 60), 23)
+	var speeds := HBoxContainer.new()
+	speeds.alignment = BoxContainer.ALIGNMENT_CENTER
+	speeds.add_theme_constant_override("separation", 11)
+	market_place(speed_panel, speeds, Rect2(0, 43, 434, 60))
+	build_speed_buttons(speeds, true)
+
+	var weapons := shop_panel(body, "inventory_panel", Rect2(551, 125, 515, 426))
+	screen_ribbon(weapons, "ARMAS (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS],
+		Rect2(109, -24, 297, 65), 29).name = "WeaponHeading"
+	for i: int in run["weapons"].size():
+		var slot: Dictionary = run["weapons"][i]
+		var w: Dictionary = Data.WEAPONS[slot["id"]]
+		var pitch := mini(90, 371 / maxi(1, run["weapons"].size()))
+		var y := 42 + i * pitch
+		var tall := pitch - 8
+		var name_plate := market_art(weapons, "WeaponPlate", shop_art["scroll_title"], Rect2(65, y, 424, tall))
+		name_plate.stretch_mode = TextureRect.STRETCH_SCALE
+		var tier: int = slot.get("tier", 1) - 1
+		var tile := Panel.new()
+		tile.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, Data.RARITY_COLORS[tier]))
+		market_place(weapons, tile, Rect2(24, y, tall, tall))
+		pregame_art(tile, weapon_icons.get(w["id"]), w["emoji"], Vector2.ONE * tall)
+		var weapon_name: String = w["name"].to_upper()
+		var caption := market_label(weapons, weapon_name, Rect2(112, y, 303, tall),
+			fit_font_size(weapon_name, 303, 23, 14, weapons.get_theme_font("font")), MARKET_INK)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		market_label(weapons, Data.WEAPON_TIERS[tier], Rect2(421, y, 46, tall), 23, MARKET_INK).name = "TierBadge"
+	var class_panel := shop_panel(body, "class_strip", Rect2(551, 576, 515, 130))
+	var classes := VBoxContainer.new()
+	market_place(class_panel, classes, Rect2(16, 23, 483, 105))
+	add_class_summary(classes, true, true)
+	var stats := shop_panel(body, "stats_panel", Rect2(1107, 111, 477, 595))
+	var stat_host := VBoxContainer.new()
+	market_place(stats, stat_host, Rect2(30, 20, 417, 551))
+	build_stats(stat_host, 417, true)
+	market_art(page, "PauseFooter", shop_art["scroll_title"], Rect2(701, 956, 518, 84)).stretch_mode = TextureRect.STRETCH_SCALE
+	market_label(page, "P / ESC PARA CONTINUAR", Rect2(733, 956, 454, 84), 28, MARKET_INK)
 
 
 func bonus_percent(value: float) -> String:
@@ -2479,17 +5090,56 @@ func _notification(what: int) -> void:
 		set_run_paused(true)
 
 
+const ESCAPE_BACK_BUTTONS := {
+	"select_character": "Back", "select_weapon": "Back", "select_danger": "Back",
+	"options": "CloseOptions", "help": "CloseHelp",
+}
+
+
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if event.keycode == KEY_F11:
 		set_fullscreen(not settings["fullscreen"])
 		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_ESCAPE:
+		var id: String = "CloseOptions" if options_from_pause else ESCAPE_BACK_BUTTONS.get(state, "")
+		if not id.is_empty():
+			var back := screen_ui.find_child(id, true, false) as Button
+			if back != null and not back.disabled:
+				# Consume before the button builds and focuses the destination screen.
+				get_viewport().set_input_as_handled()
+				back.pressed.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if options_from_pause and event.keycode == KEY_ESCAPE:
-			close_options()
+	# Godot's default directional actions support the D-pad, but ui_accept may lack A.
+	if state in ["select_character", "select_weapon", "select_danger"] and event is InputEventJoypadButton and event.pressed \
+			and event.button_index == JOY_BUTTON_A and not event.is_action("ui_accept"):
+		var focused := get_viewport().gui_get_focus_owner() as Button
+		if focused != null and screen_ui.is_ancestor_of(focused) and not focused.disabled:
+			focused.pressed.emit()
 			get_viewport().set_input_as_handled()
+	if event is InputEventKey and event.pressed and not event.echo:
+		if state == "select_danger" and event.keycode >= KEY_0 and event.keycode < KEY_0 + Data.DANGER.size():
+			var grid := screen_ui.find_child("DangerGrid", true, false) as GridContainer
+			var danger: int = event.keycode - KEY_0
+			choose_danger(danger, grid)
+			grid.get_child(danger).grab_focus()
+			get_viewport().set_input_as_handled()
+		elif state in ["select_character", "select_weapon"] and event.keycode >= KEY_1 and event.keycode <= KEY_9:
+			var grid_name := "CharacterGrid" if state == "select_character" else "WeaponGrid"
+			var grid := screen_ui.find_child(grid_name, true, false) as GridContainer
+			var index: int = event.keycode - KEY_1
+			if index < grid.get_child_count():
+				var tile := grid.get_child(index) as Button
+				if tile.name != &"Random":
+					tile.grab_focus()
+					tile.pressed.emit()
+					get_viewport().set_input_as_handled()
+		elif state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
+			if choose_upgrade(event.keycode - KEY_1):
+				get_viewport().set_input_as_handled()
 		elif not options_from_pause and (event.keycode == KEY_P or event.keycode == KEY_ESCAPE) and state == "wave":
 			set_run_paused(not paused)
 			get_viewport().set_input_as_handled()
@@ -2499,13 +5149,14 @@ func create_banner() -> void:
 	banner_layer = CanvasLayer.new()
 	banner_layer.layer = 2
 	add_child(banner_layer)
+	var banner_root := make_screen_root(banner_layer)
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.theme = ui_theme
-	banner_layer.add_child(center)
+	banner_root.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	center.offset_top = 99
-	center.offset_bottom = 164
+	center.offset_top = 150
+	center.offset_bottom = 215
 	banner_panel = pause_box(center, Color("172424"), 9)
 	banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	banner_label = add_label(banner_panel, "", 46, HUD_GOLD)
@@ -2546,10 +5197,16 @@ func advance_banner(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ render
-func txt(pos: Vector2, text: String, size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
-	var w := 400.0
+func txt(pos: Vector2, text: String, size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER,
+		outline := 0, width := -1.0) -> void:
+	var w := 400.0 if width < 0 else width
+	if audit_hud_text:
+		record_hud_text(text, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 2 * outline, w)
 	var x := pos.x - w / 2.0 if align == HORIZONTAL_ALIGNMENT_CENTER else pos.x
-	draw_string(font, Vector2(x, pos.y + size / 3.0), text, align, w, size, color)
+	var baseline := Vector2(x, pos.y + size / 3.0)
+	if outline > 0:
+		draw_string_outline(font, baseline, text, align, w, size, outline, Color("141112"))
+	draw_string(font, baseline, text, align, w, size, color)
 
 
 # Returns the walk-cycle frame of a sprite (falls back to its static image).
@@ -2559,15 +5216,15 @@ func walk_frame(id: String, t: float) -> Texture2D:
 
 
 # Draws a sprite centered at pos with height h; adds shadow, walk bob/sway and horizontal flip.
-func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float, tint: Color, moving: bool) -> void:
+func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float, tint: Color, moving: bool, shadow_opacity := 1.0) -> void:
 	var w: float = t.get_width() * h / t.get_height()
 	var bob := absf(sin(phase * 9.0)) * h * 0.05 if moving else 0.0
 	var sway := sin(phase * 9.0) * 0.07 if moving else 0.0
-	draw_set_transform(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
-	draw_circle(Vector2.ZERO, h * 0.3, Color(0, 0, 0, 0.35))
-	draw_set_transform(pos + Vector2(0, -bob), sway, Vector2(-1.0 if flip else 1.0, 1.0))
+	draw_world_local(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
+	draw_circle(Vector2.ZERO, h * 0.3, Color(0, 0, 0, 0.35 * shadow_opacity))
+	draw_world_local(pos + Vector2(0, -bob), sway, Vector2(-1.0 if flip else 1.0, 1.0))
 	draw_texture_rect(t, Rect2(-w / 2.0, -h / 2.0, w, h), false, tint)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_world_local()
 
 
 # Generate the dirt, vignette and rubble once; this RNG never affects combat.
@@ -2625,7 +5282,7 @@ func scan_ground() -> void:
 	ground_variants = []
 	ground_index = -1
 	for i in range(1, 9):
-		var path := "%s/ground_var%d.png" % [arena_dir, i]
+		var path := "%s/ground_%d.png" % [arena_dir, i]
 		if texture_file_exists(path):
 			ground_variants.append(path)
 
@@ -2651,7 +5308,7 @@ func load_ground(path: String) -> Texture2D:
 	return ground_cache[path]
 
 
-# Without variants: assets/arena/ground.png, then the procedural dirt.
+# Without variants: assets/backgrounds/ground.png, then the procedural dirt.
 func fallback_ground() -> Texture2D:
 	var slot := arena_dir + "/ground.png"
 	if texture_file_exists(slot):
@@ -2697,13 +5354,53 @@ static func ground_dim_for(texture: Texture2D) -> float:
 	return 0.0 if luma <= 0.0 else clampf(1.0 - GROUND_TARGET_LUMA / luma, 0.0, GROUND_MAX_DIM)
 
 
-func draw_arena() -> void:
+func world_transform() -> Transform2D:
+	var frame := Data.ARENA_RECT.grow(ARENA_BORDER)
+	if settings.get("view") != "full":
+		var screen_center := Vector2(Data.W, Data.H) * 0.5
+		var frame_center := frame.get_center()
+		var target: Vector2 = run["p"]["pos"] if not run.is_empty() else frame_center
+		# An axis smaller than the visible span has zero room to scroll.
+		var limit := (frame.size * 0.5 - screen_center / Data.CAMERA_ZOOM).max(Vector2.ZERO)
+		var center := target.clamp(frame_center - limit, frame_center + limit)
+		return Transform2D(0.0, Vector2.ONE * Data.CAMERA_ZOOM, 0.0, screen_center - center * Data.CAMERA_ZOOM)
+	# In full mode, keep the original fit and side gutters.
+	var playable := Rect2(270, 36, Data.W - 540, Data.H - 72)
+	var fit := playable.size / frame.size
+	var world_scale := minf(fit.x, fit.y)
+	var world_offset := playable.get_center() - frame.get_center() * world_scale
+	return Transform2D(0.0, Vector2.ONE * world_scale, 0.0, world_offset)
+
+
+func hud_transform() -> Transform2D:
+	return Transform2D(0.0, Vector2.ONE * UI_SCALE, 0.0, Vector2.ZERO)
+
+
+func draw_world_local(at := Vector2.ZERO, angle := 0.0, scale := Vector2.ONE) -> void:
+	# Sprite poses compose with the world projection rather than replacing it.
+	draw_set_transform_matrix(world_draw_base * Transform2D(angle, scale, 0.0, at))
+
+
+func draw_wave_backdrop() -> void:
 	for band in 40:
-		var y := band * 16
-		draw_rect(Rect2(0, y, Data.W, 16), Color("101917").lerp(Color("20322d"), band / 39.0))
+		var height := Data.H / 40.0
+		draw_rect(Rect2(0, band * height, Data.W, height), Color("101917").lerp(Color("20322d"), band / 39.0))
+
+
+func draw_arena() -> void:
 	var arena := Data.ARENA_RECT
-	draw_rect(arena.grow(10), Color("0c1311"))
-	draw_texture_rect(arena_ground, arena, false)
+	draw_rect(arena.grow(ARENA_BORDER), Color("0c1311"))
+	if arena_ground == arena_procedural:
+		draw_texture_rect(arena_ground, arena, false)
+	else:
+		# Reflect alternate tiles so painted edges meet without a hard seam.
+		var tile := arena.size * 0.5
+		for y in 2:
+			for x in 2:
+				var center := arena.position + (Vector2(x, y) + Vector2(0.5, 0.5)) * tile
+				draw_world_local(center, 0.0, Vector2(1 - 2 * x, 1 - 2 * y))
+				draw_texture_rect(arena_ground, Rect2(-tile * 0.5, tile), false)
+		draw_world_local()
 	if arena_ground_dim > 0.0:
 		draw_rect(arena, Color(0.025, 0.035, 0.03, arena_ground_dim))
 	# Painted grounds bring their own detail; the scratches suit the procedural dirt.
@@ -2727,41 +5424,291 @@ func hud_bar(rect: Rect2, fill: float, color: Color) -> void:
 	draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(fill, 0.0, 1.0), rect.size.y)), color)
 
 
+# Slide a screen-space HUD group inward if it would hide the player at a clamped edge.
+func draw_hud_group(bounds: Rect2, inward: float) -> void:
+	var projection := hud_transform()
+	var player_at: Vector2 = projection.affine_inverse() * (world_draw_base * run["p"]["pos"])
+	if settings.get("view") != "full" and bounds.grow(34.0).has_point(player_at):
+		projection = projection.translated_local(Vector2(inward, 0))
+	draw_set_transform_matrix(projection)
+
+
+func load_hud_art(folder := HUD_FOLDER) -> void:
+	hud_art.clear()
+	hud_slices.clear()
+	for stem in HUD_PIECES:
+		var path := folder.path_join(String(stem) + ".png")
+		var image := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		if image == null:
+			hud_art.clear()
+			return
+		hud_art[stem] = image
+	for stem in Data.HUD_MARGINS:
+		var style := StyleBoxTexture.new()
+		var margins: Vector4i = Data.HUD_MARGINS[stem]
+		style.texture = hud_art[stem]
+		for side in 4:
+			style.set_texture_margin(side, margins[side])
+		hud_slices[stem] = style
+
+
+func hud_uses_textures() -> bool:
+	return hud_art.size() == HUD_PIECES.size()
+
+
+func hud_fill_width(width: float, value: float, maximum: float) -> float:
+	return width * clampf(value / maximum, 0.0, 1.0) if maximum > 0.0 else 0.0
+
+
+func hud_ribbon_text(wave: int) -> String:
+	return "RONDA %d" % wave
+
+
+func hud_danger_text() -> String:
+	return danger_text(run["danger"])
+
+
+func hud_countdown_text(seconds: float) -> String:
+	return "JEFE" if is_inf(seconds) else str(maxi(0, ceili(seconds)))
+
+
+func hud_reserve_text(reserve: int) -> String:
+	return "x2: %d" % reserve if reserve > 0 else ""
+
+
+func hud_progress_state(node: int, wave: int) -> int:
+	return 1 if node == wave else (2 if node < wave else 0)
+
+
+func hud_bounds(part: StringName, viewport: Vector2, player_at := Vector2.INF,
+		boss_visible := true) -> Rect2:
+	var scale := minf(viewport.x / Data.W, viewport.y / Data.H)
+	var right := viewport.x / scale - 24.0
+	var vitals := Rect2(24, 24, 480, 200)
+	var round_panel := Rect2(right - 372, 20, 300, 190)
+	var boss_panel := Rect2(round_panel.position.x, round_panel.end.y + 6.0, 300, 66)
+	var rail := Rect2(right - 56, 24, 56, 216)
+	var player := player_at / scale
+	const CLEARANCE := 62.0
+	# Clear the player's whole safety radius, even at the inner edge of the trigger.
+	const SHIFT_GAP := CLEARANCE * 2.0
+	var rect: Rect2
+	match part:
+		&"vitals":
+			rect = vitals
+			if rect.grow(CLEARANCE).has_point(player):
+				rect.position.x += rect.size.x + SHIFT_GAP
+		&"rail":
+			rect = rail
+			if rect.grow(CLEARANCE).has_point(player):
+				rect.position.y += rect.size.y + SHIFT_GAP
+		_:
+			rect = boss_panel if part == &"boss" else round_panel
+			var group := round_panel.merge(boss_panel) if boss_visible else round_panel
+			if group.grow(CLEARANCE).has_point(player):
+				rect.position.x -= rect.size.x + SHIFT_GAP
+	return Rect2(rect.position * scale, rect.size * scale)
+
+
+var audit_hud_text := false
+var hud_text_overflows := PackedStringArray()
+var hud_text_count := 0
+
+
+func record_hud_text(caption: String, width: float, available: float) -> void:
+	if audit_hud_text:
+		hud_text_count += 1
+		if width > available + 2.0:
+			hud_text_overflows.append("%s: %.1f > %.1f" % [caption, width, available])
+
+
+func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font,
+		align := HORIZONTAL_ALIGNMENT_CENTER, shrink := true) -> void:
+	if caption.is_empty():
+		return
+	var width := face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	if width > area.size.x:
+		if not shrink:
+			return
+		points = fit_font_size(caption, area.size.x, points, 1, face)
+	record_hud_text(caption, face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x, area.size.x)
+	var baseline := Vector2(area.position.x, area.get_center().y
+		+ (face.get_ascent(points) - face.get_descent(points)) * 0.5).round()
+	var outline := maxi(2, roundi(points * 0.08))
+	draw_string_outline(face, baseline, caption, align, area.size.x, points, outline, Color("101113"))
+	draw_string(face, baseline, caption, align, area.size.x, points, tint)
+
+
+func draw_framed_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> Rect2:
+	# Scale the source caps uniformly, then stretch only the middle via the cached slice.
+	var frame: Texture2D = hud_art[&"bar_frame"]
+	var scale := rect.size.y / frame.get_height()
+	draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE * scale, 0.0, rect.position))
+	draw_style_box(hud_slices[&"bar_frame"], Rect2(Vector2.ZERO, rect.size / scale))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var source: Rect2 = Data.HUD_AREAS["bar_frame"]
+	var inset := source.position * scale
+	var right := (frame.get_width() - source.end.x) * scale
+	var trough := Rect2(rect.position + inset, Vector2(rect.size.x - inset.x - right, source.size.y * scale))
+	var filled := Rect2(trough.position, Vector2(hud_fill_width(trough.size.x, value, maximum), trough.size.y))
+	if filled.size.x > 0.0:
+		draw_rect(filled, tint)
+		draw_rect(Rect2(filled.position, Vector2(filled.size.x, filled.size.y * 0.14)), tint.lightened(0.24))
+	return trough
+
+
+func draw_textured_hud() -> void:
+	var viewport := Vector2(Data.W, Data.H)
+	var player_at: Vector2 = Vector2.INF if settings.get("view") == "full" else world_draw_base * run["p"]["pos"]
+	var boss: Dictionary
+	for enemy in run["enemies"]:
+		if enemy.has("ai") and enemy["hp"] > 0.0:
+			boss = enemy
+			break
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var vitals := hud_bounds(&"vitals", viewport, player_at)
+	var origin := vitals.position
+	draw_style_box(hud_slices[&"health_panel"], vitals)
+	draw_texture_rect(hud_art[&"heart"], Rect2(origin + Vector2(25, 22), Vector2(42, 42)), false)
+	var maximum := max_hp()
+	var hp := clampf(run["p"]["hp"], 0.0, maximum)
+	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
+	var health := draw_framed_hud_bar(Rect2(origin + Vector2(74, 18), Vector2(382, 53)),
+		hp, maximum, Color("bd3438").lightened(flash * 0.35))
+	hud_text(health, "%d/%d" % [ceili(hp), roundi(maximum)], 27, MARKET_CREAM, hud_bold)
+
+	var level: int = run["level"]
+	var xp: float = run["xp"]
+	var target := Data.xp_to_next(level)
+	var plate := Rect2(origin + Vector2(24, 77), Vector2(144, 48))
+	var experience := draw_framed_hud_bar(Rect2(origin + Vector2(164, 83), Vector2(292, 36)),
+		xp, target, Color("278a80"))
+	draw_texture_rect(hud_art[&"level_badge"], plate, false)
+	var level_start: float = Data.HUD_AREAS["level_badge"].end.x + 5.0
+	hud_text(Rect2(plate.position + Vector2(level_start, 0), Vector2(plate.size.x - level_start - 8, plate.size.y)),
+		"LV. %d" % level, 23, MARKET_CREAM, hud_bold)
+	experience.position.x += 12.0
+	experience.size.x -= 12.0
+	hud_text(experience, "%d/%d XP" % [floori(xp), target], 16, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_CENTER, false)
+
+	draw_line(origin + Vector2(29, 133), origin + Vector2(451, 133), Color(HUD_GOLD, 0.34), 1.0)
+	draw_texture_rect(hud_art[&"coin"], Rect2(origin + Vector2(27, 143), Vector2(35, 35)), false)
+	var coins := str(run["coins"])
+	var coin_width := minf(128.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x)
+	hud_text(Rect2(origin + Vector2(69, 143), Vector2(coin_width, 35)), coins, 29, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	var reserve_x := 69.0 + coin_width + 10.0
+	hud_text(Rect2(origin + Vector2(reserve_x, 146), Vector2(308.0 - reserve_x, 30)),
+		hud_reserve_text(run["coin_reserve"]), 18, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	hud_text(Rect2(origin + Vector2(317, 146), Vector2(131, 30)), "PTS %d" % run["score"],
+		17, HUD_MUTED, hud_bold, HORIZONTAL_ALIGNMENT_RIGHT)
+
+	var wave: int = run["wave"]
+	var round_group := hud_bounds(&"round", viewport, player_at, not boss.is_empty())
+	var panel := Rect2(round_group.position + Vector2(0, 10), Vector2(300, 180))
+	var ribbon := Rect2(round_group.position + Vector2(26, 0), Vector2(248, 80))
+	draw_style_box(hud_slices[&"round_panel"], panel)
+	draw_texture_rect(hud_art[&"round_ribbon"], ribbon, false)
+	var ribbon_text: Rect2 = Data.HUD_AREAS["round_ribbon"]
+	ribbon_text.position += ribbon.position
+	hud_text(ribbon_text, hud_ribbon_text(wave), 33, MARKET_CREAM, display_font)
+	var clock: Rect2 = Data.HUD_AREAS["round_panel"]
+	clock.position += panel.position
+	clock.size.y -= 21.0
+	var countdown := hud_countdown_text(run["time_left"])
+	hud_text(clock, countdown, 66 if countdown == "JEFE" else 86, HUD_GOLD, display_font)
+	hud_text(Rect2(clock.position + Vector2(0, clock.size.y), Vector2(clock.size.x, 24)),
+		hud_danger_text(), 18, HUD_MUTED, hud_bold)
+	if not boss.is_empty():
+		var boss_panel := hud_bounds(&"boss", viewport, player_at)
+		var enraged := boss_enraged(boss)
+		var caption: String = boss["t"]["name"]
+		hud_text(Rect2(boss_panel.position, Vector2(300, 30)), caption + (" · FURIA" if enraged else ""),
+			23, Color("ff957b") if enraged else MARKET_CREAM, hud_bold)
+		draw_framed_hud_bar(Rect2(boss_panel.position + Vector2(8, 31), Vector2(284, 28)),
+			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
+
+	var rail := hud_bounds(&"rail", viewport, player_at)
+	draw_style_box(hud_slices[&"chain_panel"], rail)
+	var at := rail.position + Vector2(28, 20)
+	for i in range(1, Data.WAVES + 1):
+		var progress := hud_progress_state(i, wave)
+		var node: Texture2D = hud_art[&"empty_node" if progress == 0 else &"filled_node"]
+		# Rebalance each short tile for legibility: more room for the medallion,
+		# less for the links, which still meet the next tile edge-to-edge.
+		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6), Vector2(12, 12)), Rect2(22, 23, 52, 50))
+		draw_texture_rect_region(node, Rect2(at - Vector2(2, 8), Vector2(4, 2)), Rect2(40, 0, 16, 23))
+		draw_texture_rect_region(node, Rect2(at + Vector2(-2, 6), Vector2(4, 2)), Rect2(40, 73, 16, 23))
+		if progress == 1:
+			var pulse := 0.45 + sin(Time.get_ticks_msec() * 0.006) * 0.23
+			draw_circle(at, 6.4, Color(HUD_GOLD, pulse), false, 1.1, true)
+		at.y += 16.0
+	draw_texture_rect(hud_art[&"end_skull"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
+	hud_text(Rect2(at + Vector2(-21, 15), Vector2(42, 13)), "FINAL", 12, HUD_GOLD, hud_bold)
+
+
 func draw_hud() -> void:
+	if hud_uses_textures():
+		draw_textured_hud()
+	else:
+		draw_legacy_hud()
+
+
+func legacy_hud_text(key: String, at: Vector2, caption: String, points: int,
+		color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
+	var width: float = Data.LEGACY_HUD_TEXT_WIDTHS[key]
+	txt(at, caption, points, color, align, 0, width)
+
+
+func draw_legacy_hud() -> void:
+	var reserve: int = run["coin_reserve"]
+	var reserve_height := 18.0 if reserve > 0 else 0.0
+	var vitals := Rect2(9, 10, 140, 118 + reserve_height)
+	draw_hud_group(vitals, 185.0)
+	var panel_alpha := 1.0 if settings.get("view") == "full" else 0.80
 	var hp: float = clampf(run["p"]["hp"], 0.0, max_hp())
-	draw_rect(Rect2(9, 10, 140, 118), Color("101b18"))
+	draw_rect(vitals, Color(Color("101b18"), panel_alpha))
 	draw_line(Vector2(9, 10), Vector2(149, 10), HUD_GOLD, 2)
 	hud_bar(Rect2(16, 19, 126, 22), hp / max_hp(), Color("903c47"))
-	txt(Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
+	legacy_hud_text("health", Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
 	var xp := xp_hud_data()
 	hud_bar(Rect2(16, 48, 126, 17), xp["fill"], Color("318d78"))
-	txt(Vector2(79, 56), "LV.%d · %d/%d XP" % [xp["level"], floori(xp["xp"]), xp["target"]], 13)
+	legacy_hud_text("xp", Vector2(79, 56), "LV.%d · %d/%d XP" % [xp["level"], floori(xp["xp"]), xp["target"]], 13)
 	var coin := Vector2(25, 87)
 	draw_circle(coin, 9, Color("ba803c"), true, -1.0, true)
 	draw_circle(coin, 6.4, HUD_GOLD, false, 1.5, true)
 	draw_line(coin - Vector2(0, 3), coin + Vector2(0, 3), HUD_GOLD, 2)
-	txt(Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	txt(Vector2(17, 111), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	legacy_hud_text("wallet", Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	if reserve > 0:
+		legacy_hud_text("wallet", Vector2(42, 105), "x2: %d" % reserve, 14, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	legacy_hud_text("score", Vector2(17, 111 + reserve_height), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
-	var middle := Data.W / 2.0
-	txt(Vector2(middle, 19), "RONDA %d" % run["wave"], 18, HUD_GOLD)
-	txt(Vector2(middle, 51), str(maxi(0, ceili(run["time_left"]))), 38)
-	txt(Vector2(middle, 78), "Peligro %d" % run["danger"], 14, HUD_MUTED)
+	var middle := UI_SIZE.x - 79.0
+	draw_hud_group(Rect2(middle - 70, 10, 140, 147), -185.0)
+	var timer := Rect2(middle - 70, 10, 140, 79)
+	draw_rect(timer, Color(Color("101b18"), panel_alpha))
+	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
+	legacy_hud_text("round", Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
+	legacy_hud_text("round", Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
+	legacy_hud_text("round", Vector2(middle, 78), hud_danger_text(), 14, HUD_MUTED)
 	for e in run["enemies"]:
 		if e.has("ai") and e["hp"] > 0.0:
 			var color := Color("f78578") if boss_enraged(e) else Color("c35264")
 			var caption: String = e["t"]["name"]
+			var boss_panel := Rect2(middle - 70, 98, 140, 59)
+			draw_rect(boss_panel, Color(Color("21161b"), panel_alpha))
+			legacy_hud_text("round", Vector2(middle, 109), caption, 14, Color("ffe0c3"))
 			if boss_enraged(e):
-				caption += "  ·  FURIA"
-			draw_rect(Rect2(315, 94, 330, 37), Color("21161b"))
-			txt(Vector2(middle, 104), caption, 16, Color("ffe0c3"))
-			hud_bar(Rect2(326, 117, 308, 8), e["hp"] / e["max_hp"], color)
+				legacy_hud_text("round", Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
+			hud_bar(Rect2(middle - 61, 140, 122, 8), e["hp"] / e["max_hp"], color)
 			break
 
-	draw_rect(Rect2(322, 610, 316, 23), Color("101917"))
-	draw_line(Vector2(340, 621), Vector2(619, 621), Color("52655b"), 2)
+	var first := Vector2(middle, 200)
+	var rail := Rect2(first - Vector2(12, 13), Vector2(24, 305))
+	draw_hud_group(rail, -65.0)
+	draw_rect(rail, Color(Color("101917"), panel_alpha))
+	draw_line(first, first + Vector2(0, 279), Color("52655b"), 2)
 	for round_index in range(1, Data.WAVES + 1):
-		var at := Vector2(340 + (round_index - 1) * 31, 621)
+		var at := first + Vector2(0, (round_index - 1) * 31)
 		var active: bool = round_index == run["wave"]
 		var color := HUD_GOLD if active else (HUD_MUTED if round_index < run["wave"] else Color("52655b"))
 		draw_circle(at, 9 if active else 7, Color("101917"), true, -1.0, true)
@@ -2781,12 +5728,32 @@ func draw_weapon_icon(w: Dictionary, pos: Vector2, facing: float, size: float, f
 		txt(pos, w["emoji"], int(size * 0.48))
 		return
 	# The artwork points up-right. Mirroring Y changes that baseline to down-right.
-	draw_set_transform(pos, facing + (-PI / 4.0 if flip else PI / 4.0), Vector2(1, -1 if flip else 1))
+	draw_world_local(pos, facing + (-PI / 4.0 if flip else PI / 4.0), Vector2(1, -1 if flip else 1))
 	draw_texture_rect(icon, Rect2(-size / 2.0, -size / 2.0, size, size), false)
-	draw_set_transform(Vector2.ZERO)
+	draw_world_local()
 
 
-func draw_projectile(b: Dictionary, offset: Vector2) -> void:
+func draw_fx_frame(key: String, pos: Vector2, angle: float, rect: Rect2,
+		progress: float, tint := Color.WHITE) -> bool:
+	if not fx_art.has(key):
+		return false
+	var sheet: Dictionary = fx_art[key]
+	var cell: int = sheet["cell"]
+	var frame := clampi(floori(progress * sheet["frames"]), 0, sheet["frames"] - 1)
+	draw_world_local(pos, angle)
+	draw_texture_rect_region(sheet["texture"], rect, Rect2(frame * cell, 0, cell, cell), tint)
+	draw_world_local()
+	return true
+
+
+func projectile_trail_rect(vel: Vector2, age: float, width: float, index: int) -> Rect2:
+	if index >= effective_effects()["trails"]:
+		return Rect2()
+	var length := minf(60.0, vel.length() * minf(age, 0.065))
+	return Rect2(-length, -width, length, 2.0 * width)
+
+
+func draw_projectile(b: Dictionary, offset: Vector2, index: int) -> void:
 	var w: Dictionary = b["weapon"]
 	var age: float = b["age"]
 	# Blend the visual origin from the muzzle into the unchanged gameplay trajectory.
@@ -2796,32 +5763,50 @@ func draw_projectile(b: Dictionary, offset: Vector2) -> void:
 	var color: Color = b["color"]
 	var width := 6.0 if b["explode"] > 0.0 else 3.0
 	var length := 16.0 if w["pierce"] > 0 or b["explode"] > 0.0 else 11.0
-	var trail := dir * minf(length * 2.0, vel.length() * age)
-	draw_line(pos - trail, pos - trail * 0.45, Color(color, 0.24), width, true)
-	draw_line(pos - trail * 0.45, pos, Color(color, 0.55), width, true)
+	if fx_art.has("trail"):
+		var rect := projectile_trail_rect(vel, age, width, index)
+		if rect.has_area():
+			var fade := minf(1.0, age / 0.025)
+			if not w.get("returns", false):
+				fade *= clampf(b["left"] / 55.0, 0.0, 1.0)
+			draw_world_local(pos, vel.angle())
+			draw_texture_rect(fx_art["trail"]["texture"], rect, false, Color(color.lerp(Color.WHITE, 0.65), 0.68 * fade))
+			draw_world_local()
+	elif index < effective_effects()["trails"]:
+		var trail := dir * minf(length, vel.length() * minf(age, 0.025))
+		draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38), width, true)
 	if w.get("returns", false):
 		draw_weapon_icon(w, pos, age * 21.0, 34.0)
 		return
-	draw_set_transform(pos, dir.angle(), Vector2(length / width, 1))
-	draw_circle(Vector2.ZERO, width + 1.8, Color(color, 0.22), true, -1.0, true)
-	draw_circle(Vector2.ZERO, width, color, true, -1.0, true)
-	draw_circle(Vector2.ZERO, width * 0.48, color.lerp(Color.WHITE, 0.72), true, -1.0, true)
-	draw_set_transform(Vector2.ZERO)
+	if b["explode"] > 0.0:
+		draw_circle(pos, width + 1.0, Color("431c19"), true, -1.0, true)
+		draw_circle(pos, width - 1.0, color, true, -1.0, true)
+		draw_circle(pos - dir * 2.0, 2.0, Color.WHEAT, true, -1.0, true)
+	else:
+		draw_line(pos - dir * length, pos, color, width + 1.5, true)
+		draw_line(pos - dir * length * 0.65, pos, color.lerp(Color.WHITE, 0.70), 2.0, true)
 
 
 func draw_slash(w: Dictionary, pos: Vector2, aim: float, progress: float) -> void:
-	var head := swing_angle(w, progress)
-	var tail := swing_angle(w, maxf(0.0, progress - 0.42))
+	var reach: float = w["range"]
+	var facing := aim + swing_angle(w, progress)
+	var size := reach * 1.05
+	if draw_fx_frame("slash", pos + Vector2.from_angle(facing) * reach * 0.60, facing,
+			Rect2(Vector2.ONE * -size * 0.5, Vector2.ONE * size), progress, Color(1.0, 0.97, 0.86, 0.82)):
+		return
+	if progress <= 0.22 or progress >= 0.93:
+		return
+	var head := swing_angle(w, minf(0.68, progress))
+	var tail := swing_angle(w, maxf(0.18, minf(0.68, progress) - 0.23))
 	if head - tail < 0.005:
 		return
-	var reach: float = w["range"]
 	var color := slash_color(w)
-	var alpha := 1.0 - progress
+	var alpha := (1.0 - smoothstep(0.55, 0.93, progress)) * 0.66
 	for i in 13:
 		var t := i / 12.0
 		var dir := Vector2.from_angle(aim + lerpf(tail, head, t))
 		slash_points[i] = pos + dir * reach
-		slash_points[25 - i] = pos + dir * (reach - lerpf(1.0, 19.0, t))
+		slash_points[25 - i] = pos + dir * (reach - lerpf(1.0, 12.0, t))
 		if i > 0:
 			draw_line(slash_points[i - 1], slash_points[i], Color(color, alpha * t), 2.0, true)
 	draw_colored_polygon(slash_points, Color(color, 0.74 * alpha))
@@ -2832,7 +5817,8 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot.get("tier", 1))
-		var pos := pp + weapon_slot_offset(i, slots.size())
+		var orbit := weapon_slot_offset(i, slots.size())
+		var pos := pp + orbit
 		var aim: float = run["aim"]
 		var swing: float = slot.get("swing", 0.0)
 		var recoil: float = slot.get("recoil", 0.0)
@@ -2840,13 +5826,29 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 		var facing := aim
 		if swing > 0.0:
 			aim = slot["aim"]
-			var progress := 1.0 - swing / SWING_TIME
-			facing = aim + swing_angle(w, progress)
-			draw_slash(w, pp, aim, progress)
-			pos = pp + Vector2.from_angle(facing) * maxf(40.0, w["range"] - WEAPON_SIZE * 0.43)
+			facing = aim
+			if w["anim"] == "thrust":
+				var elapsed := THRUST_TIME - swing
+				var dir := Vector2.from_angle(aim)
+				pos += dir * thrust_extension(w, elapsed)
+				if elapsed >= 0.055 and elapsed < 0.125:
+					draw_fx_frame("slash", pos + dir * MUZZLE_DISTANCE, aim,
+						Rect2(-16, -16, 32, 32), (elapsed - 0.055) / 0.07, Color(1, 1, 0.87, 0.8))
+			else:
+				var progress := 1.0 - swing / SWING_TIME
+				var angle := swing_angle(w, progress)
+				facing += angle
+				if w["anim"] == "spin":
+					pos = pp + orbit.rotated(angle)
+					draw_circle(pp, orbit.length(), Color(slash_color(w), 0.34 * sin(PI * progress)), false, 2.0, true)
+				else:
+					var reach: float = w["range"] - WEAPON_SIZE * 0.34
+					var attack := smoothstep(0.0, 0.32, progress) * (1.0 - smoothstep(0.68, 1.0, progress))
+					pos = pos.lerp(pp + Vector2.from_angle(facing) * reach, attack)
+					draw_slash(w, pp, aim, progress)
 		elif recoil > 0.0:
 			facing = slot["aim"]
-			pos -= Vector2.from_angle(facing) * (8.0 * recoil / RECOIL_TIME)
+			pos -= Vector2.from_angle(facing) * recoil_distance(recoil)
 		# Keep the handedness fixed through a swing so a full turn doesn't snap midway.
 		var flip := cos(aim if swing > 0.0 else facing) < 0.0
 		draw_weapon_icon(w, pos, facing, WEAPON_SIZE, flip)
@@ -2854,19 +5856,33 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 			var dir := Vector2.from_angle(facing)
 			var tip := pos + dir * MUZZLE_DISTANCE
 			var power := muzzle / MUZZLE_TIME
-			var color := projectile_color(w).lerp(Color.WHEAT, 0.45)
-			draw_circle(tip, 8.0 * power + 2.0, Color(color, power * 0.48), true, -1.0, true)
-			draw_circle(tip, 3.0, Color(Color.WHITE, power), true, -1.0, true)
-			draw_line(tip - dir * 3.0, tip + dir * (6.0 + power * 8.0), Color(color, power), 2.5, true)
-			draw_line(tip - dir.orthogonal() * (power * 6.0), tip + dir.orthogonal() * (power * 6.0), Color(color, power), 1.5, true)
+			var size := 50.0 if w["pellets"] > 1 else 38.0
+			if draw_fx_frame("muzzle", tip, facing, Rect2(-size * 0.28, -size * 0.5, size, size), 1.0 - power):
+				continue
+			var color := Color(projectile_color(w).lerp(Color.WHEAT, 0.65), power)
+			var flash_size := (1.3 if w["pellets"] > 1 else 1.0) * (0.4 + 0.6 * power)
+			draw_line(tip - dir * 3.0, tip + dir * 16.0 * flash_size, color, 3.0, true)
+			draw_line(tip - dir.orthogonal() * 7.0 * flash_size, tip + dir.orthogonal() * 7.0 * flash_size, color, 2.0, true)
+			draw_circle(tip, 4.0 * flash_size, Color(Color.WHITE, power), true, -1.0, true)
+
+
+func draw_orb(at: Vector2, value: int, has_xp: bool) -> void:
+	var radius := 16.0 if value >= 5 else (13.5 if value >= 2 else 11.5)
+	radius += 0.5 * sin(anim_t * 5.0 + at.x * 0.07 + at.y * 0.04)
+	if has_xp:
+		draw_circle(at, radius + 3.0, Color("ffd27b65"), false, 1.5, true)
+	draw_circle(at + Vector2(0, 1), radius, Color("39200f"), true, -1.0, true)
+	draw_circle(at, radius - 1.5, Color("ae6724"), true, -1.0, true)
+	draw_circle(at, radius - 3.2, Color("f4bb51"), true, -1.0, true)
+	draw_arc(at, radius - 4.3, PI * 1.06, PI * 1.78, 12, Color("fff1b4"), 1.5, true)
 
 
 func draw_tamal(at: Vector2) -> void:
 	if tamal_icon != null:
 		var size := TAMAL_ICON_SIZE
-		draw_set_transform(at + Vector2(0, size * 0.36), 0.0, Vector2(1.0, 0.32))
+		draw_world_local(at + Vector2(0, size * 0.36), 0.0, Vector2(1.0, 0.32))
 		draw_circle(Vector2.ZERO, size * 0.42, Color(0, 0, 0, 0.4))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_world_local()
 		draw_texture_rect(tamal_icon, Rect2(at - Vector2(size, size) / 2.0, Vector2(size, size)), false)
 		return
 	draw_circle(at, 13, Color("192b24"), true, -1.0, true)
@@ -2876,6 +5892,25 @@ func draw_tamal(at: Vector2) -> void:
 	draw_line(at + Vector2(-2, -5), at + Vector2(4, 5), Color("859442"), 4, true)
 	draw_line(at + Vector2(8, -11), at + Vector2(16, -11), Color("8effb9"), 2, true)
 	draw_line(at + Vector2(12, -15), at + Vector2(12, -7), Color("8effb9"), 2, true)
+
+
+func draw_charge_lane(origin: Vector2, target: Vector2, width: float, fill: Color, edge: Color) -> void:
+	var angle := origin.angle_to_point(target)
+	var zone := PackedVector2Array()
+	for i in 13:
+		zone.append(target + Vector2.from_angle(angle - PI / 2.0 + PI * i / 12.0) * width)
+	for i in 13:
+		zone.append(origin + Vector2.from_angle(angle + PI / 2.0 + PI * i / 12.0) * width)
+	var arena := Data.ARENA_RECT
+	var frame := PackedVector2Array([arena.position, Vector2(arena.end.x, arena.position.y),
+		arena.end, Vector2(arena.position.x, arena.end.y)])
+	for part in Geometry2D.intersect_polygons(zone, frame):
+		draw_colored_polygon(part, fill)
+		var outline: PackedVector2Array = part.duplicate()
+		outline.append(part[0])
+		draw_polyline(outline, Color(edge, 0.6), 2.0, true)
+	draw_line(origin, target, Color("66141e"), 10.0, true)
+	draw_dashed_line(origin, target, edge, 3.0, 12.0, true, true)
 
 
 func draw_boss_mark(e: Dictionary, offset: Vector2) -> Vector2:
@@ -2892,23 +5927,7 @@ func draw_boss_mark(e: Dictionary, offset: Vector2) -> Vector2:
 	var edge := Color("ff7d78")
 	var label_pos := origin + Vector2(0, -86)
 	if move in ["charge", "rush"]:
-		var width: float = e["t"]["size"] + 14.0
-		var angle := origin.angle_to_point(target)
-		var zone := PackedVector2Array()
-		for i in 13:
-			zone.append(target + Vector2.from_angle(angle - PI / 2.0 + PI * i / 12.0) * width)
-		for i in 13:
-			zone.append(origin + Vector2.from_angle(angle + PI / 2.0 + PI * i / 12.0) * width)
-		var arena := Data.ARENA_RECT
-		var frame := PackedVector2Array([arena.position, Vector2(arena.end.x, arena.position.y),
-			arena.end, Vector2(arena.position.x, arena.end.y)])
-		for part in Geometry2D.intersect_polygons(zone, frame):
-			draw_colored_polygon(part, fill)
-			var outline: PackedVector2Array = part.duplicate()
-			outline.append(part[0])
-			draw_polyline(outline, Color(edge, 0.6), 2.0, true)
-		draw_line(origin, target, Color("66141e"), 10.0, true)
-		draw_dashed_line(origin, target, edge, 3.0, 12.0, true, true)
+		draw_charge_lane(origin, target, e["t"]["size"] + 14.0, fill, edge)
 	elif move == "triple":
 		for i in [-1, 0, 1]:
 			var dir := Vector2.from_angle(ai["angle"] + 0.23 * i)
@@ -2945,15 +5964,16 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 		tint = Color("9766ce") if id == "mariachi" else Color("7299d9")
 	if phase == "telegraph":
 		tint = tint.lerp(Color("ff806b"), 0.30 + 0.25 * sin(ai["elapsed"] * 21.0))
+	tint = enemy_flash_color(e, tint)
 	if e["flash"] > 0.0:
-		tint = tint.lerp(Color("ff6161"), 0.60)
-	var h: float = e["t"]["size"] * 3.4
+		et = flash_textures.get(et, et)
+	var h: float = e["t"]["size"] * 3.4 * enemy_hit_scale(e)
 	var pos: Vector2 = e["pos"] + offset
 	if phase == "attack" and ai["move"] == "jump":
 		var progress := clampf(ai["elapsed"] / Data.BOSS_MOVES["jump"]["duration"], 0.0, 1.0)
-		draw_set_transform(pos, 0.0, Vector2(1, 0.35))
+		draw_world_local(pos, 0.0, Vector2(1, 0.35))
 		draw_circle(Vector2.ZERO, 28.0, Color(0.08, 0.03, 0.04, 0.72), true, -1, true)
-		draw_set_transform(Vector2.ZERO)
+		draw_world_local()
 		pos.y -= sin(PI * progress) * 102.0
 	if et == null:
 		txt(pos, "🧟", int(h * 0.6), tint)
@@ -2965,10 +5985,10 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 			hat + Vector2(25, 0)])
 		draw_colored_polygon(crown, Color("3d2553"))
 		draw_polyline(crown, Color("c38d5c"), 2.0, true)
-		draw_set_transform(hat, -0.08, Vector2(1, 0.22))
+		draw_world_local(hat, -0.08, Vector2(1, 0.22))
 		draw_circle(Vector2.ZERO, 47, Color("24142f"), true, -1, true)
 		draw_circle(Vector2.ZERO, 46, Color("e4ae69"), false, 3, true)
-		draw_set_transform(Vector2.ZERO)
+		draw_world_local()
 		draw_line(hat + Vector2(-20, -6), hat + Vector2(20, -9), Color("d8a261"), 3, true)
 	elif substitute and id == "luchador":
 		var facing := -1.0 if player.x < e["pos"].x else 1.0
@@ -2982,6 +6002,8 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	var at: Vector2 = b["pos"] + offset
 	var color := Color("f58de8") if b["kind"] == "note" else Color("ff956f")
+	if b["kind"] == "spit":
+		color = Color("a6df57")
 	draw_circle(at, 11, Color("30172c"), true, -1.0, true)
 	draw_circle(at, 10, color, false, 1.5, true)
 	var icon: Texture2D = tex.get("proj_" + b["kind"])
@@ -2990,6 +6012,8 @@ func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	elif b["kind"] == "note":
 		draw_circle(at + Vector2(-2, 4), 3, color, true, -1.0, true)
 		draw_polyline(PackedVector2Array([at + Vector2(0, 4), at + Vector2(0, -6), at + Vector2(5, -3)]), color, 2, true)
+	elif b["kind"] == "spit":
+		draw_circle(at, 6, color, true, -1.0, true)
 	else:
 		var vertices := PackedVector2Array()
 		for i in 10:
@@ -2997,13 +6021,60 @@ func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 		draw_colored_polygon(vertices, color)
 
 
+func draw_prop(p: Dictionary, offset: Vector2) -> void:
+	var pos: Vector2 = p["pos"] + offset
+	var texture: Texture2D = tex.get("prop_" + p["type"])
+	if texture == null:
+		return
+	var flash: float = p["flash"] / 0.12
+	var at := pos + Vector2(sin(flash * 15.0) * flash * 6.0, 0.0)
+	var clock: float = run["spawn_clock"]
+	var reveal := clampf((clock - p.get("revealed", clock - PROP_REVEAL_TIME)) / PROP_REVEAL_TIME, 0.0, 1.0)
+	if reveal <= 0.0:
+		return
+	var height := texture.get_height() * (1.0 + 0.07 * flash) * lerpf(0.7, 1.0, reveal)
+	draw_sprite(texture, at, height, false, 0.0, Color(1, 1, 1, reveal), false, reveal)
+	if flash > 0.0 and flash_textures.has(texture):
+		var size := texture.get_size() * (height / texture.get_height())
+		draw_texture_rect(flash_textures[texture], Rect2(at - size * 0.5, size), false, Color(1, 1, 1, reveal * flash * 0.85))
+	if p["hp"] < p["t"]["hp"]:
+		hud_bar(Rect2(pos + Vector2(-25, -texture.get_height() * 0.5 - 11), Vector2(50, 6)), p["hp"] / p["t"]["hp"], Color("ffc477"))
+
+
+func draw_spawn_x(at: Vector2, remaining: float, outline: Color, ink: Color, fade := 1.0) -> void:
+	var pulse := 0.5 + 0.5 * cos(remaining * 25.0)
+	var arm := 11.0 + 4.0 * pulse
+	outline.a = fade
+	ink.a = fade * (0.75 + 0.25 * pulse)
+	for stroke in [Vector2(arm, arm), Vector2(arm, -arm)]:
+		draw_line(at - stroke, at + stroke, outline, 8.0, true)
+		draw_line(at - stroke, at + stroke, ink, 4.0, true)
+
+
 func _draw() -> void:
 	if state != "wave" or run.is_empty():
 		return
+	if audit_hud_text:
+		hud_text_overflows.clear()
+		hud_text_count = 0
+	draw_wave_backdrop()
+	world_draw_base = world_transform()
+	draw_world_local()
 	draw_arena()
 
 	# Only the combat plane shakes; the arena frame, HUD and menus stay fixed.
 	var offset := shake_offset()
+	for p in run["props"]:
+		draw_prop(p, offset)
+	var clock: float = run["spawn_clock"]
+	for entry in run["prop_warnings"]:
+		if clock >= entry["start"]:
+			var remaining: float = entry["start"] + PROP_WARNING_TIME - clock
+			draw_spawn_x(entry["pos"] + offset, remaining, Color("102c1c"), Color("8dff72"),
+				clampf(remaining / 0.14, 0.0, 1.0))
+	for entry in run["spawn_warnings"]:
+		draw_spawn_x(entry["enemy"]["pos"] + offset, entry["due"] - clock,
+			Color("52151f"), Color(1.0, 0.30, 0.30))
 	var warning_pos := Vector2.INF
 	var warning_label := ""
 	for e in run["enemies"]:
@@ -3011,49 +6082,73 @@ func _draw() -> void:
 			warning_pos = draw_boss_mark(e, offset)
 			if warning_pos != Vector2.INF:
 				warning_label = Data.BOSS_MOVES[e["ai"]["move"]]["label"]
+		elif e.get("charge_phase") == "telegraph":
+			var t: Dictionary = e["t"]
+			var at: Vector2 = e["pos"]
+			var end := charge_end(at, e["charge_dir"], t["dash_speed"] * t["dash_time"], charger_bounds(e))
+			var pulse := 0.5 + 0.5 * sin(e["charge_left"] * 19.0)
+			draw_charge_lane(at + offset, end + offset, t["size"], Color(0.53, 0.035, 0.065, 0.42 + 0.16 * pulse), Color("ff7d78"))
 	for ring in run["shockwaves"]:
 		draw_circle(ring["pos"] + offset, ring["r"], Color(0.55, 0.03, 0.10, 0.55), false, 18.0, true)
 		draw_circle(ring["pos"] + offset, ring["r"], Color("ff9c87"), false, 3.0, true)
 	for d in run["drops"]:
 		var at: Vector2 = d["pos"] + offset
-		if d.has("xp"):
-			var gem := PackedVector2Array([at + Vector2(0, -7), at + Vector2(5, -2),
-				at + Vector2(0, 6), at + Vector2(-5, -2)])
-			draw_polygon(gem, PackedColorArray([Color("b7ffe2"), Color("3bd4a3"),
-				Color("1b866e"), Color("68efd1")]))
-		elif d.has("tamal"):
+		if d.has("tamal"):
 			draw_tamal(at)
 		else:
-			txt(at, "🪙", 16)
+			draw_orb(at, d.get("v", 0), d.get("xp", 0) > 0)
+	# Keep enemy silhouettes and their white hit flash above the fireball.
+	var textured_boom := fx_art.has("explosion")
+	if textured_boom:
+		for f in run["fx"]:
+			if f["kind"] == "boom":
+				var size: Vector2 = Vector2.ONE * f["r"] * 2.0
+				draw_fx_frame("explosion", f["pos"] + offset, 0.0, Rect2(-size / 2.0, size),
+					1.0 - f["life"] / f["max"], Color(1, 1, 1, 0.80))
 	var pp: Vector2 = run["p"]["pos"]
 	for e in run["enemies"]:
 		if e.has("ai"):
 			draw_boss_sprite(e, pp, offset)
 			continue
-		var et: Texture2D = walk_frame(e["type"], (anim_t + e["ph"]) * (10.0 if e["type"] == "runner" else 6.0))
-		var eh: float = e["t"]["size"] * 3.4
+		var fps: float = e["t"].get("walk_fps", 10.0 if e["type"] in ["runner", "swarm"] else 6.0)
+		var et: Texture2D = tex.get(e["type"]) if e.get("charge_phase") in ["telegraph", "recover"] else (
+			walk_frame(e["type"], (anim_t + e["ph"]) * fps))
+		var eh: float = e["t"]["size"] * 3.4 * Data.ENTITY_VISUAL_SCALE * enemy_hit_scale(e)
 		var pos: Vector2 = e["pos"] + offset
 		var base_tint: Color = Data.ELITE["tint"] if e["elite"] else Color.WHITE
-		var tint := Color(1, 0.35, 0.35) if e["flash"] > 0.0 else base_tint
+		var tint := enemy_flash_color(e, base_tint)
 		if et != null:
+			if e["flash"] > 0.0:
+				et = flash_textures.get(et, et)
 			draw_sprite(et, pos, eh, pp.x < e["pos"].x, anim_t + e["ph"], tint, true)
 		else:
-			txt(pos, "🧟", int(e["t"]["size"] * 2), tint)
-	for b in run["bullets"]:
-		draw_projectile(b, offset)
+			txt(pos, "🧟", roundi(eh / 1.7), tint)
+	for i in run["bullets"].size():
+		draw_projectile(run["bullets"][i], offset, i)
 	for b in run["enemy_bullets"]:
 		draw_enemy_bullet(b, offset)
 	for f in run["fx"]:
 		var al: float = maxf(0.0, f["life"] / f["max"])
 		var pos: Vector2 = f["pos"] + offset
+		if f["kind"] == "impact":
+			var size: Vector2 = Vector2.ONE * f["size"]
+			draw_fx_frame("impact", pos, f["angle"], Rect2(-size / 2.0, size), 1.0 - al, f["color"])
+			continue
+		if f["kind"] == "boom" and textured_boom:
+			continue
 		if f["kind"] == "puff":
-			draw_circle(pos, f["r"] * (1.4 - al * 0.6), Color(0.5, 0.8, 0.3, 0.5 * al))
+			draw_circle(pos, f["r"] * (1.4 - al * 0.6), Color(f.get("color", Color(0.5, 0.8, 0.3)), 0.5 * al))
 		else:
 			var radius: float = f["r"] * lerpf(0.22, 1.0, 1.0 - al * al)
 			var color: Color = f["color"]
-			draw_circle(pos, radius, Color(color, al * 0.16), true, -1.0, true)
+			var details: bool = f["kind"] != "boom" or effective_effects()["explosion_details"]
+			if details and f.get("dark", false):
+				for i in 3:
+					var drift := Vector2.from_angle(i * TAU / 3.0) * radius * 0.27
+					draw_circle(pos + drift, radius * (0.37 + 0.04 * i), Color(0.14, 0.10, 0.10, al * 0.50), true, -1.0, true)
 			draw_circle(pos, radius, Color(color, al * 0.85), false, 3.0 * al + 1.0, true)
-			draw_circle(pos, radius * 0.80, Color(color.lerp(Color.WHITE, 0.6), al * 0.30), false, 2.0, true)
+			if details:
+				draw_circle(pos, radius * 0.80, Color(color.lerp(Color.WHITE, 0.6), al * 0.30), false, 2.0, true)
 
 	var p: Dictionary = run["p"]
 	var cid: String = run["ch"]["id"]
@@ -3062,36 +6157,45 @@ func _draw() -> void:
 		pt = walk_frame(cid, anim_t * 8.0)
 	if pt != null:
 		var ptint := Color(1, 0.4, 0.4, 1.0) if p["inv"] > 0.0 else Color.WHITE
-		draw_sprite(pt, pp + offset, 84.0, p["face"] < 0.0, anim_t, ptint, p["moving"] and cid != "pastor")
+		draw_sprite(pt, pp + offset, 84.0 * Data.ENTITY_VISUAL_SCALE, p["face"] < 0.0, anim_t, ptint, p["moving"] and cid != "pastor")
 	else:
-		txt(pp + offset, run["ch"]["emoji"], 40)
+		txt(pp + offset, run["ch"]["emoji"], roundi(40 * Data.ENTITY_VISUAL_SCALE))
 	draw_equipped_weapons(pp + offset)
 	for spark in run["particles"]:
 		var tip: Vector2 = spark["pos"] + offset
-		var alpha := minf(1.0, spark["life"] * 6.0)
-		draw_line(tip - spark["vel"] * 0.045, tip, Color(0.91, 0.71, 0.46, alpha), 2.0, true)
+		var bright: bool = spark["bright"]
+		var long_spark := bright and not fx_art.has("impact")
+		var alpha := minf(1.0, spark["life"] / (IMPACT_TIME if bright else 0.15))
+		draw_line(tip - spark["vel"] * (0.095 if long_spark else 0.035), tip,
+			Color(spark["color"], alpha), 2.0 if long_spark else 1.7, true)
 	for f in run["floaters"]:
-		if f.get("levelup", false):
-			var at: Vector2 = f["pos"] + offset
-			var width := font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-			draw_rect(Rect2(at - Vector2(width / 2.0 + 6.0, 11), Vector2(width + 12.0, 23)), Color(0.04, 0.1, 0.08, 0.9))
-			txt(at, f["txt"], 18, Color("8effd2"))
-		else:
-			var kind: String = f["kind"]
-			var color := Color.WHITE
-			var size := 14
-			match kind:
-				"crit":
-					color = Color("ffdc63")
-					size = 22
-				"heal":
-					color = Color("8effb9")
-					size = 18
-				"hurt":
-					color = Color("ff6b6b")
-			txt(f["pos"] + offset, f["txt"], size, color)
+		var at: Vector2 = f["pos"] + offset
+		var kind: String = f["kind"]
+		var color := Color.WHITE
+		var size := 19
+		match kind:
+			"levelup", "heal":
+				color = Color("8effb9")
+				size = 22
+			"crit":
+				color = Color("ffdc63")
+				size = 26
+			"hurt":
+				color = Color("ff6b6b")
+			"dodge":
+				color = Color("8bc4ff")
+		var half_width := font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2.0 + 6.0
+		var label_inset := Vector2(half_width, 15.0)
+		at = at.clamp(Data.ARENA_RECT.position + label_inset, Data.ARENA_RECT.end - label_inset)
+		if kind == "levelup":
+			draw_rect(Rect2(at - label_inset, label_inset * 2.0), Color(0.04, 0.1, 0.08, 0.9))
+		txt(at, f["txt"], size, color, HORIZONTAL_ALIGNMENT_CENTER, 4, label_inset.x * 2.0)
 
 	if not warning_label.is_empty():
-		draw_rect(Rect2(warning_pos - Vector2(71, 9), Vector2(142, 20)), Color("401a22"))
-		txt(warning_pos, warning_label, 14, Color("ffe1d4"))
+		var half_width := font.get_string_size(warning_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x / 2.0 + 12.0
+		var label_size := Vector2(half_width, 13.0)
+		draw_rect(Rect2(warning_pos - label_size, label_size * 2.0), Color("401a22"))
+		txt(warning_pos, warning_label, 18, Color("ffe1d4"), HORIZONTAL_ALIGNMENT_CENTER, 0, label_size.x * 2.0)
+	draw_set_transform_matrix(hud_transform())
 	draw_hud()
+	draw_set_transform_matrix(Transform2D.IDENTITY)
