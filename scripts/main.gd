@@ -2,6 +2,12 @@ extends Node2D
 # Brochacho - game logic, rendering and UI. Everything is built in code.
 
 const Data = preload("res://scripts/data.gd")
+const Stats = preload("res://scripts/stats.gd")
+const Bindings = preload("res://scripts/bindings.gd")
+
+var stats := Stats.new()
+var bindings := Bindings.new()
+var rounds_total: int = Data.MODES["short"]
 
 const UI_SCALE := Data.H / 640.0
 const UI_SIZE := Vector2(Data.W, Data.H) / UI_SCALE
@@ -140,6 +146,8 @@ var stat_icon_dir := "res://assets/icons/stats"
 
 
 func _ready() -> void:
+	stats.load_file()
+	bindings.load_file()
 	font = ThemeDB.fallback_font
 	ui_theme = Theme.new()
 	var body_font := optional_font("res://assets/fonts/nunito.ttf")
@@ -177,6 +185,10 @@ func _ready() -> void:
 	setup_audio()
 	load_settings()
 	show_menu()
+
+
+func _exit_tree() -> void:
+	save_lifetime_stats()
 
 
 func fx_sheet_cell(filename: String, size: Vector2i) -> int:
@@ -369,8 +381,8 @@ func desired_music_stem() -> String:
 			if paused:
 				return "music_menu"
 			if not run.is_empty():
-				if run["wave"] == Data.WAVES:
-					return Data.BOSSES.get(run.get("boss", ""), {}).get("music", "music_boss")
+				if Data.wave_untimed(run["wave"], active_rounds_total()):
+					return Data.BOSSES.get(current_boss_id(), {}).get("music", "music_boss")
 				return "music"
 	return ""
 
@@ -601,8 +613,24 @@ func pick_bosses(count: int, rng: RandomNumberGenerator = null) -> Array[String]
 	return chosen
 
 
+func set_mode(mode: String) -> bool:
+	if not Data.MODES.has(mode):
+		return false
+	rounds_total = Data.MODES[mode]
+	return true
+
+
+func active_rounds_total() -> int:
+	return run.get("rounds_total", rounds_total)
+
+
+func current_boss_id() -> String:
+	return run.get("final_boss", run.get("boss", "")) if run["wave"] > Data.MODES["short"] else run.get("boss", "")
+
+
 func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	Engine.time_scale = 1.0
+	won = false
 	var ch: Dictionary = Data.CHARACTERS[0]
 	for c in Data.CHARACTERS:
 		if c["id"] == char_id:
@@ -614,8 +642,9 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	for k in ch["stats"]:
 		b[k] += ch["stats"][k]
 	var starter: String = weapon_id if weapon_id in ch["weapons"] else ch["weapon"]
+	var bosses := pick_bosses(1 if rounds_total == Data.MODES["short"] else 2)
 	run = {
-		"boss": pick_bosses(1)[0],
+		"boss": bosses[0], "final_boss": bosses.back(), "rounds_total": rounds_total, "survived_s": 0.0,
 		"ch": ch, "starter": starter, "danger": clampi(danger, 0, Data.DANGER.size() - 1), "wave": 0, "time_left": 0.0, "spawn_t": 0.0, "bonus": b,
 		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "coin_reserve": 0, "score": 0, "kills": 0,
 		"harvest_growth": 0, "harvest_paid": 0, "coins_earned": 0,
@@ -630,8 +659,10 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 
 
 func set_run_boss(id: String) -> bool:
-	if run.is_empty() or run["wave"] >= Data.WAVES or not Data.BOSSES.has(id):
+	if run.is_empty() or run["wave"] >= Data.MODES["short"] or not Data.BOSSES.has(id):
 		return false
+	if active_rounds_total() > Data.MODES["short"] and id == run["final_boss"]:
+		run["final_boss"] = run["boss"]
 	run["boss"] = id
 	return true
 
@@ -642,15 +673,18 @@ func max_hp(delta := 0.0) -> float:
 
 func start_wave() -> void:
 	run["wave"] += 1
+	stats.add("rounds_played")
+	var total := active_rounds_total()
+	var boss_round := Data.wave_untimed(run["wave"], total)
 	run["hitstop"] = 0.0
 	state = "wave"
 	paused = false
 	options_from_pause = false
 	banner_layer.show()
-	run["time_left"] = INF if Data.wave_untimed(run["wave"]) else Data.wave_time(run["wave"])
+	run["time_left"] = INF if boss_round else Data.wave_time(run["wave"])
 	run["spawn_t"] = 0.5
 	var rules: Dictionary = Data.DANGER[run["danger"]]
-	var params := Data.spawn_params(run["wave"])
+	var params := Data.spawn_params(run["wave"], total)
 	params["interval"] /= rules["count"]
 	params["horde"] = roundi(params["horde"] * rules["count"])
 	params["damage"] *= rules["damage"]
@@ -674,10 +708,13 @@ func start_wave() -> void:
 		slot["recoil"] = 0.0
 		slot["muzzle"] = 0.0
 	run["p"]["hp"] = minf(max_hp(), run["p"]["hp"])
-	if run["wave"] == Data.WAVES:
-		spawn_enemy("boss", run["boss"], Vector2.INF, true)
+	if boss_round:
+		spawn_enemy("boss", current_boss_id(), Vector2.INF, true)
 		for type in ["runner", "runner", "runner", "zombie", "zombie", "bloater"]:
 			spawn_enemy(type, "", Vector2.INF, true)
+		if run["wave"] < total:
+			for i in int(rules.get("mid_boss_escorts", 0)):
+				spawn_enemy("runner" if i % 2 == 0 else "zombie", "", Vector2.INF, true)
 		play_sfx("boss")
 	else:
 		play_sfx("wave_start")
@@ -685,7 +722,7 @@ func start_wave() -> void:
 	clear_ui()
 	choose_ground()
 	sync_music(true)
-	boss_banner_pending = run["wave"] == Data.WAVES
+	boss_banner_pending = boss_round
 	show_banner("RONDA %d" % run["wave"])
 
 
@@ -696,7 +733,7 @@ const PROP_REVEAL_TIME := 0.25
 
 
 func prop_count(wave: int, mult: float) -> int:
-	if Data.wave_untimed(wave) or mult == 0.0:
+	if Data.wave_untimed(wave, active_rounds_total()) or mult == 0.0:
 		return 0
 	return maxi(1, roundi((2 + floori(wave / 3.0)) * mult))
 
@@ -890,7 +927,7 @@ func count_live_enemies(matches: Callable) -> int:
 
 
 func enemy_spawn_room() -> int:
-	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"]) else Data.TIMED_ROUND_ENEMY_CAP
+	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.TIMED_ROUND_ENEMY_CAP
 	return maxi(0, cap - run["enemies"].size() - run["spawn_warnings"].size())
 
 
@@ -942,6 +979,7 @@ func cache_flash_texture(texture: Texture2D) -> void:
 func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact := Vector2.INF) -> void:
 	if e["hp"] <= 0:
 		return
+	stats.add("damage_dealt", minf(dmg, e["hp"]))
 	e["hp"] -= dmg
 	var boss: bool = e["type"] == "boss"
 	var impact := 0.0
@@ -963,7 +1001,8 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact
 	if e["hp"] <= 0:
 		add_combat_fx({"kind": "puff", "pos": e["pos"], "r": e["t"]["size"] * 1.8, "life": 0.3, "max": 0.3})
 		run["kills"] += 1
-		run["score"] += 500 if e["type"] == "boss" else 10
+		stats.record_kill(e.get("boss_id", e["type"]))
+		add_score(500 if e["type"] == "boss" else 10)
 		add_drop(e["pos"], {"v": e["t"].get("coin", 0), "xp": e["t"].get("xp", 0)})
 		if run["item_perks"].has("extra_coin") and roll_chance(0.20):
 			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1, "xp": 0})
@@ -1310,10 +1349,7 @@ func _process(dt: float) -> void:
 func update(dt: float) -> void:
 	if state != "wave" or paused:
 		return
-	var p: Dictionary = run["p"]
-	var dir := Vector2(
-		float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
-		float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	var dir := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
 	step(dt, dir)
 
 
@@ -1620,9 +1656,14 @@ func step(dt: float, dir: Vector2) -> void:
 	var p: Dictionary = run["p"]
 	advance_combat_visuals(dt)
 	var sp: float = Data.BASE_SPEED * maxf(0.3, 1.0 + run["bonus"]["speed"])
-	var pos: Vector2 = p["pos"] + dir.normalized() * sp * dt
+	var before: Vector2 = p["pos"]
+	var pos := before + dir.normalized() * sp * dt
 	var bounds := Data.ARENA_RECT.grow(-Data.ARENA_PLAYER_MARGIN)
 	p["pos"] = pos.clamp(bounds.position, bounds.end)
+	stats.add("time_played_s", dt)
+	run["survived_s"] += dt
+	stats.add("distance_walked", before.distance_to(p["pos"]))
+	stats.record_bests(run["survived_s"], run["score"])
 	p["moving"] = dir != Vector2.ZERO
 	if dir.x != 0.0:
 		p["face"] = signf(dir.x)
@@ -1634,7 +1675,7 @@ func step(dt: float, dir: Vector2) -> void:
 	run["spawn_clock"] += dt
 	var params: Dictionary = run["spawn_params"]
 	if run["time_left"] > 0.0:
-		var boost := 1.0 if Data.wave_untimed(run["wave"]) else Data.ARENA_SPAWN_BOOST
+		var boost := 1.0 if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.ARENA_SPAWN_BOOST
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
 			var budget: float = params["batch"] * boost + run["spawn_carry"]
@@ -1753,7 +1794,7 @@ func step(dt: float, dir: Vector2) -> void:
 func check_wave_end() -> void:
 	if run["p"]["hp"] <= 0:
 		end_run(false)
-	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"])
+	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"], active_rounds_total())
 			and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)
 			and not run["spawn_warnings"].any(func(w): return w["enemy"].has("ai"))):
 		end_wave()
@@ -1769,6 +1810,7 @@ func award_drop(value: int) -> void:
 func credit_coins(amount: int) -> void:
 	run["coins"] += amount
 	run["coins_earned"] += amount
+	stats.add("coins_earned", amount)
 
 
 func collect_drop(drop: Dictionary, during_wave: bool) -> void:
@@ -1782,7 +1824,7 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 		if during_wave and state == "wave":
 			bonus = mini(value, run["coin_reserve"])
 			run["coin_reserve"] -= bonus
-			run["score"] += value
+			add_score(value)
 		award_drop(value + bonus)
 	var xp: float = drop.get("xp", 0)
 	if xp > 0.0:
@@ -1790,7 +1832,7 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 
 
 func xp_hud_data() -> Dictionary:
-	var target := Data.xp_to_next(run["level"])
+	var target := Data.xp_to_next(run["level"], active_rounds_total())
 	return {"level": run["level"], "xp": run["xp"], "target": target,
 		"fill": float(run["xp"]) / target}
 
@@ -1798,7 +1840,7 @@ func xp_hud_data() -> Dictionary:
 func gain_xp(base: float, notify := true, apply_bonus := true) -> void:
 	run["xp"] += base * (maxf(0.0, 1.0 + run["bonus"]["xp_gain"]) if apply_bonus else 1.0)
 	var gained := 0
-	var target := Data.xp_to_next(run["level"])
+	var target := Data.xp_to_next(run["level"], active_rounds_total())
 	while run["xp"] >= target:
 		run["xp"] -= target
 		run["level"] += 1
@@ -1806,7 +1848,7 @@ func gain_xp(base: float, notify := true, apply_bonus := true) -> void:
 		if run["p"]["hp"] > 0.0:
 			run["p"]["hp"] = minf(max_hp(), run["p"]["hp"] + 1.0)
 		gained += 1
-		target = Data.xp_to_next(run["level"])
+		target = Data.xp_to_next(run["level"], active_rounds_total())
 	if gained > 0 and notify:
 		var caption := "¡MÁS NIVEL!" if gained == 1 else "¡MÁS NIVEL! ×%d" % gained
 		add_floater(run["p"]["pos"] + Vector2(0, -67), caption, "levelup", 1.0)
@@ -1839,13 +1881,15 @@ func end_wave() -> void:
 	run["enemy_bullets"] = []
 	run["shockwaves"] = []
 	run["floaters"].clear()
-	run["score"] += 100 * run["wave"]
+	add_score(100 * run["wave"])
 	var harvest := harvest_income()
 	run["harvest_paid"] = maxi(harvest, 0)
 	if harvest > 0:
 		credit_coins(harvest)
 		gain_xp(harvest, false, false)
-		run["harvest_growth"] += ceili(harvest / 20.0)
+		run["harvest_growth"] += ceili(harvest / (2.0 * active_rounds_total()))
+	stats.add("rounds_won")
+	save_lifetime_stats()
 	run["upgrade_total"] = run["pending_upgrades"].size()
 	if run["upgrade_total"] > 0:
 		open_upgrade_choice()
@@ -1856,7 +1900,7 @@ func end_wave() -> void:
 
 
 func finish_wave_rewards() -> void:
-	if run["wave"] >= Data.WAVES:
+	if run["wave"] >= active_rounds_total():
 		end_run(true)
 		return
 	run["rerolls"] = 0
@@ -1866,9 +1910,23 @@ func finish_wave_rewards() -> void:
 	show_shop()
 
 
+func add_score(amount: int) -> void:
+	run["score"] += amount
+	stats.record_bests(run["survived_s"], run["score"])
+
+
+func save_lifetime_stats() -> void:
+	if not run.is_empty():
+		stats.record_bests(run["survived_s"], run["score"])
+	stats.save_file()
+
+
 func end_run(victory: bool) -> void:
 	if state == "over":
 		return
+	if not victory and state == "wave":
+		stats.add("rounds_lost")
+	save_lifetime_stats()
 	Engine.time_scale = 1.0
 	paused = false
 	state = "over"
@@ -1891,12 +1949,15 @@ func end_run(victory: bool) -> void:
 
 # ------------------------------------------------------------------ shop
 func price_of(base: int, wave := -1) -> int:
-	return roundi(base * (1.0 + (run["wave"] if wave < 0 else wave) * 0.08))
+	var index: int = run["wave"] if wave < 0 else wave
+	var total := active_rounds_total()
+	var priced_round := float(index) if total == Data.MODES["short"] else Data.curve_round(index, total)
+	return roundi(base * (1.0 + priced_round * 0.08))
 
 
 # Odds are ordered from common to legendary. Percent stats are fractions.
-static func rarity_odds(wave: int, luck: float) -> Array[float]:
-	var progress := float(clampi(wave, 1, Data.WAVES) - 1) / (Data.WAVES - 1)
+static func rarity_odds(wave: int, luck: float, total: int = Data.WAVES) -> Array[float]:
+	var progress := Data.round_progress(wave, total)
 	var shift := clampf(luck, -0.25, 1.0)
 	var rare := 0.20 + 0.10 * progress + 0.08 * shift
 	var epic := 0.07 + 0.11 * progress + 0.09 * shift
@@ -1905,7 +1966,7 @@ static func rarity_odds(wave: int, luck: float) -> Array[float]:
 
 
 func roll_item(wave: int, luck: float, excluded: Array = []) -> Dictionary:
-	var odds := rarity_odds(wave, luck)
+	var odds := rarity_odds(wave, luck, active_rounds_total())
 	var pools := [[], [], [], []]
 	for item in Data.ITEMS:
 		if item["id"] not in excluded:
@@ -1953,7 +2014,7 @@ func roll_offers(replace_unlocked := false) -> void:
 			# Derive a seeded tier draw without perturbing the item/weapon roll stream.
 			var tier_rng := RandomNumberGenerator.new()
 			tier_rng.seed = shop_rng.state
-			var tier := Data.weapon_tier(run["wave"], run["bonus"]["luck"], tier_rng.randf())
+			var tier := Data.weapon_tier(run["wave"], run["bonus"]["luck"], tier_rng.randf(), active_rounds_total())
 			offers[i] = make_offer("weapon", weapon, weapon["price"], tier)
 		else:
 			offers[i] = make_offer("item", item, Data.ITEM_PRICES[item["rarity"] - 1])
@@ -2095,7 +2156,7 @@ func buy(i: int) -> bool:
 			play_sfx("error")
 			return false
 		apply_item(ref)
-	run["coins"] -= o["price"]
+	spend_coins(o["price"])
 	o["sold"] = true
 	o["locked"] = false
 	run["msg"] = ("Compraste y combinaste %s." if combined else "Compraste %s.") % ref["name"]
@@ -2125,8 +2186,15 @@ func apply_stat_mods(mods: Dictionary) -> void:
 	run["p"]["hp"] = clampf(run["p"]["hp"] + max_hp() - old_max, 1.0, max_hp())
 
 
+func spend_coins(amount: int) -> void:
+	run["coins"] -= amount
+	stats.add("coins_spent", amount)
+
+
 func reroll_cost() -> int:
-	return 2 + run["wave"] + run["rerolls"]
+	var total := active_rounds_total()
+	var index: int = run["wave"] if total == Data.MODES["short"] else roundi(Data.curve_round(run["wave"], total))
+	return 2 + index + run["rerolls"]
 
 
 func reroll() -> bool:
@@ -2135,7 +2203,8 @@ func reroll() -> bool:
 		run["msg"] = "No te alcanza para repetir."
 		play_sfx("error")
 		return false
-	run["coins"] -= cost
+	spend_coins(cost)
+	stats.add("shop_rerolls")
 	run["rerolls"] += 1
 	roll_offers(true)
 	run["msg"] = ""
@@ -2618,6 +2687,11 @@ func advance_menu_card(dt: float) -> void:
 	refresh_menu_fade()
 
 
+func quit_game() -> void:
+	save_lifetime_stats()
+	get_tree().quit()
+
+
 func show_menu() -> void:
 	Engine.time_scale = 1.0
 	paused = false
@@ -2643,7 +2717,7 @@ func show_menu() -> void:
 	var index := 0
 	for item in [["Play", "Jugar", begin_selection], ["HowTo", "Cómo jugar", show_how_to],
 			["Options", "Opciones", show_options],
-			["Quit", "Salir", func(): get_tree().quit()]]:
+			["Quit", "Salir", quit_game]]:
 		var button := make_button(item[0], item[1], item[2])
 		market_place(page, button, Rect2(1108, 437 + index * 136, 504, 86))
 		if index == 0:
@@ -3074,7 +3148,7 @@ func show_how_to() -> void:
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
 		"Las fichas doradas dan monedas y XP. Cada nivel da +1 PS máximo.",
 		"Fin de ronda: Recolección paga monedas y XP. Elige mejoras antes de ir a la tienda.",
-		"Puedes repetir las cuatro mejoras con monedas. Sobrevive diez rondas.",
+		"Puedes repetir las cuatro mejoras con monedas. Sobrevive %d rondas." % rounds_total,
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
 	]:
 		var label := add_label(body, line, 17)
@@ -3734,7 +3808,8 @@ func reroll_upgrade() -> bool:
 		play_sfx("error")
 		show_levelup()
 		return false
-	run["coins"] -= cost
+	spend_coins(cost)
+	stats.add("upgrade_rerolls")
 	roll_upgrades(run["upgrade_offers"][0]["id"])
 	run["msg"] = ""
 	play_sfx("click")
@@ -4825,7 +4900,7 @@ func build_result_summary(page: Control) -> void:
 	market_place(panel, rows, Rect2(60, 79, 752, 394))
 	var danger: int = run["danger"]
 	var entries := [
-		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [Data.WAVES if won else run["wave"], Data.WAVES], market_texture("hud/end_skull")],
+		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [active_rounds_total() if won else run["wave"], active_rounds_total()], market_texture("hud/end_skull")],
 		["ZOMBIS ELIMINADOS", str(run["kills"]), stat_icon("dmg")],
 		["MONEDAS GANADAS", str(run["coins_earned"]), market_texture("hud/coin")],
 		["NIVEL FINAL", str(run["level"]), stat_icon("xp_gain")],
@@ -4855,7 +4930,7 @@ func build_result_summary(page: Control) -> void:
 
 func show_flat_result() -> void:
 	var vb := make_overlay()
-	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % Data.WAVES) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
+	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % active_rounds_total()) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
 	add_label(vb, "Personaje: %s %s  /  %s" % [run["ch"]["emoji"], run["ch"]["name"], danger_text(run["danger"])])
 	add_label(vb, "Enemigos derrotados: %d" % run["kills"])
 	add_label(vb, "Monedas ganadas: %d   ·   Nivel: %d" % [run["coins_earned"], run["level"]])
@@ -5140,7 +5215,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			if choose_upgrade(event.keycode - KEY_1):
 				get_viewport().set_input_as_handled()
-		elif not options_from_pause and (event.keycode == KEY_P or event.keycode == KEY_ESCAPE) and state == "wave":
+		elif not options_from_pause and event.is_action_pressed(&"pause") and state == "wave":
 			set_run_paused(not paused)
 			get_viewport().set_input_as_handled()
 
@@ -5185,7 +5260,7 @@ func advance_banner(dt: float) -> void:
 	if banner_time >= BANNER_DURATION:
 		if boss_banner_pending:
 			boss_banner_pending = false
-			show_banner("¡JEFE!: %s" % Data.BOSSES[run["boss"]]["name"], Color("ff957b"))
+			show_banner("¡JEFE!: %s" % Data.BOSSES[current_boss_id()]["name"], Color("ff957b"))
 			if DisplayServer.get_name() != "headless":
 				run["shake"] = SHAKE_TIME
 		else:
@@ -5487,7 +5562,7 @@ func hud_bounds(part: StringName, viewport: Vector2, player_at := Vector2.INF,
 	var vitals := Rect2(24, 24, 480, 200)
 	var round_panel := Rect2(right - 372, 20, 300, 190)
 	var boss_panel := Rect2(round_panel.position.x, round_panel.end.y + 6.0, 300, 66)
-	var rail := Rect2(right - 56, 24, 56, 216)
+	var rail := Rect2(right - 56, 24, 56, 216 if active_rounds_total() == Data.MODES["short"] else 240)
 	var player := player_at / scale
 	const CLEARANCE := 62.0
 	# Clear the player's whole safety radius, even at the inner edge of the trigger.
@@ -5579,7 +5654,7 @@ func draw_textured_hud() -> void:
 
 	var level: int = run["level"]
 	var xp: float = run["xp"]
-	var target := Data.xp_to_next(level)
+	var target := Data.xp_to_next(level, active_rounds_total())
 	var plate := Rect2(origin + Vector2(24, 77), Vector2(144, 48))
 	var experience := draw_framed_hud_bar(Rect2(origin + Vector2(164, 83), Vector2(292, 36)),
 		xp, target, Color("278a80"))
@@ -5630,18 +5705,21 @@ func draw_textured_hud() -> void:
 	var rail := hud_bounds(&"rail", viewport, player_at)
 	draw_style_box(hud_slices[&"chain_panel"], rail)
 	var at := rail.position + Vector2(28, 20)
-	for i in range(1, Data.WAVES + 1):
+	var total := active_rounds_total()
+	var pitch := 16.0 if total == Data.MODES["short"] else 9.0
+	for i in range(1, total + 1):
 		var progress := hud_progress_state(i, wave)
 		var node: Texture2D = hud_art[&"empty_node" if progress == 0 else &"filled_node"]
 		# Rebalance each short tile for legibility: more room for the medallion,
 		# less for the links, which still meet the next tile edge-to-edge.
-		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6), Vector2(12, 12)), Rect2(22, 23, 52, 50))
-		draw_texture_rect_region(node, Rect2(at - Vector2(2, 8), Vector2(4, 2)), Rect2(40, 0, 16, 23))
-		draw_texture_rect_region(node, Rect2(at + Vector2(-2, 6), Vector2(4, 2)), Rect2(40, 73, 16, 23))
+		var unit := pitch / 16.0
+		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6) * unit, Vector2(12, 12) * unit), Rect2(22, 23, 52, 50))
+		draw_texture_rect_region(node, Rect2(at - Vector2(2, 8) * unit, Vector2(4, 2) * unit), Rect2(40, 0, 16, 23))
+		draw_texture_rect_region(node, Rect2(at + Vector2(-2, 6) * unit, Vector2(4, 2) * unit), Rect2(40, 73, 16, 23))
 		if progress == 1:
 			var pulse := 0.45 + sin(Time.get_ticks_msec() * 0.006) * 0.23
-			draw_circle(at, 6.4, Color(HUD_GOLD, pulse), false, 1.1, true)
-		at.y += 16.0
+			draw_circle(at, 6.4 * unit, Color(HUD_GOLD, pulse), false, 1.1, true)
+		at.y += pitch
 	draw_texture_rect(hud_art[&"end_skull"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
 	hud_text(Rect2(at + Vector2(-21, 15), Vector2(42, 13)), "FINAL", 12, HUD_GOLD, hud_bold)
 
@@ -5707,12 +5785,13 @@ func draw_legacy_hud() -> void:
 	draw_hud_group(rail, -65.0)
 	draw_rect(rail, Color(Color("101917"), panel_alpha))
 	draw_line(first, first + Vector2(0, 279), Color("52655b"), 2)
-	for round_index in range(1, Data.WAVES + 1):
-		var at := first + Vector2(0, (round_index - 1) * 31)
+	var total := active_rounds_total()
+	for round_index in range(1, total + 1):
+		var at := first + Vector2(0, (round_index - 1) * (279.0 / (total - 1)))
 		var active: bool = round_index == run["wave"]
 		var color := HUD_GOLD if active else (HUD_MUTED if round_index < run["wave"] else Color("52655b"))
 		draw_circle(at, 9 if active else 7, Color("101917"), true, -1.0, true)
-		if round_index == Data.WAVES:
+		if Data.wave_untimed(round_index, total):
 			# Small custom skull insignia for the boss round.
 			draw_circle(at - Vector2(0, 1), 5.5, color, true, -1.0, true)
 			draw_rect(Rect2(at + Vector2(-3, 2), Vector2(6, 4)), color)

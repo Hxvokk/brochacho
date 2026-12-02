@@ -59,7 +59,8 @@ const CAMERA_ZOOM := 1.0
 const ENTITY_VISUAL_SCALE := 1.2
 const BOSS_ROUND_ENEMY_CAP := 70
 const TIMED_ROUND_ENEMY_CAP := 120
-const WAVES := 10
+const MODES := {"short": 10, "standard": 20}
+const WAVES := MODES["short"] # Legacy alias used by short-mode callers.
 const BASE_HP := 50
 const BASE_SPEED := 210.0
 const MAX_WEAPONS := 6
@@ -77,9 +78,9 @@ const DANGER := [
 		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3.\nObjetos del mapa: ×0,7\nCuración: tamales ×1"},
 	{"name": "De árbol", "hp": 1.75, "damage": 1.75, "count": 1.6, "elites": true, "elite_every": 8, "prop_mult": 0.5, "heal_mult": 1.0,
 		"desc": "+75 % de vida y daño de enemigos.\n+60 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 8 apariciones.\nObjetos del mapa: ×0,5\nCuración: tamales ×1"},
-	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2, "prop_mult": 0.0, "heal_mult": 0.5,
+	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2, "mid_boss_escorts": 3, "prop_mult": 0.0, "heal_mult": 0.5,
 		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefes: +20 % de vida adicional.\nObjetos del mapa: ×0\nCuración: tamales ×0,5"},
-	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5, "prop_mult": 0.0, "heal_mult": 0.0,
+	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5, "mid_boss_escorts": 5, "prop_mult": 0.0, "heal_mult": 0.0,
 		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefes: +50 % de vida adicional.\nSin tamales ni objetos del mapa."},
 ]
 const ELITE := {"first_wave": 3, "every": 10, "hp": 2.5, "damage": 1.5,
@@ -105,13 +106,27 @@ const SPAWN_PACE := 1.4   # spawn interval multiplier that keeps 60 s rounds fro
 static func wave_time(_n: int) -> float:
 	return WAVE_TIME
 
-static func wave_untimed(n: int) -> bool:
-	return n >= WAVES
+static func wave_untimed(n: int, total: int = WAVES) -> bool:
+	return n >= total or (total == MODES["standard"] and n == MODES["short"])
+
+
+static func round_progress(n: int, total: int) -> float:
+	return float(clampi(n, 1, total) - 1) / (total - 1)
+
+
+static func curve_round(n: int, total: int) -> float:
+	return float(clampi(n, 1, WAVES)) if total == WAVES else 1.0 + (WAVES - 1) * round_progress(n, total)
+
 
 # First batch at 0.5 s. The arena boost applies to timed batches in main.gd;
 # the boss round keeps its base batch size. Hordes add a one-time burst.
-static func spawn_params(n: int) -> Dictionary:
-	var round_index := clampi(n, 1, WAVES)
+static func spawn_params(n: int, total: int = WAVES) -> Dictionary:
+	var curve := curve_round(n, total)
+	var round_index := roundi(curve)
+	var horde_rounds := [3, 6, 9] if total == WAVES else [5, 12, 18]
+	# Stretch the original 1 + 0.18 * (round - 1) curve over the active total;
+	# standard adds up to 0.25 HP multiplier quadratically near the finale.
+	var late_hp := 0.0 if total == WAVES else 0.25 * pow(round_progress(n, total), 2)
 	var mix := ["zombie"] if round_index == 1 else (
 		["zombie", "zombie", "runner"] if round_index == 2 else (
 		["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"]))
@@ -125,11 +140,11 @@ static func spawn_params(n: int) -> Dictionary:
 		if round_index >= ENEMIES[type].get("first_wave", INF):
 			mix.append(type)
 	return {
-		"interval": (0.84 - (round_index - 1) * 0.038) * (1.0 if wave_untimed(round_index) else SPAWN_PACE),
+		"interval": (0.84 - (curve - 1) * 0.038) * (1.0 if wave_untimed(n, total) else SPAWN_PACE),
 		"batch": 2 if round_index >= 5 else 1,
-		"horde": round_index + 3 if round_index in [3, 6, 9] else 0,
-		"hp": 1.0 + (round_index - 1) * 0.18,
-		"damage": 1.0 + (round_index - 1) * 0.04,
+		"horde": round_index + 3 if n in horde_rounds else 0,
+		"hp": 1.0 + (curve - 1) * 0.18 + late_hp,
+		"damage": 1.0 + (curve - 1) * 0.04,
 		"mix": mix,
 	}
 
@@ -341,8 +356,9 @@ const CARD_ICON_RADIUS := 0.235
 const CARD_NAME_RECT := Rect2(0.175, 0.466, 0.65, 0.054)
 const CARD_TEXT_RECT := Rect2(0.16, 0.597, 0.68, 0.268)
 
-static func xp_to_next(level: int) -> int:
-	return 12 + maxi(1, level) * 10
+static func xp_to_next(level: int, total: int = WAVES) -> int:
+	var target := 12 + maxi(1, level) * 10
+	return target if total == WAVES else roundi(target * (1.0 + 0.25 * (float(total) / WAVES - 1.0)))
 
 static func upgrade_tier_odds(level: int, luck: float) -> Array[float]:
 	var progress := (clampf(level, 2.0, 12.0) - 2.0) / 10.0
@@ -442,8 +458,8 @@ static func weapon_tier_price(base: int, tier: int) -> int:
 	return roundi(base * WEAPON_PRICE_MULTIPLIERS[clampi(tier, 1, WEAPON_TIERS.size()) - 1])
 
 
-static func weapon_tier_odds(wave: int, luck: float) -> Array[float]:
-	var progress := clampf((wave - 3) / float(WAVES - 3), 0.0, 1.0)
+static func weapon_tier_odds(wave: int, luck: float, total: int = WAVES) -> Array[float]:
+	var progress := clampf((curve_round(wave, total) - 3) / float(WAVES - 3), 0.0, 1.0)
 	var fortune := 1.0 + 0.35 * clampf(luck, -0.25, 1.0)
 	var ii := (0.035 + 0.265 * progress) * fortune
 	var iii := 0.15 * progress * fortune
@@ -452,8 +468,8 @@ static func weapon_tier_odds(wave: int, luck: float) -> Array[float]:
 
 
 # The caller supplies a seeded uniform sample; odds and selection are pure.
-static func weapon_tier(wave: int, luck: float, draw: float) -> int:
-	var odds := weapon_tier_odds(wave, luck)
+static func weapon_tier(wave: int, luck: float, draw: float, total: int = WAVES) -> int:
+	var odds := weapon_tier_odds(wave, luck, total)
 	for i in odds.size():
 		draw -= odds[i]
 		if draw < 0.0:

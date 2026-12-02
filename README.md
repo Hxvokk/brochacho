@@ -10,7 +10,7 @@ Pruebas: `bash tools/run_smoke.sh`.
 
 ## Carpetas
 
-- `scripts/`, `tests/`: lógica del juego, pruebas y generación de capturas; las imágenes salen en `captures/`.
+- `scripts/`, `tests/`: lógica del juego (incluye `stats.gd` y `bindings.gd`), pruebas y generación de capturas; las imágenes salen en `captures/`.
 - `assets/`: recursos que carga Godot (`sprites/`, `icons/`, `ui/`, `fx/`, `backgrounds/`, `audio/`, `fonts/`).
 - `source_art/`: originales de arte y referencias; Godot no los importa. `tools/` contiene las herramientas de preparación.
 - `docs/`: documentación, planes, prompts, GDD y material del proyecto; `odd/` contiene el seguimiento de tareas.

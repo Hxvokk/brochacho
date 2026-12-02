@@ -638,6 +638,8 @@ func _initialize() -> void:
 	seed(2389)
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
+	m.stats.path = ""
+	m.bindings.path = ""
 	root.add_child(m)
 	await process_frame
 	if m.has_method("spawn_props"):
@@ -835,12 +837,191 @@ func _initialize() -> void:
 	await process_frame
 	await test_card_scroll_titles(m)
 	test_s41(m)
+	await test_t28(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func test_t28(m) -> void:
+	m.new_run("pastor")
+	m.run["wave"] = 9
+	m.start_wave()
+	m.spawn_enemy("zombie")
+	check(is_equal_approx(m.run["enemies"].back()["hp"], 31.44) and is_inf(m.run["time_left"]),
+		"T28 preserve: default round ten keeps zombie HP and is untimed")
+	if not m.has_method("set_mode"):
+		check(false, "T28: standard schedules distinct untimed bosses, midpoint escorts and final-only victory")
+	else:
+		m.set_mode("standard")
+		m.new_run("pastor", "", 4)
+		m.run["wave"] = 9
+		m.start_wave()
+		var first: Dictionary = m.run["spawn_warnings"][0]["enemy"]
+		check(m.run["spawn_warnings"].size() == 7 + Data.DANGER[4].mid_boss_escorts,
+			"T28: Picante 4 midpoint boss gets the configured extra escorts")
+		m.check_wave_end()
+		check(is_inf(m.run["time_left"]) and m.state == "wave", "T28: midpoint stays active while its boss is pending")
+		defeat_t28_boss(m, first)
+		check(m.state == "shop" and not m.won, "T28: defeating the midpoint boss does not win the run")
+		m.start_wave()
+		check(m.run["time_left"] == 60.0, "T28: round eleven is timed")
+		m.run["wave"] = 19
+		m.start_wave()
+		var final: Dictionary = m.run["spawn_warnings"][0]["enemy"]
+		var hp: float = m.run["spawn_params"]["hp"]
+		var rail: Rect2 = m.hud_bounds(&"rail", Vector2(1920, 1080), Vector2(1870, 60))
+		check(is_inf(m.run["time_left"]) and first["boss_id"] != final["boss_id"]
+			and m.run["spawn_warnings"].size() == 7, "T28: round twenty has a distinct untimed boss without extra escorts")
+		check(is_equal_approx(hp, 2.87), "T28: round twenty stretches the legacy health curve with a mild final bonus")
+		m.audit_hud_text = true
+		await process_frame
+		await process_frame
+		check(rail.end.y <= Data.H and m.hud_text_count > 0 and m.hud_text_overflows.is_empty(),
+			"T28: standard HUD rail fits at the shifted position and passes the text audit")
+		m.audit_hud_text = false
+		defeat_t28_boss(m, final)
+		check(m.state == "over" and m.won, "T28: defeating the final boss wins standard mode")
+		m.new_run("pastor", "", 5)
+		m.run["wave"] = 9
+		m.start_wave()
+		check(m.run["spawn_warnings"].size() == 7 + Data.DANGER[5].mid_boss_escorts,
+			"T28: Picante 5 midpoint boss gets the configured extra escorts")
+		m.set_mode("short")
+	var dir := make_temp_dir("t28")
+	if not "stats" in m:
+		check(false, "T28: stats track combat, economy, round outcomes and reload exact values")
+	else:
+		m.stats.path = dir.path_join("stats.json")
+		m.stats.load_file()
+		check(m.stats.snapshot().kills_total == 0 and m.stats.snapshot().rounds_played == 0,
+			"T28: missing stats starts at defaults")
+		m.new_run("pastor")
+		m.step(0.1, Vector2.RIGHT)
+		m.spawn_enemy("zombie")
+		var zombie: Dictionary = m.run["enemies"].back()
+		m.damage_enemy(zombie, 1000.0, Vector2.ZERO)
+		m.damage_enemy(zombie, 1000.0, Vector2.ZERO)
+		m.credit_coins(10)
+		m.end_wave()
+		m.stats.load_file()
+		check(m.stats.snapshot().rounds_won == 1 and m.stats.snapshot().best_score == 110,
+			"T28: a completed round saves before the next round starts")
+		var shop_cost: int = m.reroll_cost()
+		var shop_ok: bool = m.reroll()
+		var wallet: int = m.run["coins"]
+		m.run["coins"] = 0
+		var before_rejection: Dictionary = m.stats.snapshot()
+		check(not m.reroll() and m.run["coins"] == 0 and m.stats.snapshot() == before_rejection,
+			"T28: a rejected shop reroll leaves the wallet and stats unchanged")
+		m.run["coins"] = wallet
+		m.gain_xp(100.0, false)
+		m.open_upgrade_choice()
+		var upgrade_cost: int = m.upgrade_reroll_cost()
+		var upgrade_ok: bool = m.reroll_upgrade()
+		m.start_wave()
+		m.end_run(false)
+		m.stats.load_file()
+		var s: Dictionary = m.stats.snapshot()
+		check(shop_ok and upgrade_ok and s.kills_total == 1 and s.kills_by_enemy.size() == Data.ENEMIES.size() + Data.BOSSES.size()
+			and s.kills_by_enemy.zombie == 1 and is_equal_approx(s.damage_dealt, 12.0)
+			and is_equal_approx(s.time_played_s, 0.1) and is_equal_approx(s.longest_survived_s, 0.1)
+			and is_equal_approx(s.distance_walked, Data.BASE_SPEED * 0.1) and s.rounds_played == 2
+			and s.rounds_won == 1 and s.rounds_lost == 1 and s.coins_earned == 10
+			and s.coins_spent == shop_cost + upgrade_cost and s.shop_rerolls == 1 and s.upgrade_rerolls == 1
+			and s.best_score == 110, "T28: stats track combat, economy, round outcomes and reload exact values")
+		var file := FileAccess.open(m.stats.path, FileAccess.WRITE)
+		file.store_string("{")
+		file.close()
+		m.stats.load_file()
+		check(m.stats.snapshot().kills_total == 0, "T28: corrupt stats reset to defaults")
+		var departing = load("res://main.tscn").instantiate()
+		departing.save_best = false
+		departing.bindings.path = ""
+		departing.stats.path = m.stats.path
+		root.add_child(departing)
+		departing.new_run("pastor")
+		departing.credit_coins(7)
+		root.remove_child(departing)
+		departing.queue_free()
+		m.stats.load_file()
+		check(m.stats.snapshot().coins_earned == 7 and m.stats.snapshot().rounds_played == 1,
+			"T28: exiting saves an unfinished round's counters")
+		m.stats.path = ""
+	if not "bindings" in m:
+		check(false, "T28: default input, rebind, swap, reload and reset")
+	else:
+		m.bindings.path = dir.path_join("bindings.json")
+		m.bindings.reset_defaults()
+		var key := InputEventKey.new()
+		key.keycode = KEY_W
+		var defaults := InputMap.event_is_action(key, &"move_up")
+		key.keycode = KEY_UP
+		defaults = defaults and InputMap.event_is_action(key, &"move_up")
+		m.new_run("pastor")
+		check(t28_key_motion(m, KEY_W).is_equal_approx(Vector2.UP * Data.BASE_SPEED * 0.1)
+			and t28_key_motion(m, KEY_UP).is_equal_approx(Vector2.UP * Data.BASE_SPEED * 0.1),
+			"T28 preserve: WASD and arrow bindings move at the old speed")
+		var pause_event := InputEventKey.new()
+		pause_event.keycode = KEY_P
+		pause_event.pressed = true
+		m._unhandled_input(pause_event)
+		var paused_with_p: bool = m.paused
+		pause_event.keycode = KEY_ESCAPE
+		m._unhandled_input(pause_event)
+		check(paused_with_p and not m.paused, "T28 preserve: P pauses and Esc resumes during combat")
+		m.bindings.set_key(&"move_up", KEY_J)
+		check(t28_key_motion(m, KEY_J).is_equal_approx(Vector2.UP * Data.BASE_SPEED * 0.1)
+			and t28_key_motion(m, KEY_W).is_zero_approx(), "T28: rebinding changes movement and releases the old key")
+		m.bindings.reset_defaults()
+		m.bindings.set_key(&"move_up", KEY_D)
+		key.keycode = KEY_D
+		check(InputMap.event_is_action(key, &"move_up") and not InputMap.event_is_action(key, &"move_right"),
+			"T28: conflicting assignments move the key between actions")
+		m.bindings.reset_defaults()
+		m.bindings.set_key(&"move_up", KEY_D)
+		m.bindings = m.Bindings.new()
+		m.bindings.path = dir.path_join("bindings.json")
+		m.bindings.load_file()
+		key.keycode = KEY_D
+		var swapped := InputMap.event_is_action(key, &"move_up") and not InputMap.event_is_action(key, &"move_right")
+		key.keycode = KEY_W
+		swapped = swapped and InputMap.event_is_action(key, &"move_right")
+		check(swapped, "T28: both swapped slots are restored from disk")
+		m.bindings.reset_defaults()
+		m.bindings.load_file()
+		check(defaults and InputMap.event_is_action(key, &"move_up") and not InputMap.event_is_action(key, &"move_right"),
+			"T28: reset restores default actions")
+		m.bindings.path = ""
+	check(remove_temp_dir(dir), "T28: temporary data cleaned up")
+
+
+func defeat_t28_boss(m, boss: Dictionary) -> void:
+	m.damage_enemy(boss, boss["hp"], Vector2.ZERO)
+	# Flush the pending boss warning so the live-boss check can see its defeat.
+	m.run["spawn_clock"] = Data.ARENA_SPAWN_WARNING
+	m.activate_spawn_warnings()
+	m.step(0.06, Vector2.ZERO)
+	while m.state == "levelup":
+		m.choose_upgrade(0)
+
+
+func t28_key_motion(m, keycode: int) -> Vector2:
+	var before: Vector2 = m.run["p"]["pos"]
+	var key := InputEventKey.new()
+	key.keycode = keycode
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	m.update(0.1)
+	var release := InputEventKey.new()
+	release.keycode = keycode
+	Input.parse_input_event(release)
+	Input.flush_buffered_events()
+	return m.run["p"]["pos"] - before
+
 
 func test_weapon_classes(m) -> void:
 	var data_script: Script = Data
@@ -2025,6 +2206,8 @@ func test_display_geometry(m) -> void:
 func test_menu_rotation() -> void:
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
+	m.stats.path = ""
+	m.bindings.path = ""
 	root.add_child(m)
 	var titles := ["EL TACO AL PASTOR", "EL BURRITO TANQUE", "EL CHURRO VELOZ",
 		"EL ELOTE FRANCOTIRADOR", "LA QUESADILLA CURATIVA"]
