@@ -538,9 +538,9 @@ func test_s41(m) -> void:
 	for i in range(1, buttons.size()):
 		menu_ok = menu_ok and buttons[i - 1].find_valid_focus_neighbor(SIDE_BOTTOM) == buttons[i]
 	m.state = "credits"
-	check(names == ["Play", "HowTo", "Options", "Quit"] and menu_ok
+	check(names == ["Play", "HowTo", "Options", "Statistics", "Quit"] and menu_ok
 		and m.find_child("Credits", true, false) == null and m.find_child("CloseCredits", true, false) == null
-		and not m.has_method("show_credits") and m.desired_music_stem().is_empty(), "S41: four focused menu actions; no Credits UI or route; Esc stays in menu")
+		and not m.has_method("show_credits") and m.desired_music_stem().is_empty(), "S41: five focused menu actions; no Credits UI or route; Esc stays in menu")
 	m.state = "menu"
 
 	var props := [1.0, 0.85, 0.7, 0.5, 0.0, 0.0]
@@ -646,11 +646,12 @@ func _initialize() -> void:
 		m.prop_rng.seed = 2389
 	check(Data.CHARACTERS.size() == 5, "5 characters")
 	check(Data.WEAPONS.size() == 40, "40 weapons")
-	check(m.state == "menu", "scene starts at the menu")
+	test_frontend(m)
+	check(m.state == "menu", "intro continues to the menu")
 	check((m.music_player.stream == null) == lobby_track_missing(m) and m.music_loads == (0 if lobby_track_missing(m) else 1), "startup plays nothing exactly when there is no lobby track")
 	check(["music_lobby", "music_select", "music_select_mode", "music_select_character", "music_select_weapon",
 		"music_menu", "music", "music_boss", "music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador",
-		"jingle_defeat", "jingle_victory"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all thirteen stems")
+		"jingle_defeat", "jingle_victory", "music_intro"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all fourteen stems")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	await test_menu_skin(m)
@@ -1703,7 +1704,7 @@ func test_textured_shop(m) -> void:
 
 
 # Measure in local coordinates; only visibility/framing uses the canvas transform.
-func text_overflows(page: Control, tolerance := 2.0) -> PackedStringArray:
+static func text_overflows(page: Control, tolerance := 2.0) -> PackedStringArray:
 	var failures := PackedStringArray()
 	var viewport := page.get_viewport_rect()
 	for c: Control in page.find_children("*", "Control", true, false):
@@ -1796,7 +1797,7 @@ func text_overflows(page: Control, tolerance := 2.0) -> PackedStringArray:
 	return failures
 
 
-func check_text_extent(out: PackedStringArray, c: Control, caption: String, area: Vector2,
+static func check_text_extent(out: PackedStringArray, c: Control, caption: String, area: Vector2,
 		font_key: String, wrap: int, lines: int, trim: bool, tolerance: float) -> void:
 	if trim or caption.is_empty():
 		return
@@ -2327,6 +2328,84 @@ func hero_art_fits(art: Control, frame: Control, badge: Control, ribbon: Control
 	return true
 
 
+func test_frontend(m) -> void:
+	var intro: bool = m.state == "intro"
+	var intro_missing: bool = m.music_catalog.get("music_intro", []).is_empty()
+	check(m.desired_music_stem() == "music_intro" and (m.music_player.stream == null) == intro_missing,
+		"T29: intro uses its optional stem and does not fall back to lobby")
+	check(intro, "T29: scene starts at the intro")
+	if intro:
+		s34_escape()
+	check(m.state == "menu", "T29: Escape continues from intro without activating a menu item")
+	m.ui.find_child("Play", true, false).pressed.emit()
+	var modes: bool = m.state == "select_mode"
+	check(modes, "T29: Play opens mode selection")
+	if modes:
+		m.ui.find_child("standard", true, false).pressed.emit()
+		m.ui.find_child("ModeNext", true, false).pressed.emit()
+		check(m.state == "select_character" and m.rounds_total == 20, "T29: standard mode confirms to character selection")
+		s34_escape()
+		check(m.state == "select_mode", "T29: character Escape returns to mode")
+		m.ui.find_child("short", true, false).pressed.emit()
+		m.ui.find_child("ModeNext", true, false).pressed.emit()
+		check(m.state == "select_character" and m.rounds_total == 10, "T29: short mode confirms to character selection")
+		s34_escape()
+		s34_escape()
+		check(m.state == "menu", "T29: mode Escape returns to menu, not intro")
+	m.show_menu()
+	var stats_button := m.ui.find_child("Statistics", true, false) as Button
+	check(stats_button != null, "T29: menu exposes statistics")
+	if stats_button != null:
+		var before: Dictionary = m.stats.snapshot()
+		stats_button.pressed.emit()
+		check(m.state == "stats_summary", "T29: Statistics opens summary")
+		var summary := m.ui.find_child("kills_total", true, false) as Label
+		check(summary.text == m.stats_count(before["kills_total"]), "T29: kill summary reads lifetime snapshot")
+		m.ui.find_child("KillsDetails", true, false).pressed.emit()
+		var bars: Array[Node] = m.ui.find_children("Kills_*", "ProgressBar", true, false)
+		var total := m.ui.find_child("KillsTotal", true, false) as Label
+		check(m.state == "stats_details" and bars.size() == Data.ENEMIES.size() + Data.BOSSES.size()
+			and total.text == "TOTAL: " + m.stats_count(before["kills_total"]),
+			"T29: first row opens the complete kill detail and total")
+		var bars_match := true
+		for bar in bars:
+			var id := String(bar.name).trim_prefix("Kills_")
+			bars_match = bars_match and bar.value == before["kills_by_enemy"][id] and bar.max_value >= 1
+		check(bars_match, "T29: kill bars read enemy counts and handle an empty snapshot")
+		s34_escape()
+		check(m.state == "stats_summary", "T29: detail Escape returns to summary")
+		s34_escape()
+		check(m.state == "menu" and m.stats.snapshot() == before, "T29: summary Escape returns without changing counters")
+	m.show_options()
+	var controls := m.ui.find_child("TabControls", true, false) as Button
+	check(controls != null, "T29: options exposes a Controls tab")
+	if controls != null:
+		for pair in [["TabVideo", "FpsLimit"], ["TabGameplay", "ViewMode"], ["TabSound", "MasterVolume"], ["TabControls", "Key_move_up"]]:
+			m.ui.find_child(pair[0], true, false).pressed.emit()
+			check(m.ui.find_child(pair[1], true, false).is_visible_in_tree(), "T29: visible tab control " + pair[1])
+		check(m.ui.find_children("Key_*", "Button", true, false).size() == 5, "T29: only single-player actions are editable")
+		var key := m.ui.find_child("Key_move_up", true, false) as Button
+		var previous := key.text
+		key.pressed.emit()
+		check(key.text == "PULSA UNA TECLA...", "T29: keycap shows listening prompt")
+		var before_keys := InputMap.action_get_events(&"move_up").map(func(event): return event.keycode)
+		s34_escape()
+		check(m.state == "options" and key.text == previous
+			and before_keys == InputMap.action_get_events(&"move_up").map(func(event): return event.keycode),
+			"T29: Escape cancels listening without editing the binding")
+		key.pressed.emit()
+		var event := InputEventKey.new()
+		event.keycode = KEY_K
+		event.pressed = true
+		root.push_input(event)
+		check(InputMap.action_has_event(&"move_up", event) and key.text == "K", "T29: keycap writes through the binding API")
+		m.ui.find_child("ResetBindings", true, false).pressed.emit()
+		check(key.text == "W" and not InputMap.action_has_event(&"move_up", event), "T29: Reset restores defaults")
+		s34_escape()
+		check(m.state == "menu", "T29: Options Escape returns to menu")
+	m.show_menu()
+
+
 func test_menu_skin(m) -> void:
 	var original_size := root.size
 	var original_best: int = m.best
@@ -2740,6 +2819,7 @@ func test_a2_options(m) -> void:
 		await check_screen_layout(m, "A2 options at %s" % target)
 		await audit_text(m, "A2 options")
 		for id in ["Resolution", "ViewMode", "FpsLimit", "EffectsQuality"]:
+			m.select_options_tab("gameplay" if id == "ViewMode" else "video")
 			var selector := m.ui.find_child(id, true, false) as OptionButton
 			selector.show_popup()
 			await audit_text(m, "A2 options with " + id + " open")
@@ -2767,6 +2847,16 @@ func test_a2_music(m) -> void:
 		m.sync_music()
 		silent = silent and m.music_stem.is_empty() and m.music_player.stream == null
 	check(silent, "A2: each selection stage is silent without dedicated or shared music")
+	var intro_path := dir.path_join("music_intro.wav")
+	write_silent_wav(intro_path)
+	m.scan_music()
+	m.show_intro()
+	check(m.music_path == intro_path and m.music_player.stream != null, "T29: intro plays its own track when present")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	root.push_input(click)
+	check(m.state == "menu" and m.music_path.is_empty(), "T29: click continues and clears intro music")
 	var bosses := {"boss": "music_boss_carnicero", "mariachi": "music_boss_mariachi", "luchador": "music_boss_luchador"}
 	for stem in bosses.values() + ["music_boss", "music_select_character", "music_select_weapon", "music_select_mode"]:
 		write_silent_wav(dir.path_join(stem + ".wav"))
@@ -3766,7 +3856,7 @@ func test_selection_skin(m) -> void:
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
 		root.size = target
 		m.show_menu()
-		m.ui.find_child("Play", true, false).pressed.emit()
+		press_play_to_characters(m)
 		var heroes := m.ui.find_child("CharacterGrid", true, false) as GridContainer
 		var next := m.ui.find_child("Next", true, false) as Button
 		var details := m.ui.find_child("CharacterPreview", true, false) as VBoxContainer
@@ -3829,7 +3919,7 @@ func test_selection_skin(m) -> void:
 	m.market_textures["shop/common_card"] = null
 	m.market_textures["screens/picante_6"] = null
 	m.show_menu()
-	m.ui.find_child("Play", true, false).pressed.emit()
+	press_play_to_characters(m)
 	var flat_hero: bool = m.ui.find_child("CharacterGrid", true, false).get_child_count() == 6
 	m.ui.find_child("churro", true, false).pressed.emit()
 	m.ui.find_child("Next", true, false).pressed.emit()
@@ -3851,6 +3941,11 @@ func test_picante_emblems() -> void:
 	check(valid, "all six Picante emblems are 192×192 transparent textures")
 
 
+func press_play_to_characters(m) -> void:
+	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("ModeNext", true, false).pressed.emit()
+
+
 func test_selection(m) -> void:
 	var play := m.ui.find_child("Play", true, false) as Button
 	check(play != null, "main menu builds Jugar")
@@ -3859,7 +3954,7 @@ func test_selection(m) -> void:
 	m.ui.find_child("HowTo", true, false).pressed.emit()
 	check(m.ui.find_child("HelpPanel", true, false) != null, "Cómo jugar opens an overlay")
 	m.ui.find_child("CloseHelp", true, false).pressed.emit()
-	play.pressed.emit()
+	press_play_to_characters(m)
 	var cards := m.ui.find_child("CharacterGrid", true, false) as GridContainer
 	check(m.state == "select_character" and cards != null and cards.get_child_count() == 5,
 		"character screen builds five portrait cards")
@@ -3890,8 +3985,10 @@ func test_selection(m) -> void:
 	check(m.state == "select_character" and m.ui.find_child("pastor", true, false).button_pressed,
 		"Atrás restores the selected character")
 	m.ui.find_child("Back", true, false).pressed.emit()
-	check(m.state == "menu", "Atrás returns to the main menu")
-	m.ui.find_child("Play", true, false).pressed.emit()
+	check(m.state == "select_mode", "character Atrás returns to mode selection")
+	m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.state == "menu", "mode Atrás returns to the main menu")
+	press_play_to_characters(m)
 	m.ui.find_child("pastor", true, false).pressed.emit()
 	m.ui.find_child("Next", true, false).pressed.emit()
 	m.ui.find_child("escopeta_tortillas", true, false).pressed.emit()
@@ -3906,13 +4003,13 @@ func test_selection(m) -> void:
 	check(panel != null and panel.find_child("RunSummary", true, false).text.contains("Picante 2 · Serrano"),
 		"pause shows the selected danger")
 	panel.find_child("Restart", true, false).pressed.emit()
-	check(m.run["danger"] == 2 and m.run["weapons"][0]["id"] == "escopeta_tortillas",
+	check(m.state == "wave" and m.run["danger"] == 2 and m.run["weapons"][0]["id"] == "escopeta_tortillas",
 		"restart preserves danger and starting weapon")
 
 
 func s34_weapon_screen(m) -> void:
 	m.show_menu()
-	m.ui.find_child("Play", true, false).pressed.emit()
+	press_play_to_characters(m)
 	m.ui.find_child("pastor", true, false).pressed.emit()
 	m.ui.find_child("Next", true, false).pressed.emit()
 

@@ -43,7 +43,7 @@ const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
 const SELECTION_MUSIC := {"select_mode": "music_select_mode",
 	"select_character": "music_select_character", "select_weapon": "music_select_weapon",
 	"select_danger": "music_select_weapon"}
-const MUSIC_STEMS := ["music", "music_lobby", "music_select", "music_menu", "music_boss",
+const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_menu", "music_boss",
 	"music_select_mode", "music_select_character", "music_select_weapon",
 	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
@@ -184,7 +184,7 @@ func _ready() -> void:
 	prepare_arena()
 	setup_audio()
 	load_settings()
-	show_menu()
+	show_intro()
 
 
 func _exit_tree() -> void:
@@ -374,7 +374,8 @@ func desired_music_stem() -> String:
 	if SELECTION_MUSIC.has(state):
 		return SELECTION_MUSIC[state]
 	match state:
-		"menu", "help": return "music_lobby"
+		"intro": return "music_intro"
+		"menu", "help", "stats_summary", "stats_details": return "music_lobby"
 		"options": return "music_menu"
 		"over": return "jingle_victory" if won else "jingle_defeat"
 		"wave":
@@ -577,6 +578,7 @@ func set_fullscreen(value: bool) -> void:
 	var toggle := ui.find_child("Fullscreen", true, false) as CheckButton
 	if toggle != null:
 		toggle.set_pressed_no_signal(value)
+		toggle.text = "SÍ" if value else "NO"
 	var selector := ui.find_child("Resolution", true, false) as OptionButton
 	if selector != null:
 		selector.disabled = value
@@ -2464,7 +2466,7 @@ func make_button(id: String, caption: String, action: Callable, stem := "button"
 
 # Cancel the legacy 640-unit scale on these two pages. The canvas_items stretch
 # then applies the window scale without resampling a low-resolution UI viewport.
-func market_root() -> Control:
+func market_root(with_stalls := false) -> Control:
 	clear_ui()
 	sync_music()
 	var page := Control.new()
@@ -2480,7 +2482,7 @@ func market_root() -> Control:
 	bold.variation_transform = Transform2D(Vector2(0.93, 0), Vector2(0, 1), Vector2.ZERO)
 	page.theme.default_font = bold
 	page.theme.default_font_size = 30
-	market_background(page)
+	market_background(page, with_stalls)
 	var paper := market_art(page, "PapelPicado", market_texture("papel_picado_banner"), Rect2(0, 0, 1920, 120))
 	paper.stretch_mode = TextureRect.STRETCH_TILE
 	return page
@@ -2527,7 +2529,7 @@ func market_label(parent: Control, caption: String, rect: Rect2, points: int, co
 	return label
 
 
-func market_background(page: Control) -> void:
+func market_background(page: Control, with_stalls: bool) -> void:
 	var backdrop := ColorRect.new()
 	var shader := Shader.new()
 	shader.code = """
@@ -2541,6 +2543,8 @@ func market_background(page: Control) -> void:
 	material.shader = shader
 	backdrop.material = material
 	market_place(page, backdrop, Rect2(Vector2.ZERO, page.size))
+	if with_stalls:
+		market_stalls(page)
 	var cords := Node2D.new()
 	var lamps := Node2D.new()
 	page.add_child(cords)
@@ -2565,6 +2569,42 @@ func market_background(page: Control) -> void:
 	var twinkle := lamps.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
 	twinkle.tween_property(lamps, "modulate:a", 0.76, 2.4)
 	twinkle.tween_property(lamps, "modulate:a", 1.0, 2.8)
+
+
+func market_stalls(page: Control) -> void:
+	var stalls := Node2D.new()
+	page.add_child(stalls)
+	stalls.draw.connect(func():
+		stalls.draw_colored_polygon(PackedVector2Array([Vector2(0, 1000), Vector2(758, 604),
+			Vector2(1230, 604), Vector2(1920, 946), Vector2(1920, 1080), Vector2(0, 1080)]), Color("263031"))
+		for i in 7:
+			var y := 650.0 + 7.6 * i * i
+			stalls.draw_line(Vector2(maxf(0, 765.0 - (y - 604) * 2), y),
+				Vector2(minf(1920, 1230.0 + (y - 604) * 2), y), Color("172124"), 2, true)
+		for side in [0, 1]:
+			stalls.draw_set_transform(Vector2(1920 * side, 0), 0, Vector2(1 - 2 * side, 1))
+			for i in [2, 1, 0]:
+				var x := float(i * 151)
+				var y := float(287 + i * 85 + side * 65)
+				var width: float = 382.0 - i * 58
+				var roof := PackedVector2Array([Vector2(x - 82, y), Vector2(x + width - 84, y + 112),
+					Vector2(x + width, y + 199), Vector2(x - 82, y + 88)])
+				stalls.draw_colored_polygon(roof, Color("553b35").darkened(i * 0.18))
+				for stripe in [0, 2, 4]:
+					var a: float = stripe / 6.0
+					var b: float = (stripe + 1) / 6.0
+					stalls.draw_colored_polygon(PackedVector2Array([roof[0].lerp(roof[1], a), roof[0].lerp(roof[1], b),
+						roof[3].lerp(roof[2], b), roof[3].lerp(roof[2], a)]), Color("736045").darkened(i * 0.18))
+				stalls.draw_line(roof[3], roof[2], Color("181d1c"), 9, true)
+				for pole in [x + 11, x + width - 24]:
+					stalls.draw_line(Vector2(pole, y + 145), Vector2(pole, 944 - i * 78), Color("272522"), 15 - i * 3, true)
+				var counter_y: float = 753.0 - i * 17.0 + side * 42.0
+				stalls.draw_rect(Rect2(x - 64, counter_y, width + 44, 151 - i * 23), Color("342d26"))
+				stalls.draw_rect(Rect2(x - 68, counter_y, width + 50, 14), Color("67503a").darkened(i * 0.19))
+				for plank in 7:
+					var px := x + (width - 38) * plank / 7.0
+					stalls.draw_line(Vector2(px, counter_y + 14), Vector2(px, counter_y + 151 - i * 23), Color("242520"), 3)
+		stalls.draw_set_transform(Vector2.ZERO))
 
 
 func frame_badge(frame: Rect2, area: Rect2) -> Rect2:
@@ -2692,7 +2732,24 @@ func quit_game() -> void:
 	get_tree().quit()
 
 
+func show_intro() -> void:
+	state = "intro"
+	var page := market_root(true)
+	market_art(page, "StudioLogo", market_texture("frontend/studio_logo"), Rect2(823, 136, 274, 274))
+	market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(332, 322, 1256, 477))
+	var prompt := Control.new()
+	prompt.name = "ContinuePrompt"
+	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(page, prompt, Rect2(625, 894, 670, 112))
+	market_art(prompt, "Scroll", market_texture("shop/scroll_title"), Rect2(0, 0, 670, 112))
+	market_label(prompt, "PULSA PARA CONTINUAR", Rect2(78, 16, 514, 78), 46, MARKET_INK, true)
+	var blink := prompt.create_tween().set_loops()
+	blink.tween_property(prompt, "modulate:a", 0.18, 0.52).set_delay(0.7)
+	blink.tween_property(prompt, "modulate:a", 1.0, 0.33)
+
+
 func show_menu() -> void:
+	character_from_mode = false
 	Engine.time_scale = 1.0
 	paused = false
 	state = "menu"
@@ -2700,7 +2757,7 @@ func show_menu() -> void:
 	options_from_pause = false
 	boss_banner_pending = false
 	banner_panel.hide()
-	var page := market_root()
+	var page := market_root(true)
 	market_place(page, make_panel(), MENU_CARD_RECT.grow(-8))
 	menu_card_host = Control.new()
 	menu_card_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2715,33 +2772,28 @@ func show_menu() -> void:
 	if title.texture == null:
 		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
 	var index := 0
-	for item in [["Play", "Jugar", begin_selection], ["HowTo", "Cómo jugar", show_how_to],
-			["Options", "Opciones", show_options],
+	for item in [["Play", "Jugar", open_mode_select], ["HowTo", "Cómo jugar", show_how_to],
+			["Options", "Opciones", show_options], ["Statistics", "Estadísticas", show_stats_summary],
 			["Quit", "Salir", quit_game]]:
 		var button := make_button(item[0], item[1], item[2])
-		market_place(page, button, Rect2(1108, 437 + index * 136, 504, 86))
+		button.add_theme_font_size_override("font_size", 44)
+		market_place(page, button, Rect2(1108, 437 + index * 100, 504, 86))
 		if index == 0:
+			if not shop_art.is_empty():
+				# Retain the menu's 9-slice focus and press states while giving Play a gold face.
+				for part in ["normal", "hover"]:
+					button.add_theme_stylebox_override(part, market_slice("shop/gold_button", Vector4i(62, 22, 62, 22), MARKET_GOLD))
+				for color in ["font_color", "font_hover_color", "font_focus_color"]:
+					button.add_theme_color_override(color, MARKET_INK)
 			button.grab_focus()
 		index += 1
 	var plate := Rect2(1143, 947, 434, 69)
 	var best_plate := make_panel("button_normal")
 	market_place(page, best_plate, plate)
 	var score_area := plate.grow_individual(-34, 0, -34, 0)
-	var score := "MEJOR PUNTUACIÓN: %d" % best
+	var score := "MEJOR PUNTUACIÓN: %d" % maxi(best, stats.snapshot()["best_score"])
 	market_label(page, score, score_area, fit_font_size(score, score_area.size.x, 29, 12, page.get_theme_font("font")),
 		MARKET_GOLD).name = "BestScore"
-
-
-func market_section(parent: Control, heading: String, area: Rect2) -> Panel:
-	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", market_flat(Color("d8bd8c"), Color("a78854")))
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	market_place(parent, panel, area)
-	var banner := Rect2(area.size.x / 2 - 146, -24, 292, 49)
-	var plate := make_panel("button_normal")
-	market_place(panel, plate, banner)
-	market_label(panel, "✦  " + heading + "  ✦", banner, 32, MARKET_CREAM, true).set_meta("text_frame", plate)
-	return panel
 
 
 func market_control_icon(body: String, width: int, height: int) -> Texture2D:
@@ -2750,74 +2802,174 @@ func market_control_icon(body: String, width: int, height: int) -> Texture2D:
 	return ImageTexture.create_from_image(image)
 
 
+const OPTION_TABS := {"controls": "Controles", "sound": "Sonido", "video": "Video", "gameplay": "Jugabilidad"}
+const CONTROL_CAPTIONS := {&"move_up": "Arriba", &"move_down": "Abajo",
+	&"move_left": "Izquierda", &"move_right": "Derecha", &"pause": "Pausa"}
+var binding_action := &""
+
+
+func front_button_style(button: Button, stem: String, points: int, ink: Color) -> void:
+	for part in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := market_slice("frontend/" + stem, Vector4i.ZERO, MARKET_TEAL)
+		for side in 4:
+			style.set_content_margin(side, 8 if side in [SIDE_LEFT, SIDE_RIGHT] else 0)
+		if part == "hover" and style is StyleBoxTexture:
+			style.modulate_color = Color(1.12, 1.12, 1.10)
+		button.add_theme_stylebox_override(part, style)
+	for part in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(part, ink)
+	button.add_theme_font_size_override("font_size", points)
+	screen_gold_focus(button)
+
+
+func frontend_line(parent: Control, point: Vector2, extent: Vector2) -> void:
+	var line := ColorRect.new()
+	line.color = Color("99784470")
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, line, Rect2(point, extent))
+
+
 func show_options() -> void:
 	options_from_pause = state == "wave" and paused
 	if not options_from_pause:
 		state = "options"
-	var page := market_root()
+	var page := market_root(true)
 	var board := make_panel()
-	market_place(page, board, Rect2(426, 123, 1068, 873))
-	var paper := Panel.new()
-	paper.add_theme_stylebox_override("panel", market_flat(Color("e6cea1"), Color("ad884c"), 3))
-	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	market_place(board, paper, Rect2(33, 34, 1002, 805))
-	var plaque := Rect2(696, 64, 528, 119)
-	market_place(page, make_panel("button_normal"), plaque)
-	market_label(page, "✦  OPCIONES  ✦", plaque, 72, MARKET_GOLD, true)
-	var audio := market_section(board, "AUDIO", Rect2(84, 102, 900, 204))
-	add_volume_option(audio, "Master", "Volumen general", 31)
-	add_volume_option(audio, "Music", "Música", 85)
-	add_volume_option(audio, "SFX", "Efectos", 139)
-	var display := market_section(board, "PANTALLA", Rect2(84, 343, 900, 224))
-	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", Rect2(29, 29, 842, 56),
-		settings["fullscreen"], set_fullscreen)
+	market_place(page, board, Rect2(158, 225, 1604, 728))
+	var paper := screen_parchment(board, Rect2(18, 190, 1568, 518))
+	screen_ribbon(page, "OPCIONES", Rect2(570, 77, 780, 226), 88, true)
+	var i := 0
+	for tab in OPTION_TABS:
+		var tab_id: String = "Tab" + tab.capitalize()
+		var button := make_button(tab_id, OPTION_TABS[tab], select_options_tab.bind(tab))
+		market_place(board, button, Rect2(166 + i * 321, 103, 310, 89))
+		var panel := Control.new()
+		panel.name = tab_id + "Content"
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(paper, panel, Rect2(78, 39, 1412, 440))
+		i += 1
+	var audio := page.find_child("TabSoundContent", true, false) as Control
+	add_volume_option(audio, "Master", "Volumen general", 30)
+	add_volume_option(audio, "Music", "Música", 162)
+	add_volume_option(audio, "SFX", "Efectos", 294)
+	for y in [122, 254]:
+		frontend_line(audio, Vector2(29, y), Vector2(1354, 2))
+	var display := page.find_child("TabVideoContent", true, false) as Control
+	for y in [68, 140, 212, 284, 356]:
+		frontend_line(display, Vector2(29, y), Vector2(1354, 2))
+	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", 0, settings["fullscreen"], set_fullscreen)
 	var sizes := PackedStringArray()
 	for size in WINDOW_RESOLUTIONS:
 		sizes.append("%dx%d" % [size.x, size.y])
-	var selector := market_selector(display, "Resolution", "Resolución de ventana", 87,
+	var selector := market_selector(display, "Resolution", "Resolución de ventana", 72,
 		sizes, settings["resolution"], set_resolution)
 	selector.disabled = settings["fullscreen"]
-	market_selector(display, "ViewMode", "Vista de la arena", 153, PackedStringArray(VIEW_LABELS),
-		VIEW_MODES.find(settings["view"]), set_view_mode)
-	var quality := market_section(board, "Rendimiento", Rect2(84, 604, 900, 224))
-	market_toggle(quality, "VSync", "VSync", Rect2(29, 29, 376, 56),
-		settings["vsync"], set_quality.bind("vsync"))
-	market_toggle(quality, "ScreenShake", "Sacudida de pantalla", Rect2(465, 29, 408, 56),
+	market_selector(display, "FpsLimit", "Límite de FPS", 144, PackedStringArray(["30", "60", "120", "Sin límite"]),
+		FPS_LIMITS.find(settings["fps_limit"]), func(index: int): set_quality(FPS_LIMITS[index], "fps_limit"))
+	market_toggle(display, "VSync", "VSync", 216, settings["vsync"], set_quality.bind("vsync"))
+	market_toggle(display, "ScreenShake", "Sacudida de pantalla", 288,
 		settings["screen_shake"], set_quality.bind("screen_shake"))
-	market_selector(quality, "FpsLimit", "Límite de FPS", 87, PackedStringArray(["30", "60", "120", "Sin límite"]),
-		FPS_LIMITS.find(settings["fps_limit"]), func(i: int): set_quality(FPS_LIMITS[i], "fps_limit"))
 	var labels := PackedStringArray()
 	for preset in Data.EFFECTS_QUALITY:
 		labels.append(preset["label"])
-	market_selector(quality, "EffectsQuality", "Calidad de efectos", 153, labels,
+	market_selector(display, "EffectsQuality", "Calidad de efectos", 360, labels,
 		settings["effects_quality"], set_quality.bind("effects_quality"))
-	var back := make_button("CloseOptions", "Atrás", close_options)
-	market_place(page, back, Rect2(762, 963, 396, 96))
+	var gameplay := page.find_child("TabGameplayContent", true, false) as Control
+	market_selector(gameplay, "ViewMode", "Vista de la arena", 50, PackedStringArray(VIEW_LABELS),
+		VIEW_MODES.find(settings["view"]), set_view_mode)
+	frontend_line(gameplay, Vector2(29, 120), Vector2(1354, 2))
+	var hint := market_label(gameplay, "Acerca la cámara al personaje o encuadra toda la arena.",
+		Rect2(29, 132, 1100, 54), 28, MARKET_INK)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	build_binding_table(page.find_child("TabControlsContent", true, false))
+	selection_button(page, "ResetBindings", "Restablecer", reset_binding_options, Rect2(1390, 971, 362, 82))
+	var back := selection_button(page, "CloseOptions", "Atrás", close_options, Rect2(164, 971, 266, 82))
+	market_label(page, "Los cambios se guardan automáticamente", Rect2(470, 981, 900, 64), 28)
+	select_options_tab("sound")
 	back.grab_focus()
 
 
-func market_toggle(parent: Control, id: String, caption: String, rect: Rect2,
+func select_options_tab(tab: String) -> void:
+	binding_action = &""
+	for key in OPTION_TABS:
+		var id: String = "Tab" + key.capitalize()
+		var active: bool = key == tab
+		var button := screen_ui.find_child(id, true, false) as Button
+		front_button_style(button, "options_tab_active" if active else "options_tab_inactive", 38,
+			MARKET_INK if active else MARKET_CREAM)
+		screen_ui.find_child(id + "Content", true, false).visible = active
+	screen_ui.find_child("ResetBindings", true, false).visible = tab == "controls"
+	refresh_binding_caps()
+
+
+func build_binding_table(parent: Control) -> void:
+	var header := Rect2(836, 0, 420, 58)
+	market_place(parent, make_panel("button_normal"), header)
+	market_label(parent, "JUGADOR 1", header, 33, MARKET_CREAM, true)
+	var i := 0
+	for action in CONTROL_CAPTIONS:
+		var y := 65 + i * 72
+		frontend_line(parent, Vector2(29, y - 2), Vector2(1354, 2))
+		market_field_label(parent, CONTROL_CAPTIONS[action], Rect2(29, y, 740, 66))
+		var key := make_button("Key_" + String(action), "", listen_for_binding.bind(action))
+		key.accessibility_name = CONTROL_CAPTIONS[action]
+		market_place(parent, key, Rect2(956, y + 4, 180, 56))
+		i += 1
+
+
+func listen_for_binding(action: StringName) -> void:
+	binding_action = action
+	refresh_binding_caps()
+
+
+func refresh_binding_caps() -> void:
+	for action in CONTROL_CAPTIONS:
+		var cap := screen_ui.find_child("Key_" + String(action), true, false) as Button
+		var keys := InputMap.action_get_events(action)
+		var listening: bool = action == binding_action
+		cap.text = "PULSA UNA TECLA..." if listening else OS.get_keycode_string(keys[0].keycode).to_upper()
+		cap.tooltip_text = "Tecla alternativa: " + OS.get_keycode_string(keys[1].keycode)
+		var width := 330.0 if listening else 144.0
+		var points := fit_font_size(cap.text, width - 34, 27, 12, cap.get_theme_font("font"))
+		front_button_style(cap, "keycap_listening" if listening else "keycap", points,
+			MARKET_INK if listening else MARKET_CREAM)
+		cap.position.x = 1046.0 - width / 2.0
+		cap.size.x = width
+
+
+func reset_binding_options() -> void:
+	bindings.reset_defaults()
+	binding_action = &""
+	refresh_binding_caps()
+
+
+func market_toggle(parent: Control, id: String, caption: String, y: int,
 		enabled: bool, change: Callable) -> void:
+	market_field_label(parent, caption, Rect2(29, y, 900, 61))
 	var toggle := CheckButton.new()
 	toggle.name = id
-	toggle.text = caption
+	toggle.accessibility_name = caption
+	toggle.text = "SÍ" if enabled else "NO"
+	toggle.toggled.connect(func(value: bool): toggle.text = "SÍ" if value else "NO")
 	toggle.set_pressed_no_signal(enabled)
 	toggle.toggled.connect(change)
 	skin_button(toggle)
 	for mode in ["normal", "hover", "pressed", "hover_pressed"]:
-		toggle.add_theme_stylebox_override(mode, StyleBoxEmpty.new())
-	for mode in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
-		toggle.add_theme_color_override(mode, MARKET_INK)
+		var style := market_flat(MARKET_TEAL.lightened(0.10) if mode == "hover" else MARKET_TEAL, Color("997844"), 3)
+		style.content_margin_left = 18
+		style.content_margin_right = 10
+		toggle.add_theme_stylebox_override(mode, style)
 	var square := '<rect x="2" y="2" width="40" height="40" rx="7" fill="#203b40" stroke="#ad884c" stroke-width="3"/>'
 	toggle.add_theme_icon_override("unchecked", market_control_icon(square, 44, 44))
 	toggle.add_theme_icon_override("checked", market_control_icon(square +
 		'<path d="M10 22l8 8 16-17" fill="none" stroke="#edbd64" stroke-width="5"/>', 44, 44))
 	toggle.add_theme_font_size_override("font_size", 30)
-	market_place(parent, toggle, rect)
+	market_place(parent, toggle, Rect2(1250, y, 133, 61))
 
 
-func market_field_label(parent: Control, caption: String, rect: Rect2) -> void:
-	market_label(parent, caption, rect, 30, MARKET_INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+func market_field_label(parent: Control, caption: String, rect: Rect2, max_points := 36) -> void:
+	var points := fit_font_size(caption.to_upper(), rect.size.x, max_points, 20, parent.get_theme_font("font"))
+	market_label(parent, caption.to_upper(), rect, points, MARKET_INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
 
 func market_selector(parent: Control, id: String, title: String, y: int, choices: PackedStringArray,
@@ -2848,13 +3000,16 @@ func market_selector(parent: Control, id: String, title: String, y: int, choices
 	popup.add_theme_color_override("font_color", MARKET_CREAM)
 	popup.add_theme_color_override("font_hover_color", MARKET_GOLD)
 	popup.add_theme_constant_override("v_separation", 12)
-	market_place(parent, selector, Rect2(465, y, 408, 61))
+	market_place(parent, selector, Rect2(975, y, 408, 61))
 	return selector
 
 
 func add_volume_option(parent: Control, bus: String, caption: String, y: int) -> void:
-	market_field_label(parent, caption, Rect2(29, y, 265, 54))
-	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(792, y, 86, 54), 30, MARKET_INK)
+	var glyph := {"Master": "♪", "Music": "♫", "SFX": "✦"}
+	market_place(parent, make_panel("button_normal"), Rect2(29, y, 64, 54))
+	market_label(parent, glyph[bus], Rect2(29, y, 64, 54), 36, MARKET_GOLD)
+	market_field_label(parent, caption, Rect2(110, y, 349, 54))
+	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(1287, y, 96, 54), 30, MARKET_INK)
 	var slider := HSlider.new()
 	slider.name = bus + "Volume"
 	slider.focus_mode = Control.FOCUS_ALL
@@ -2863,9 +3018,9 @@ func add_volume_option(parent: Control, bus: String, caption: String, y: int) ->
 	slider.max_value = 100.0
 	slider.step = 1.0
 	slider.value = settings[bus]
-	var track := market_flat(MARKET_TEAL, Color("18292c"), 3)
-	track.content_margin_top = 10
-	track.content_margin_bottom = 10
+	var track := market_flat(MARKET_TEAL, Color("8a663a"), 4)
+	track.content_margin_top = 14
+	track.content_margin_bottom = 14
 	var fill := track.duplicate() as StyleBoxFlat
 	fill.bg_color = MARKET_GOLD
 	slider.add_theme_stylebox_override("slider", track)
@@ -2876,7 +3031,7 @@ func add_volume_option(parent: Control, bus: String, caption: String, y: int) ->
 	slider.add_theme_icon_override("grabber_highlight", market_control_icon(knob +
 		'<circle cx="22" cy="22" r="12" fill="none" stroke="#fff0c7" stroke-width="3"/>', 44, 44))
 	slider.add_theme_stylebox_override("focus", market_flat(Color.TRANSPARENT, MARKET_GOLD, 3))
-	market_place(parent, slider, Rect2(301, y + 5, 481, 44))
+	market_place(parent, slider, Rect2(530, y + 5, 728, 44))
 	slider.value_changed.connect(func(value: float):
 		settings[bus] = int(value)
 		percent.text = "%d%%" % int(value)
@@ -2885,6 +3040,7 @@ func add_volume_option(parent: Control, bus: String, caption: String, y: int) ->
 
 
 func close_options() -> void:
+	binding_action = &""
 	if options_from_pause:
 		options_from_pause = false
 		clear_ui()
@@ -3156,6 +3312,179 @@ func show_how_to() -> void:
 	pregame_button(body, "CloseHelp", "Atrás", show_menu).grab_focus()
 
 
+var selected_mode := "short"
+var character_from_mode := false
+
+
+func open_mode_select() -> void:
+	selected_mode = "standard" if rounds_total == Data.MODES["standard"] else "short"
+	show_mode_select()
+
+
+func show_mode_select() -> void:
+	state = "select_mode"
+	var page := selection_page("ELIGE TU MODO", show_menu, "ModeNext", "Siguiente", confirm_mode, true)
+	var grid := selection_grid(page, "ModeGrid", 2, Vector2(506, 270), 68)
+	var extent := Vector2(420, 576)
+	for mode in Data.MODES:
+		var short: bool = mode == "short"
+		var caption := "MODO CORTO" if short else "MODO ESTÁNDAR"
+		var tile := selection_card(grid, mode, extent, choose_mode.bind(mode, grid))
+		tile.accessibility_name = "%s, %d rondas" % [caption, Data.MODES[mode]]
+		var face := tile.get_node("Face") as Control
+		market_place(face, make_panel(), Rect2(6, 7, 408, 563))
+		market_art(face, "Frame", market_texture("lottery_frame"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Emblem", market_texture("frontend/mode_" + mode), Rect2(63, 96, 294, 299))
+		var title := Rect2(42, 41, 336, 70)
+		market_art(face, "Scroll", market_texture("shop/scroll_title"), title).stretch_mode = TextureRect.STRETCH_SCALE
+		market_label(face, caption, title, 41, MARKET_INK, true)
+		var detail := Rect2(37, 384, 346, 132)
+		market_art(face, "ModeDescription", market_texture("shop/scroll_title"), detail).stretch_mode = TextureRect.STRETCH_SCALE
+		market_label(face, "%d RONDAS\n%s" % [Data.MODES[mode],
+			"PARTIDAS RÁPIDAS" if short else "EL RETO COMPLETO"], detail.grow(-10), 34, MARKET_INK, true)
+		var badge := market_art(face, "SelectedBadge", market_texture("shop/gold_button"), Rect2(74, 530, 272, 64))
+		market_label(badge, "SELECCIONADO", Rect2(30, 7, 212, 49), 32, MARKET_INK, true)
+	var footer := screen_parchment(page, Rect2(420, 901, 960, 144))
+	market_label(footer, "¡SOBREVIVE AL MERCADO NOCTURNO Y DERROTA A LAS HORDAS DE ZOMBIS!",
+		Rect2(48, 26, 864, 89), 28, MARKET_INK, true)
+	choose_mode(selected_mode, grid)
+	grid.get_node(selected_mode).grab_focus()
+
+
+func choose_mode(mode: String, grid: GridContainer) -> void:
+	selected_mode = mode
+	select_tile(grid, mode)
+	for tile in grid.get_children():
+		tile.get_node("Face/SelectedBadge").visible = tile.name == mode
+
+
+func confirm_mode() -> void:
+	if set_mode(selected_mode):
+		character_from_mode = true
+		begin_selection()
+
+
+func back_from_character() -> void:
+	if character_from_mode:
+		show_mode_select()
+	else:
+		show_menu()
+
+
+const STATS_ROWS := [
+	["kills_total", "Zombis eliminados", "frontend/enemy_zombie"], ["time_played_s", "Tiempo jugado", "atk_speed"],
+	["longest_survived_s", "Mayor tiempo sobrevivido", "frontend/mode_short"], ["rounds_played", "Rondas jugadas", "melee_dmg"],
+	["rounds_won", "Rondas ganadas", "screens/victory_result"], ["rounds_lost", "Rondas perdidas", "screens/defeat_result"],
+	["damage_dealt", "Daño infligido", "dmg"], ["distance_walked", "Distancia recorrida", "speed"],
+	["coins_earned", "Dinero obtenido", "hud/coin"], ["coins_spent", "Dinero gastado", "coin_gain"],
+	["shop_rerolls", "Rerolls en tienda", "luck"], ["upgrade_rerolls", "Rerolls de mejoras", "xp_gain"],
+]
+
+
+func stats_count(value: int) -> String:
+	var digits := str(value)
+	for i in range(digits.length() - 3, 0, -3):
+		digits = digits.insert(i, " ")
+	return digits
+
+
+func stats_value(key: String, value: Variant) -> String:
+	if key in ["time_played_s", "longest_survived_s"]:
+		var seconds := int(value)
+		@warning_ignore("integer_division")
+		var minutes := seconds / 60
+		@warning_ignore("integer_division")
+		var hours := minutes / 60
+		if key == "time_played_s" or hours > 0:
+			return "%02d:%02d:%02d" % [hours, minutes % 60, seconds % 60]
+		return "%02d:%02d" % [minutes, seconds % 60]
+	if key == "distance_walked":
+		# T28 records arena world units, not a calibrated physical distance.
+		return stats_count(int(value)) + " u"
+	return stats_count(int(value))
+
+
+func stats_page(title: String, back: Callable) -> Panel:
+	var page := market_root(true)
+	var paper := screen_parchment(page, Rect2(160, 230, 1600, 728))
+	screen_ribbon(page, title, Rect2(497, 83, 926, 237), 77, true)
+	selection_button(page, "StatsBack", "Atrás", back, Rect2(164, 975, 268, 82)).grab_focus()
+	frontend_line(paper, Vector2(799, 105), Vector2(2, 529))
+	return paper
+
+
+func show_stats_summary() -> void:
+	state = "stats_summary"
+	var snapshot := stats.snapshot()
+	var paper := stats_page("ESTADÍSTICAS", show_menu)
+	for i in STATS_ROWS.size():
+		var row: Array = STATS_ROWS[i]
+		var x := 91 if i < 6 else 842
+		var y := 116 + (i % 6) * 88
+		var host: Control = paper
+		if i == 0:
+			var button := make_button("KillsDetails", "", show_stats_details)
+			button.accessibility_name = "Zombis eliminados: " + stats_value(row[0], snapshot[row[0]])
+			for part in ["normal", "hover", "pressed"]:
+				button.add_theme_stylebox_override(part, StyleBoxEmpty.new())
+			screen_gold_focus(button)
+			market_place(paper, button, Rect2(x - 4, y, 689, 77))
+			button.grab_focus()
+			host = button
+			x = 4
+			y = 0
+			market_label(host, "›", Rect2(648, 0, 30, 74), 49, MARKET_INK)
+		var icon := market_texture(row[2]) if "/" in row[2] else stat_icon(row[2])
+		market_art(host, "StatIcon", icon, Rect2(x, y + 5, 62, 62))
+		market_field_label(host, row[1], Rect2(x + 76, y, 452, 74))
+		var value := stats_value(row[0], snapshot[row[0]])
+		var area := Rect2(x + 510, y, 136 if i == 0 else 166, 74)
+		var label := market_label(host, value, area, fit_font_size(value, area.size.x, 38, 11, display_font), MARKET_INK, true)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		label.name = row[0]
+		if i % 6 != 5:
+			frontend_line(host, Vector2(x, y + 76), Vector2(675, 2))
+
+
+func show_stats_details() -> void:
+	state = "stats_details"
+	var snapshot := stats.snapshot()
+	var counts: Dictionary = snapshot["kills_by_enemy"]
+	var maximum := 1
+	for count in counts.values():
+		maximum = maxi(maximum, count)
+	var paper := stats_page("ZOMBIS ELIMINADOS", show_stats_summary)
+	var ids := Data.ENEMIES.keys() + Data.BOSSES.keys()
+	for i in ids.size():
+		var id: String = ids[i]
+		var x := 92 if i < 6 else 839
+		var y := 93 + (i % 6) * 92
+		var icon := market_texture("frontend/enemy_" + id)
+		var tile := make_panel("button_normal")
+		market_place(paper, tile, Rect2(x, y + 1, 76, 76))
+		market_art(tile, "EnemyIcon", icon, Rect2(4, 4, 68, 68))
+		var title: String = Data.ENEMIES.get(id, Data.BOSSES.get(id))["name"]
+		market_field_label(paper, title, Rect2(x + 91, y, 425, 42), 30)
+		var value := stats_count(counts[id])
+		var label := market_label(paper, value, Rect2(x + 507, y, 161, 42),
+			fit_font_size(value, 161, 34, 11, display_font), MARKET_INK, true)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var bar := ProgressBar.new()
+		bar.name = "Kills_" + id
+		bar.show_percentage = false
+		bar.max_value = maximum
+		bar.value = counts[id]
+		bar.add_theme_stylebox_override("background", market_flat(Color("8d7959"), MARKET_INK, 2))
+		var fills := [Color("bc5433"), Color("d97b3c"), MARKET_GOLD, Color("a6ad66"), Color("8caa42"), MARKET_GOLD]
+		bar.add_theme_stylebox_override("fill", market_flat(fills[i % fills.size()], MARKET_INK, 2))
+		market_place(paper, bar, Rect2(x + 91, y + 46, 577, 25))
+	var page := paper.get_parent() as Control
+	var total := Rect2(674, 891, 572, 87)
+	market_art(page, "TotalScroll", market_texture("shop/scroll_title"), total).stretch_mode = TextureRect.STRETCH_SCALE
+	var caption := "TOTAL: " + stats_count(snapshot["kills_total"])
+	market_label(page, caption, total.grow(-12), fit_font_size(caption, 460, 51, 13, display_font), MARKET_INK, true).name = "KillsTotal"
+
+
 func begin_selection() -> void:
 	selected_character = ""
 	selected_weapon = ""
@@ -3215,8 +3544,9 @@ func selection_has_art(stems: Array) -> bool:
 	return true
 
 
-func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable) -> Control:
-	var page := market_root()
+func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable,
+		with_stalls := false) -> Control:
+	var page := market_root(with_stalls)
 	screen_ribbon(page, title, Rect2(498, 26, 924, 232), 83, true)
 	selection_button(page, "Back", "Atrás", selection_action("back", back), Rect2(64, 972, 284, 76))
 	selection_button(page, id, caption, selection_action("confirm", forward), Rect2(1410, 958, 446, 94), true)
@@ -3308,7 +3638,7 @@ func selection_fit(label: Label, width: float, points: int, height := 0.0) -> vo
 
 
 func show_market_character_select() -> void:
-	var page := selection_page("ELIGE TU PERSONAJE", show_menu, "Next", "Siguiente", show_weapon_select)
+	var page := selection_page("ELIGE TU PERSONAJE", back_from_character, "Next", "Siguiente", show_weapon_select)
 	var grid := selection_grid(page, "CharacterGrid", 5, Vector2(140, 284), 25)
 	var preview := selection_detail(page, "CharacterPreview", Rect2(342, 739, 1236, 199))
 	preview.set_meta("market_selection", true)
@@ -3376,7 +3706,7 @@ func show_character_select() -> void:
 	if selection_has_art(["lottery_frame"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
 		show_market_character_select()
 		return
-	var vb := selection_layout(1, "Elige tu personaje", show_menu)
+	var vb := selection_layout(1, "Elige tu personaje", back_from_character)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	vb.add_child(row)
@@ -5167,12 +5497,25 @@ func _notification(what: int) -> void:
 
 const ESCAPE_BACK_BUTTONS := {
 	"select_character": "Back", "select_weapon": "Back", "select_danger": "Back",
+	"select_mode": "Back", "stats_summary": "StatsBack", "stats_details": "StatsBack",
 	"options": "CloseOptions", "help": "CloseHelp",
 }
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
+	var key_press: bool = event is InputEventKey and event.pressed and not event.echo
+	if state == "intro" and (key_press or (event is InputEventMouseButton and event.pressed
+			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE])):
+		get_viewport().set_input_as_handled()
+		show_menu()
+		return
+	if not key_press:
+		return
+	if not binding_action.is_empty() and (state == "options" or options_from_pause):
+		get_viewport().set_input_as_handled()
+		if event.keycode == KEY_ESCAPE or bindings.set_key(binding_action, event.keycode):
+			binding_action = &""
+			refresh_binding_caps()
 		return
 	if event.keycode == KEY_F11:
 		set_fullscreen(not settings["fullscreen"])
