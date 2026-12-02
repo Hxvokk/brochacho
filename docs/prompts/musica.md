@@ -201,3 +201,174 @@ back.wav: A short UI cancel sound: a soft descending two-note blip with a light 
 ```
 
 Mientras llegan tus archivos, el juego usa un `assets/audio/sfx/cursor.wav` provisional generado por código (un blip ascendente breve) para que ya se oiga el efecto.
+
+---
+
+# Ronda 5: música del plan de mejoras (nombres y carpetas nuevos)
+
+Esta tanda reemplaza los pedidos anteriores de música (ya no hay que usar los prompts de las rondas 1 a 4). Sigue tu lista del plan de mejoras: cada apartado con su propio tono y sin reciclar prompts.
+
+**Carpeta de destino de TODAS las pistas:** `assets/audio/music/` (formato OGG, 44,1 kHz, mismo nivel entre pistas, por ejemplo -14 LUFS).
+**Sonidos y efectos (WAV, no música):** `assets/audio/sfx/`.
+**Los originales de tus generadores** (si quieres guardarlos en WAV o MP3 antes de convertir): `source_art/audio/` (esa carpeta la creo yo cuando la necesites).
+
+## Qué pista suena y dónde
+
+| Pista | Cuándo suena | Archivo | Tipo |
+|---|---|---|---|
+| Introducción | Cinemática de inicio (parte tranquila) | `music_intro.ogg` | Una vez (~45 s) |
+| Lobby | Menú principal y cómo jugar, continuando la introducción | `music_lobby.ogg` | Bucle (~2 min) |
+| Selección de modo | Pantalla de modo (10 o 20 rondas) | `music_select_mode.ogg` | Bucle (~60 s) |
+| Selección de personaje | Elegir personaje | `music_select_character.ogg` | Bucle (~60 s) |
+| Selección de arma | Elegir arma y picante | `music_select_weapon.ogg` | Bucle (~60 s) |
+| Combate | Rondas normales (5 a 7 temas que rotan) | `music_var1.ogg` … `music_var7.ogg` | Bucle (~90 s) |
+| Jefes | Ronda de jefe (2 por jefe) | `music_boss_carnicero_var1.ogg` y `_var2`, `music_boss_mariachi_var1` y `_var2`, `music_boss_luchador_var1` y `_var2` | Bucle (~90 s) |
+| Menú y opciones | Pausa, opciones y controles | `music_menu.ogg` | Bucle (~60 s) |
+| Victoria | Al ganar | `jingle_victory.ogg` | Una vez (~10 s) |
+| Derrota | Al morir | `jingle_defeat.ogg` | Una vez (~8 s) |
+| Tienda | Sin música | (no lleva archivo) | — |
+
+Si solo hay un archivo de combate (`music_var1.ogg`), suena siempre ese; con varios, el juego elige uno por ronda sin repetir el anterior. Si falta una pista, se usa la genérica o queda en silencio.
+
+**Una nota técnica sobre la introducción y el lobby:** tu propuesta era una sola pista de ~3 minutos que sube poco a poco. Para que el menú no vuelva a empezar «en silencio» cada vez que regresas de otra pantalla, la dividimos en dos archivos del mismo tempo y tonalidad: `music_intro.ogg` (la subida) y `music_lobby.ogg` (el bucle que sostiene el ambiente). Si los generas juntos y los cortas, el empalme es imperceptible.
+
+**Reglas de todos los prompts:** instrumental, sin voces, sin fade-out en los bucles (el final empata con el inicio), con tema oscuro y de mercado nocturno mexicano.
+
+**Prompt negativo (pégalo donde exista el campo de exclusión):**
+```text
+No vocals, no lyrics, no spoken dialogue, no cheerful cartoon music, no generic cinematic trailer music, no chiptune or 8-bit sounds, no fade-out on loops, no long silences, no sudden loud hits in menu tracks.
+```
+
+## 1. Introducción → `music_intro.ogg` (≈45 s, una vez)
+```text
+Short: slow-building cinematic intro, 96 BPM, soft nylon guitar and distant brass drone, deep heartbeat bass drum entering gradually, instrumental.
+A 45-second instrumental intro for a dark Mexican street-food zombie survival game. It starts almost silent and atmospheric: a lone muted nylon guitar note, a low brass drone, wind and faint crowd murmur in a night market. Every 8 bars a new layer enters: hand percussion, a deep guitarrón bass line, then a restrained minor-key trumpet motif. No loud hit at the start. It ends exactly on the downbeat of a steady groove at 96 BPM in A minor, ready to continue into a lobby loop. No vocals.
+```
+
+## 2. Lobby → `music_lobby.ogg` (bucle, ≈2 min)
+```text
+Short: dark mariachi-noir lobby loop, 96 BPM, A minor, steady groove, nylon guitar, guitarrón, hand percussion, muted trumpet, instrumental.
+A 2-minute seamless instrumental loop that continues from a slow-building intro at 96 BPM in A minor. A steady, confident groove with fingerpicked nylon guitar, deep guitarrón bass, congas and a light shaker, and a recurring muted-trumpet melody that evolves every 16 bars (subtle variations in instrumentation so it never feels repetitive over several minutes). Warm but dark, inviting, never aggressive. The last bar leads naturally back to the first bar. No vocals, no fade-out.
+```
+
+## 3. Selección de modo → `music_select_mode.ogg` (≈60 s)
+Las tres pistas de selección comparten **tempo (88 BPM) y tonalidad (D menor)**, para que el cambio entre pantallas sea suave. Cambia solo la instrumentación.
+```text
+Short: calm lo-fi cantina, 88 BPM, D minor, soft nylon guitar, brushed drums, warm upright bass, instrumental loop.
+A calm 60-second instrumental loop at 88 BPM in D minor for a mode-selection menu: soft fingerpicked nylon guitar, brushed drums, warm upright bass, a faint vibraphone shimmer. Relaxed and unhurried, no peaks, no strong lead melody. Seamless loop, no vocals, no fade-out.
+```
+
+## 4. Selección de personaje → `music_select_character.ogg` (≈60 s)
+```text
+Short: calm lo-fi cantina variation, 88 BPM, D minor, nylon guitar with marimba, brushed drums, upright bass, instrumental loop.
+The same calm feel as a lo-fi cantina track at 88 BPM in D minor, but a slightly warmer variation for a character-selection menu: nylon guitar playing a gentle theme with a soft marimba doubling it, brushed drums, upright bass, a touch of accordion pad. Light and inviting with no aggressive peaks. 60 seconds, seamless loop, no vocals, no fade-out.
+```
+
+## 5. Selección de arma y picante → `music_select_weapon.ogg` (≈60 s)
+```text
+Short: calm lo-fi cantina variation with a bit more tension, 88 BPM, D minor, muted guitar, rim clicks, upright bass, instrumental loop.
+A third calm variation at 88 BPM in D minor with slightly more focus and anticipation for choosing weapons and difficulty: muted palm-muted guitar pattern, soft rim-click percussion, upright bass, a low string pad, a short repeating motif every 4 bars. Still restrained, no loud hits. 60 seconds, seamless loop, no vocals, no fade-out.
+```
+
+## 6. Combate → `music_var1.ogg` … `music_var7.ogg` (≈90 s cada una)
+Pide 5 a 7 temas de acción con ritmo constante y energía de supervivencia. Todos a **128 a 145 BPM**, graves marcados, distintos entre sí en género. Cada prompt va a un archivo.
+
+**`music_var1.ogg`: cumbia-punk**
+```text
+Short: cumbia punk combat loop, 140 BPM, distorted bass riff, güiro, driving drums, short accordion stabs, instrumental.
+A 90-second seamless instrumental combat loop at 140 BPM in E minor: fast cumbia-punk with a heavy distorted bass riff, a cumbia güiro pattern, driving drums and short accordion stabs on the off-beats. Relentless survival energy, steady intensity, no breakdowns. No vocals, no fade-out.
+```
+**`music_var2.ogg`: guarachero tribal**
+```text
+Short: tribal guarachero combat loop, 132 BPM, tribal drums, sub bass, aggressive synth riff, instrumental.
+A 90-second seamless instrumental combat loop at 132 BPM in F# minor in tribal guarachero style: layered tribal drums and congas, heavy sub-bass, a repeating aggressive synth riff every 2 bars, whistle stabs. Hypnotic and relentless. No vocals, no fade-out.
+```
+**`music_var3.ogg`: thrash-surf**
+```text
+Short: dark thrash surf combat loop, 150 BPM, fast reverb guitar, punchy bass, snare-heavy drums, instrumental.
+A 90-second seamless instrumental combat loop at 150 BPM in B minor: dark thrash-surf rock with a fast double-picked reverb guitar melody, punchy overdriven bass and snare-heavy drums, an occasional mariachi-trumpet stab. Chase-in-the-desert energy. No vocals, no fade-out.
+```
+**`music_var4.ogg`: norteño industrial**
+```text
+Short: industrial norteño combat loop, 135 BPM, accordion riff, bajo sexto, hard kick, instrumental.
+A 90-second seamless instrumental combat loop at 135 BPM in G minor: industrial norteño with a gritty accordion riff, bajo sexto rhythm, a hard four-on-the-floor kick and metallic percussion hits. Heavy and mechanical, steady intensity. No vocals, no fade-out.
+```
+**`music_var5.ogg`: funk-metal**
+```text
+Short: funk metal combat loop, 128 BPM, slap bass, wah guitar riffs, horn hits, tight drums, instrumental.
+A 90-second seamless instrumental combat loop at 128 BPM in D minor: funk-metal with groovy slap bass, heavy wah guitar riffs, punchy horn section hits and tight drums. Cocky, dangerous and driving. No vocals, no fade-out.
+```
+**`music_var6.ogg`: mariachi-ska**
+```text
+Short: mariachi ska combat loop, 142 BPM, upstroke guitar, trumpets and trombone, punk drums, instrumental.
+A 90-second seamless instrumental combat loop at 142 BPM in A minor: mariachi ska with fast guitar upstrokes, trumpet and trombone melody lines, a bouncing walking bass and a fast punk drum beat. Frantic but catchy. No vocals, no fade-out.
+```
+**`music_var7.ogg`: trap-cumbia oscura**
+```text
+Short: dark trap cumbia combat loop, 138 BPM, 808 bass, rolling hi-hats, accordion hook, instrumental.
+A 90-second seamless instrumental combat loop at 138 BPM in C minor: dark trap-cumbia with a huge 808 bass line, rolling hi-hats, cumbia percussion and a haunting accordion hook. Hypnotic and heavy. No vocals, no fade-out.
+```
+
+## 7. Jefes → 2 pistas por jefe
+Cada jefe tiene dos enfoques: la `_var1` es **pesada y tensa**, la `_var2` es **frenética, de presión máxima**.
+
+**Carnicero** (brutal, lento, pesado) → `music_boss_carnicero_var1.ogg` y `music_boss_carnicero_var2.ogg`
+```text
+var1: Short: crushing slaughterhouse march, 90 BPM, down-tuned guitar, tuba, anvil and cleaver percussion, instrumental. A 90-second seamless instrumental boss loop at 90 BPM in C minor: a slow, crushing industrial march with down-tuned guitar riff, low tuba, anvil and meat-cleaver percussion hits and dissonant brass stabs. Menacing, heavy, relentless. No vocals, no fade-out.
+```
+```text
+var2: Short: frantic butcher chase, 150 BPM, distorted bass, double-kick drums, brass stabs, metallic percussion, instrumental. A 90-second seamless instrumental boss loop at 150 BPM in C minor: the same slaughterhouse world but at maximum pressure, with a fast distorted bass riff, double-kick drums, shrill brass stabs and rapid metallic chops. Chaotic and relentless. No vocals, no fade-out.
+```
+
+**Mariachi Zombi** (ataque musical, radial y espiral) → `music_boss_mariachi_var1.ogg` y `music_boss_mariachi_var2.ogg`
+```text
+var1: Short: macabre mariachi with pipe organ, 120 BPM, trumpets, violins, church organ, heavy drums, instrumental. A 90-second seamless instrumental boss loop at 120 BPM in E minor: a danse macabre played by an undead mariachi band, with a slow minor-key trumpet melody, tremolo violins, a church pipe organ holding dark chords and heavy drums. Theatrical, gothic and tense. No vocals, no fade-out.
+```
+```text
+var2: Short: frantic mariachi ska-metal, 175 BPM, fast trumpets, violins, distorted guitars, punk drums, instrumental. A 90-second seamless instrumental boss loop at 175 BPM in E minor: frantic mariachi with fast trumpet runs, tremolo violins, distorted guitars doubling the melody and punk drums. A cursed fiesta at full speed. No vocals, no fade-out.
+```
+
+**Luchador Zombi** (salto, embestidas, espectáculo) → `music_boss_luchador_var1.ogg` y `music_boss_luchador_var2.ogg`
+```text
+var1: Short: grinding wrestling-ring theme, 100 BPM, heavy riff, stomping drums, brass hits, organ, instrumental. A 90-second seamless instrumental boss loop at 100 BPM in D minor: a heavy ring-entrance march with a grinding guitar riff, stomping drums, brass hits and a menacing organ. Showy and dangerous. No vocals, no fade-out.
+```
+```text
+var2: Short: hard techno wrestling, 158 BPM, pounding kick, distorted acid bass, trumpet stabs, snare rolls, instrumental. A 90-second seamless instrumental boss loop at 158 BPM in D minor: hard techno with a pounding kick, distorted acid-style bass, aggressive Mexican trumpet stabs, rising snare rolls every 8 bars and metallic bell-like hits. Relentless. No vocals, no fade-out.
+```
+
+## 8. Menú y opciones → `music_menu.ogg` (≈60 s)
+```text
+Short: ambient lo-fi bolero for settings menus, 78 BPM, soft nylon guitar, marimba, soft pad, instrumental loop.
+A calm, discreet 60-second instrumental loop at 78 BPM in G minor for pause, options and keybind screens: soft nylon guitar chords, a gentle marimba, a quiet low pad and brushed percussion. Very low intensity, no sudden hits, no strong lead melody, so it never competes with reading menus or hearing test sounds. Seamless loop, no vocals, no fade-out.
+```
+
+## 9. Victoria → `jingle_victory.ogg` (una vez, ≈10 s)
+```text
+Short: heroic mariachi victory fanfare, trumpets, guitarrón, guitar, snare roll to a big final chord, 10 seconds, no loop.
+A 10-second victory stinger for a zombie survival game: a bright, heroic mariachi fanfare with a rising trumpet melody over strummed guitars and guitarrón, a snare roll leading to a big final chord with a cymbal crash and a short ringing tail. Proud and celebratory. Starts immediately, ends on a clear final chord. No vocals, not a loop.
+```
+
+## 10. Derrota → `jingle_defeat.ogg` (una vez, ≈8 s)
+```text
+Short: somber defeat stinger, descending trumpet, low tuba, slow guitar strum, deep drum, 8 seconds, no loop.
+An 8-second defeat stinger: a slow mournful descending muted-trumpet phrase in a minor key, a low tuba note, a final slow guitar strum and a deep drum hit, then a short decaying tail. Dark and dramatic, not comedic. Starts immediately, ends on a clear final note. No vocals, not a loop.
+```
+
+## Lista de control
+
+| Archivo | Hecho |
+|---|---|
+| `assets/audio/music/music_intro.ogg` | ⏳ |
+| `assets/audio/music/music_lobby.ogg` | ⏳ |
+| `assets/audio/music/music_select_mode.ogg` | ⏳ |
+| `assets/audio/music/music_select_character.ogg` | ⏳ |
+| `assets/audio/music/music_select_weapon.ogg` | ⏳ |
+| `assets/audio/music/music_var1.ogg` a `music_var7.ogg` (5 a 7) | ⏳ |
+| `assets/audio/music/music_boss_carnicero_var1.ogg`, `_var2.ogg` | ⏳ |
+| `assets/audio/music/music_boss_mariachi_var1.ogg`, `_var2.ogg` | ⏳ |
+| `assets/audio/music/music_boss_luchador_var1.ogg`, `_var2.ogg` | ⏳ |
+| `assets/audio/music/music_menu.ogg` | ⏳ |
+| `assets/audio/music/jingle_victory.ogg` | ⏳ |
+| `assets/audio/music/jingle_defeat.ogg` | ⏳ |
+
+**Nota:** `music_intro` todavía no está en el código (llega con la cinemática de inicio). Los demás nombres ya los reconoce el juego. Los jingles se buscan en la misma carpeta de música.
