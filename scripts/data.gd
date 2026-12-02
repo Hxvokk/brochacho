@@ -256,12 +256,18 @@ const ENEMIES := {
 const LEGACY_BOSS := {"name": "Zombi Carnicero", "hp": 900.0, "speed": 60.0, "dmg": 15, "size": 44.0, "coin": 40, "xp": 25}
 
 const ENEMY_BULLET_CAP := 96
+const EFFECTS_QUALITY := [
+	{"label": "Bajo", "particles": 60, "trails": 16, "confetti": 12, "explosion_details": false, "damage_life": 0.5},
+	{"label": "Medio", "particles": 120, "trails": 32, "confetti": 24, "explosion_details": true, "damage_life": 1.0},
+	{"label": "Alto", "particles": 200, "trails": 48, "confetti": 32, "explosion_details": true, "damage_life": 1.0},
+]
+
 const BOSSES := {
-	"boss": {"name": "Zombi Carnicero", "hp": 2020.0, "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
+	"boss": {"name": "Zombi Carnicero", "music": "music_boss_carnicero", "hp": 2020.0, "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
 		"moves": ["charge", "cleaver"], "recover": 1.05, "summon_period": 8.0},
-	"mariachi": {"name": "Mariachi Zombi", "hp": 1880.0, "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
+	"mariachi": {"name": "Mariachi Zombi", "music": "music_boss_mariachi", "hp": 1880.0, "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
 		"moves": ["radial", "spiral", "triple"], "recover": 0.9, "kite": 168.0},
-	"luchador": {"name": "Luchador Zombi", "hp": 2090.0, "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
+	"luchador": {"name": "Luchador Zombi", "music": "music_boss_luchador", "hp": 2090.0, "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
 		"moves": ["jump", "rush"], "recover": 1.20},
 }
 

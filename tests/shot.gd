@@ -7,6 +7,7 @@ var failures := 0
 # --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --ui captures menu, options, help, pause and the three selection screens at both sizes.
+# BROCHACHO_OPTIONS_CAPTURES_ONLY=1 limits --ui to Options and its open FPS dropdown.
 # --props-telegraph captures the green warnings alongside one revealed prop.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
 # --shop captures the full shop on the secondary tab at both sizes.
@@ -318,6 +319,7 @@ func snap_ui(m) -> void:
 	m.best = 0
 	m.set_process(false)
 	m.settings["fullscreen"] = false
+	var options_only := OS.get_environment("BROCHACHO_OPTIONS_CAPTURES_ONLY") == "1"
 	for index in [2, 0]:
 		var target := Vector2i(1920, 1080) if index == 2 else Vector2i(1280, 720)
 		m.settings["resolution"] = index
@@ -325,6 +327,15 @@ func snap_ui(m) -> void:
 		# For captures, request the exact framebuffer even when the desktop work area is smaller.
 		root.size = target
 		m.show_menu()
+		if options_only:
+			m.show_options()
+			var size_name := "Large" if index == 2 else "Small"
+			await snap("Options" + size_name, target)
+			var fps := m.ui.find_child("FpsLimit", true, false) as OptionButton
+			fps.show_popup()
+			await snap("OptionsPopup" + size_name, target)
+			fps.get_popup().hide()
+			continue
 		for digit in range(1, 6):
 			await check_badge_ink(target, digit)
 			if digit in [1, 3]:
@@ -353,6 +364,8 @@ func snap_ui(m) -> void:
 		m.set_run_paused(true)
 		await snap("ui_pause_%d" % target.y, target)
 		await snap_selection(m, target)
+	if options_only:
+		return
 	var large := Vector2i(2240, 1260)
 	root.size = large
 	m.show_how_to()

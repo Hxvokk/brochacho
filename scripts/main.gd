@@ -34,7 +34,12 @@ var music_plays := 0         # number of track switches (no needless restarts)
 var music_rng := RandomNumberGenerator.new()
 var music_tween: Tween
 const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
-const MUSIC_STEMS := ["music", "music_lobby", "music_select", "music_menu", "music_boss"] + JINGLE_STEMS
+const SELECTION_MUSIC := {"select_mode": "music_select_mode",
+	"select_character": "music_select_character", "select_weapon": "music_select_weapon",
+	"select_danger": "music_select_weapon"}
+const MUSIC_STEMS := ["music", "music_lobby", "music_select", "music_menu", "music_boss",
+	"music_select_mode", "music_select_character", "music_select_weapon",
+	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
 const MUSIC_VOLUME_DB := -10.0
 const SFX_BASE_DB := -11.0   # base level of every effect; music sits above it so combat noise never buries it
@@ -49,6 +54,9 @@ var sfx_last_ms := {}
 var sfx_counts := {}         # name -> number of plays that started (tests)
 const MUSIC_FADE_TIME := 0.6
 var settings_path := "user://settings.cfg"
+const AUDIO_BUSES := ["Master", "Music", "SFX"]
+const FPS_LIMITS := [30, 60, 120, 0]
+const PERFORMANCE_DEFAULTS := {"vsync": true, "fps_limit": 0, "screen_shake": true, "effects_quality": 2}
 var settings := {}
 var options_from_pause := false
 var ui_theme: Theme
@@ -118,13 +126,11 @@ const IMPACT_TIME := 0.12
 const HIT_GREEN := Color("999a60")
 const HIT_RED := Color("98574d")
 const SHAKE_TIME := 0.20
-const PARTICLE_CAP := 200
 const FX_CAP := 64
 const WEAPON_SIZE := 48.0
 const MUZZLE_DISTANCE := 25.0
 const SHOT_ALIGN_TIME := 0.10
 const TAMAL_ICON_SIZE := 36.0
-const TRAIL_DRAW_CAP := 48
 const FX_FILES := {"slash": "slash_6f.png", "muzzle": "muzzle_4f.png",
 	"impact": "impact_5f.png", "explosion": "explosion_6f.png", "trail": "trail.png"}
 var slash_points := PackedVector2Array()
@@ -258,6 +264,7 @@ func setup_audio() -> void:
 		if AudioServer.get_bus_index(bus) == -1:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
 	for n in SFX_NAMES:
 		var path := "res://assets/audio/%s.wav" % n
 		if ResourceLoader.exists(path):
@@ -352,24 +359,31 @@ func configure_music_loop(stream: AudioStream, loop := true) -> void:
 
 
 func desired_music_stem() -> String:
+	if SELECTION_MUSIC.has(state):
+		return SELECTION_MUSIC[state]
 	match state:
 		"menu", "help": return "music_lobby"
-		"select_character", "select_weapon", "select_danger": return "music_select"
 		"options": return "music_menu"
 		"over": return "jingle_victory" if won else "jingle_defeat"
 		"wave":
 			if paused:
 				return "music_menu"
 			if not run.is_empty():
-				return "music_boss" if run["wave"] == Data.WAVES else "music"
+				if run["wave"] == Data.WAVES:
+					return Data.BOSSES.get(run.get("boss", ""), {}).get("music", "music_boss")
+				return "music"
 	return ""
 
 
 func resolve_music_stem(stem: String) -> String:
 	if not music_catalog.get(stem, []).is_empty():
 		return stem
-	if stem == "music_boss" and not music_catalog.get("music", []).is_empty():
-		return "music"
+	if stem in SELECTION_MUSIC.values():
+		return resolve_music_stem("music_select")
+	if stem.begins_with("music_boss_"):
+		return resolve_music_stem("music_boss")
+	if stem == "music_boss":
+		return resolve_music_stem("music")
 	return ""
 
 
@@ -441,19 +455,31 @@ func load_settings() -> void:
 		"danger": danger,
 		"resolution": resolution,
 		"view": view,
-		"Music": clampi(int(cfg.get_value("audio", "music", 100)), 0, 100),
-		"SFX": clampi(int(cfg.get_value("audio", "sfx", 100)), 0, 100),
 		"fullscreen": cfg.get_value("display", "fullscreen", false) == true,
 	}
-	for bus in ["Music", "SFX"]:
+	for bus in AUDIO_BUSES:
+		var value: Variant = cfg.get_value("audio", bus.to_lower(), 100)
+		settings[bus] = int(clampf(value, 0, 100)) if (value is int or value is float) and is_finite(value) else 100
 		apply_volume(bus)
+	for key in PERFORMANCE_DEFAULTS:
+		var fallback: Variant = PERFORMANCE_DEFAULTS[key]
+		var value: Variant = cfg.get_value("performance", key, fallback)
+		var valid := typeof(value) == typeof(fallback)
+		if key == "fps_limit":
+			valid = valid and value in FPS_LIMITS
+		elif key == "effects_quality":
+			valid = valid and value >= 0 and value < Data.EFFECTS_QUALITY.size()
+		settings[key] = value if valid else fallback
 	apply_fullscreen()
+	apply_quality()
 
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("audio", "music", settings["Music"])
-	cfg.set_value("audio", "sfx", settings["SFX"])
+	for bus in AUDIO_BUSES:
+		cfg.set_value("audio", bus.to_lower(), settings[bus])
+	for key in PERFORMANCE_DEFAULTS:
+		cfg.set_value("performance", key, settings[key])
 	cfg.set_value("display", "fullscreen", settings["fullscreen"])
 	cfg.set_value("display", "resolution", settings["resolution"])
 	cfg.set_value("display", "view", settings["view"])
@@ -468,6 +494,31 @@ func apply_volume(bus: String) -> void:
 	var percent: int = settings[bus]
 	AudioServer.set_bus_mute(index, percent == 0)
 	AudioServer.set_bus_volume_db(index, linear_to_db(maxi(1, percent) / 100.0))
+
+
+func vsync_mode() -> DisplayServer.VSyncMode:
+	return DisplayServer.VSYNC_ENABLED if settings["vsync"] else DisplayServer.VSYNC_DISABLED
+
+
+func effective_effects() -> Dictionary:
+	return Data.EFFECTS_QUALITY[settings["effects_quality"]]
+
+
+func apply_quality() -> void:
+	Engine.max_fps = settings["fps_limit"]
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_vsync_mode(vsync_mode())
+	if run.has("particles"):
+		var particles: Array = run["particles"]
+		if particles.size() > effective_effects()["particles"]:
+			particles.resize(effective_effects()["particles"])
+	queue_redraw()
+
+
+func set_quality(value: Variant, key: String) -> void:
+	settings[key] = value
+	apply_quality()
+	save_settings()
 
 
 func apply_fullscreen() -> void:
@@ -940,6 +991,8 @@ func tamal_count() -> int:
 
 
 func add_floater(pos: Vector2, caption: String, kind := "damage", life := 0.6) -> void:
+	if kind in ["damage", "crit"]:
+		life *= effective_effects()["damage_life"]
 	var entries: Array = run["floaters"]
 	if entries.size() >= FLOATER_CAP:
 		entries.pop_front()
@@ -1204,7 +1257,7 @@ func emit_impact_sprite(pos: Vector2, crit: bool) -> void:
 func emit_hit_sparks(pos: Vector2, enemy_id: int, count := 4, color := HIT_GREEN, bright := false) -> void:
 	var particles: Array = run["particles"]
 	var phase: float = enemy_id * 2.4 + run["visual_t"] * 13.0
-	for i in mini(count, PARTICLE_CAP - particles.size()):
+	for i in mini(count, effective_effects()["particles"] - particles.size()):
 		var vel := Vector2.from_angle(phase + i * TAU / count) * (45.0 + i * 11.0)
 		var life := IMPACT_TIME if bright else 0.15
 		var tint := HIT_RED if not bright and i % 2 == 1 else color
@@ -1236,6 +1289,8 @@ func advance_combat_visuals(dt: float) -> void:
 
 
 func shake_offset() -> Vector2:
+	if not settings["screen_shake"]:
+		return Vector2.ZERO
 	var strength: float = run["shake"] / SHAKE_TIME
 	var t: float = run["visual_t"] * 95.0
 	return Vector2(sin(t), cos(t * 1.31)) * (3.0 * strength)
@@ -2626,23 +2681,53 @@ func show_options() -> void:
 		state = "options"
 	var page := market_root()
 	var board := make_panel()
-	market_place(page, board, Rect2(426, 198, 1068, 778))
+	market_place(page, board, Rect2(426, 123, 1068, 873))
 	var paper := Panel.new()
 	paper.add_theme_stylebox_override("panel", market_flat(Color("e6cea1"), Color("ad884c"), 3))
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	market_place(board, paper, Rect2(33, 34, 1002, 710))
-	var plaque := Rect2(696, 135, 528, 119)
+	market_place(board, paper, Rect2(33, 34, 1002, 805))
+	var plaque := Rect2(696, 64, 528, 119)
 	market_place(page, make_panel("button_normal"), plaque)
 	market_label(page, "✦  OPCIONES  ✦", plaque, 72, MARKET_GOLD, true)
-	var audio := market_section(board, "AUDIO", Rect2(84, 136, 900, 208))
-	add_volume_option(audio, "Music", "Música", 44)
-	add_volume_option(audio, "SFX", "Efectos", 121)
-	var display := market_section(board, "PANTALLA", Rect2(84, 394, 900, 282))
+	var audio := market_section(board, "AUDIO", Rect2(84, 102, 900, 204))
+	add_volume_option(audio, "Master", "Volumen general", 31)
+	add_volume_option(audio, "Music", "Música", 85)
+	add_volume_option(audio, "SFX", "Efectos", 139)
+	var display := market_section(board, "PANTALLA", Rect2(84, 343, 900, 224))
+	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", Rect2(29, 29, 842, 56),
+		settings["fullscreen"], set_fullscreen)
+	var sizes := PackedStringArray()
+	for size in WINDOW_RESOLUTIONS:
+		sizes.append("%dx%d" % [size.x, size.y])
+	var selector := market_selector(display, "Resolution", "Resolución de ventana", 87,
+		sizes, settings["resolution"], set_resolution)
+	selector.disabled = settings["fullscreen"]
+	market_selector(display, "ViewMode", "Vista de la arena", 153, PackedStringArray(VIEW_LABELS),
+		VIEW_MODES.find(settings["view"]), set_view_mode)
+	var quality := market_section(board, "Rendimiento", Rect2(84, 604, 900, 224))
+	market_toggle(quality, "VSync", "VSync", Rect2(29, 29, 376, 56),
+		settings["vsync"], set_quality.bind("vsync"))
+	market_toggle(quality, "ScreenShake", "Sacudida de pantalla", Rect2(465, 29, 408, 56),
+		settings["screen_shake"], set_quality.bind("screen_shake"))
+	market_selector(quality, "FpsLimit", "Límite de FPS", 87, PackedStringArray(["30", "60", "120", "Sin límite"]),
+		FPS_LIMITS.find(settings["fps_limit"]), func(i: int): set_quality(FPS_LIMITS[i], "fps_limit"))
+	var labels := PackedStringArray()
+	for preset in Data.EFFECTS_QUALITY:
+		labels.append(preset["label"])
+	market_selector(quality, "EffectsQuality", "Calidad de efectos", 153, labels,
+		settings["effects_quality"], set_quality.bind("effects_quality"))
+	var back := make_button("CloseOptions", "Atrás", close_options)
+	market_place(page, back, Rect2(762, 963, 396, 96))
+	back.grab_focus()
+
+
+func market_toggle(parent: Control, id: String, caption: String, rect: Rect2,
+		enabled: bool, change: Callable) -> void:
 	var toggle := CheckButton.new()
-	toggle.name = "Fullscreen"
-	toggle.text = "Pantalla completa (F11)"
-	toggle.set_pressed_no_signal(settings["fullscreen"])
-	toggle.toggled.connect(set_fullscreen)
+	toggle.name = id
+	toggle.text = caption
+	toggle.set_pressed_no_signal(enabled)
+	toggle.toggled.connect(change)
 	skin_button(toggle)
 	for mode in ["normal", "hover", "pressed", "hover_pressed"]:
 		toggle.add_theme_stylebox_override(mode, StyleBoxEmpty.new())
@@ -2653,18 +2738,7 @@ func show_options() -> void:
 	toggle.add_theme_icon_override("checked", market_control_icon(square +
 		'<path d="M10 22l8 8 16-17" fill="none" stroke="#edbd64" stroke-width="5"/>', 44, 44))
 	toggle.add_theme_font_size_override("font_size", 30)
-	market_place(display, toggle, Rect2(29, 37, 842, 56))
-	var sizes := PackedStringArray()
-	for size in WINDOW_RESOLUTIONS:
-		sizes.append("%dx%d" % [size.x, size.y])
-	var selector := market_selector(display, "Resolution", "Resolución de ventana", 110,
-		sizes, settings["resolution"], set_resolution)
-	selector.disabled = settings["fullscreen"]
-	market_selector(display, "ViewMode", "Vista de la arena", 191, PackedStringArray(VIEW_LABELS),
-		VIEW_MODES.find(settings["view"]), set_view_mode)
-	var back := make_button("CloseOptions", "Atrás", close_options)
-	market_place(page, back, Rect2(762, 911, 396, 96))
-	back.grab_focus()
+	market_place(parent, toggle, rect)
 
 
 func market_field_label(parent: Control, caption: String, rect: Rect2) -> void:
@@ -2704,7 +2778,7 @@ func market_selector(parent: Control, id: String, title: String, y: int, choices
 
 
 func add_volume_option(parent: Control, bus: String, caption: String, y: int) -> void:
-	market_field_label(parent, caption, Rect2(29, y, 230, 54))
+	market_field_label(parent, caption, Rect2(29, y, 265, 54))
 	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(792, y, 86, 54), 30, MARKET_INK)
 	var slider := HSlider.new()
 	slider.name = bus + "Volume"
@@ -4614,7 +4688,7 @@ const RESULT_EMBLEMS := ["screens/resultado_derrota", "screens/resultado_victori
 
 
 class ResultConfetti extends Control:
-	const CAP := 32
+	var cap: int
 	const PALETTE := [Color("e7ad4d"), Color("b74e45"), Color("68a092"), Color("e3cf83")]
 	var papers := PackedVector4Array()
 	var elapsed := 0.0
@@ -4622,8 +4696,8 @@ class ResultConfetti extends Control:
 	func _ready() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 3801
-		papers.resize(CAP)
-		for i in CAP:
+		papers.resize(cap)
+		for i in cap:
 			papers[i] = Vector4(rng.randf_range(0, Data.W), rng.randf_range(0, Data.H),
 				rng.randf_range(25, 68), rng.randf_range(-PI, PI))
 
@@ -4678,6 +4752,7 @@ func show_over() -> void:
 		result_light(page, Rect2(18, 176, 864, 904), Color("ffbd5370"))
 		var confetti := ResultConfetti.new()
 		confetti.name = "ResultConfetti"
+		confetti.cap = effective_effects()["confetti"]
 		confetti.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		market_place(page, confetti, Rect2(Vector2.ZERO, page.size))
 	build_result_card(page, trophy if won else skull)
@@ -5671,7 +5746,7 @@ func draw_fx_frame(key: String, pos: Vector2, angle: float, rect: Rect2,
 
 
 func projectile_trail_rect(vel: Vector2, age: float, width: float, index: int) -> Rect2:
-	if index >= TRAIL_DRAW_CAP:
+	if index >= effective_effects()["trails"]:
 		return Rect2()
 	var length := minf(60.0, vel.length() * minf(age, 0.065))
 	return Rect2(-length, -width, length, 2.0 * width)
@@ -5696,7 +5771,7 @@ func draw_projectile(b: Dictionary, offset: Vector2, index: int) -> void:
 			draw_world_local(pos, vel.angle())
 			draw_texture_rect(fx_art["trail"]["texture"], rect, false, Color(color.lerp(Color.WHITE, 0.65), 0.68 * fade))
 			draw_world_local()
-	else:
+	elif index < effective_effects()["trails"]:
 		var trail := dir * minf(length, vel.length() * minf(age, 0.025))
 		draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38), width, true)
 	if w.get("returns", false):
@@ -6065,12 +6140,14 @@ func _draw() -> void:
 		else:
 			var radius: float = f["r"] * lerpf(0.22, 1.0, 1.0 - al * al)
 			var color: Color = f["color"]
-			if f.get("dark", false):
+			var details: bool = f["kind"] != "boom" or effective_effects()["explosion_details"]
+			if details and f.get("dark", false):
 				for i in 3:
 					var drift := Vector2.from_angle(i * TAU / 3.0) * radius * 0.27
 					draw_circle(pos + drift, radius * (0.37 + 0.04 * i), Color(0.14, 0.10, 0.10, al * 0.50), true, -1.0, true)
 			draw_circle(pos, radius, Color(color, al * 0.85), false, 3.0 * al + 1.0, true)
-			draw_circle(pos, radius * 0.80, Color(color.lerp(Color.WHITE, 0.6), al * 0.30), false, 2.0, true)
+			if details:
+				draw_circle(pos, radius * 0.80, Color(color.lerp(Color.WHITE, 0.6), al * 0.30), false, 2.0, true)
 
 	var p: Dictionary = run["p"]
 	var cid: String = run["ch"]["id"]

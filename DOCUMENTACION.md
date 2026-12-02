@@ -161,12 +161,26 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Motor:** Godot Engine 4.7.2 estable (versión estándar, sin .NET).
 - **Lenguaje:** GDScript.
 - **Recursos gráficos:** sprites de personajes y enemigos generados con IA (ChatGPT) por el equipo, recortados y reducidos con `tools/prepare_sprites.py` (Python + Pillow). Las fichas doradas se dibujan por código. Los 40 iconos de armas se exportan con `tools/make_icons.py`; si falta un PNG, el juego usa el emoji.
-- **Música** (bus Música): coloca las pistas en `assets/audio/`, como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var8`. Por nombre se prefiere OGG, luego MP3, luego WAV. Godot las importa y el juego las descubre al iniciar; no hay que cambiar código. Si falta una pista, hay silencio, salvo la ronda 10, que puede usar `music` si falta `music_boss`.
-  - `music_lobby`: menú de inicio y Cómo jugar.
-  - `music_select`: selección de personaje, arma y picante. Moverse entre pantallas que comparten pista no la reinicia.
-  - `music_menu`: pausa y opciones desde cualquier origen. Al reanudar vuelve a empezar la música de combate.
-  - `music`: rondas 1–9; `music_boss`: ronda 10. Tienda y subida de nivel: silencio.
-  - `jingle_defeat` y `jingle_victory`: suenan una sola vez al perder o ganar y reemplazan el pitido correspondiente si están disponibles. La pantalla queda en silencio al terminar el jingle.
+- **Música** (bus Música): coloca las pistas en `assets/audio/` como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var8`. Godot las descubre al iniciar. Por nombre se prefiere OGG, luego MP3, luego WAV. El combate y los jefes eligen al azar al empezar cada ronda sin repetir el último archivo del mismo grupo si hay alternativas. Al cambiar de pista entre pantallas se hace un fundido; si la pista efectiva es la misma, no se reinicia.
+
+  | Pantalla | Grupo de pistas | Alternativa si falta |
+  |---|---|---|
+  | Inicio y Cómo jugar | `music_lobby` | Silencio |
+  | Selección de modo (reservada; aún no hay pantalla) | `music_select_mode` | `music_select` |
+  | Selección de personaje | `music_select_character` | `music_select` |
+  | Selección de arma y Picante | `music_select_weapon` | `music_select` |
+  | Selección: grupo compartido | `music_select` | Silencio |
+  | Pausa y Opciones | `music_menu` | Silencio |
+  | Rondas normales | `music` | Silencio |
+  | Zombi Carnicero | `music_boss_carnicero` | `music_boss` |
+  | Mariachi Zombi | `music_boss_mariachi` | `music_boss` |
+  | Luchador Zombi | `music_boss_luchador` | `music_boss` |
+  | Jefe: grupo compartido | `music_boss` | `music`, luego silencio |
+  | Tienda y subida de nivel | Ninguno | Silencio |
+  | Derrota | `jingle_defeat` | Pitido de derrota |
+  | Victoria | `jingle_victory` | Pitido de victoria |
+
+  Los jingles suenan una sola vez y la pantalla queda en silencio al terminar. Al reanudar desde Pausa vuelve a empezar la música de combate.
 - **Efectos de selección** (bus Efectos): `cursor.wav` suena al cambiar de tarjeta, `confirm.wav` al avanzar y `back.wav` al volver. En personaje y arma, las teclas numéricas eligen la tarjeta en orden (desde 1); en picante, el número coincide con el nivel (0–5). Los WAV incluidos son provisionales, creados con `tools/make_cursor_sfx.py`. Para reemplazarlos, guarda tus WAV con esos mismos nombres en `assets/audio/` y deja que Godot los reimporte.
 - **Tipografía:** Bangers para títulos y Nunito para el cuerpo de la interfaz. Ambas son SIL Open Font License 1.1; consulta [licencia de Bangers](assets/fonts/Bangers-OFL.txt) y [licencia de Nunito](assets/fonts/Nunito-OFL.txt). Si falta una fuente, se usa la de Godot.
 - **Herramientas:** Godot, winget (instalación), asistente de IA para generar el código, ChatGPT para los sprites, Python 3 para los scripts de audio y sprites, Windows Terminal.
@@ -179,8 +193,18 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | P o Esc | Abrir la pausa o continuar durante una ronda |
 | Esc | Atrás en la selección, Opciones y Cómo jugar. No hace nada en el menú principal. Desde Opciones abiertas en pausa, vuelve a Pausa. |
 | F11 | Alternar el modo de pantalla completa |
-| Opciones (menú principal o pausa) | Ajustar Música y Efectos por separado (0–100 %; 0 silencia) y activar o desactivar la pantalla completa; en modo ventana también puedes elegir la resolución. Se guarda automáticamente en `user://settings.cfg`. |
+| Opciones (menú principal o pausa) | Ajustar Volumen general, Música y Efectos (0–100 %; 0 silencia), pantalla completa, resolución en ventana, vista de la arena y Rendimiento. Los cambios se aplican al instante y se guardan en `user://settings.cfg`. |
 | Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
+
+El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus niveles relativos. Rendimiento permite activar o desactivar **VSync** (activado por defecto), limitar a **30, 60, 120 FPS** o **Sin límite** (sin tope del motor por defecto; VSync puede seguir limitando la presentación), y desactivar la **sacudida de pantalla** sin tocar la breve pausa de impacto.
+
+| Calidad de efectos | Partículas | Estelas de proyectil | Piezas de confeti | Detalles de explosión y números de daño |
+|---|---:|---:|---:|---|
+| Bajo | 60 | 16 | 12 | Sin anillo secundario ni humo del dibujo procedural; los números duran la mitad |
+| Medio | 120 | 32 | 24 | Detalles completos y duración normal |
+| Alto (predeterminado) | 200 | 48 | 32 | Detalles completos y duración normal |
+
+La deformación por impacto, los sprites de tajo y fogonazo, y el efecto principal de la explosión se mantienen en todos los niveles.
 
 ## 6. Preparación e Instalación
 1. Instalar Godot: abrir PowerShell y ejecutar `winget install GodotEngine.GodotEngine`.

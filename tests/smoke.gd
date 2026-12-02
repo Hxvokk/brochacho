@@ -646,7 +646,9 @@ func _initialize() -> void:
 	check(Data.WEAPONS.size() == 40, "40 weapons")
 	check(m.state == "menu", "scene starts at the menu")
 	check((m.music_player.stream == null) == lobby_track_missing(m) and m.music_loads == (0 if lobby_track_missing(m) else 1), "startup plays nothing exactly when there is no lobby track")
-	check(["music_lobby", "music_select", "music_menu", "music", "music_boss", "jingle_defeat", "jingle_victory"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all seven stems")
+	check(["music_lobby", "music_select", "music_select_mode", "music_select_character", "music_select_weapon",
+		"music_menu", "music", "music_boss", "music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador",
+		"jingle_defeat", "jingle_victory"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all thirteen stems")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	await test_menu_skin(m)
@@ -659,6 +661,8 @@ func _initialize() -> void:
 	test_follow_density(m)
 	test_entity_contact(m)
 	await test_media(m)
+	await test_a2_options(m)
+	test_a2_music(m)
 	await test_screen_audio(m)
 	await test_bosses(m)
 	test_normal_variants(m)
@@ -2227,7 +2231,8 @@ func test_polish(m) -> void:
 	var original_path: String = m.settings_path
 	m.settings_path = temp_dir.path_join("settings.cfg")
 	m.load_settings()
-	check(m.settings == {"Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0, "view": "follow", "danger": 0}, "absent settings default to full bus volume and windowed 720p")
+	check(m.settings == {"Master": 100, "Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0,
+		"view": "follow", "danger": 0, "vsync": true, "fps_limit": 0, "screen_shake": true, "effects_quality": 2}, "absent settings default to full bus volume and windowed 720p")
 	options.pressed.emit()
 	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
 	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
@@ -2385,7 +2390,7 @@ func test_polish(m) -> void:
 	m.music_catalog["music_boss"] = m.discover_music("music_boss", m.music_file_exists)
 	m.run["wave"] = 9
 	m.start_wave()
-	check(m.music_path == boss_track and m.music_player.stream == m.music_cache[boss_track], "round ten selects the dedicated boss track")
+	check(m.music_stem == "music_boss" and m.music_path == boss_track and m.music_player.stream == m.music_cache[boss_track], "round ten falls back to the generic boss track")
 	m.music_catalog["music_boss"] = []
 	check(m.banner_label.text == "RONDA 10" and m.run["shake"] == 0.0, "boss wave starts with round number and no headless shake")
 	m.advance_banner(1.2)
@@ -2440,6 +2445,223 @@ func write_png(path: String, size: int, color: Color) -> bool:
 	return image.save_png(path) == OK
 
 
+func test_a2_options(m) -> void:
+	var dir := make_temp_dir("a2-options")
+	var original_path: String = m.settings_path
+	m.settings_path = dir.path_join("settings.cfg")
+	m.load_settings()
+	m.show_options()
+	var master := m.ui.find_child("MasterVolume", true, false) as HSlider
+	var bus := AudioServer.get_bus_index("Master")
+	var master_ok: bool = master != null and master.min_value == 0 and master.max_value == 100 \
+		and master.step == 1 and master.value == 100 and m.settings.get("Master") == 100
+	if master_ok:
+		master.value = 0
+		master_ok = AudioServer.is_bus_mute(bus) and AudioServer.get_bus_send(AudioServer.get_bus_index("Music")) == &"Master" \
+			and AudioServer.get_bus_send(AudioServer.get_bus_index("SFX")) == &"Master"
+		m.load_settings()
+		master_ok = master_ok and m.settings.get("Master") == 0
+		master.value = 41
+		m.load_settings()
+		master_ok = master_ok and m.settings.get("Master") == 41 and not AudioServer.is_bus_mute(bus) \
+			and is_equal_approx(AudioServer.get_bus_volume_db(bus), linear_to_db(0.41))
+	check(master_ok, "A2: Master slider has percent defaults, mutes the entire mix and round-trips")
+	var vsync := m.ui.find_child("VSync", true, false) as CheckButton
+	var fps := m.ui.find_child("FpsLimit", true, false) as OptionButton
+	var shake := m.ui.find_child("ScreenShake", true, false) as CheckButton
+	var effects := m.ui.find_child("EffectsQuality", true, false) as OptionButton
+	var max_fps_ok := fps != null and Engine.max_fps == 0 and fps.selected == 3 and fps.item_count == 4
+	if max_fps_ok:
+		for i in 4:
+			fps.select(i)
+			fps.item_selected.emit(i)
+			var cap: int = [30, 60, 120, 0][i]
+			max_fps_ok = max_fps_ok and fps.get_item_text(i) == ["30", "60", "120", "Sin límite"][i] and Engine.max_fps == cap
+		fps.item_selected.emit(2)
+	check(max_fps_ok, "A2: FPS dropdown applies every engine cap and defaults to uncapped")
+	var vsync_ok: bool = vsync != null and vsync.button_pressed and m.has_method("vsync_mode")
+	if vsync_ok:
+		vsync_ok = m.vsync_mode() == DisplayServer.VSYNC_ENABLED
+		vsync.button_pressed = false
+		vsync_ok = vsync_ok and m.vsync_mode() == DisplayServer.VSYNC_DISABLED
+	check(vsync_ok, "A2: VSync is on by default and the toggle controls the window mode request")
+	var shake_ok := shake != null and shake.button_pressed
+	if shake_ok:
+		m.new_run("pastor")
+		m.set_run_paused(true)
+		m.ui.find_child("PauseOptions", true, false).pressed.emit()
+		shake = m.ui.find_child("ScreenShake", true, false) as CheckButton
+		m.run["shake"] = 0.2
+		m.run["hitstop"] = 0.04
+		shake_ok = m.shake_offset() != Vector2.ZERO
+		shake.button_pressed = false
+		shake_ok = shake_ok and m.shake_offset() == Vector2.ZERO and m.run["hitstop"] == 0.04
+		s34_escape()
+		shake_ok = shake_ok and m.paused and m.ui.find_child("PausePanel", true, false) != null
+		m.ui.find_child("PauseOptions", true, false).pressed.emit()
+		effects = m.ui.find_child("EffectsQuality", true, false) as OptionButton
+	check(shake_ok, "A2: window shake toggles drawing offset but not hitstop; Esc returns to pause")
+	var effects_ok: bool = effects != null and effects.item_count == 3 and effects.selected == 2 and m.has_method("effective_effects")
+	if effects_ok:
+		for i in 3:
+			effects.select(i)
+			effects.item_selected.emit(i)
+			var caps: Dictionary = m.effective_effects()
+			var trail_cap: int = [16, 32, 48][i]
+			m.run["particles"].clear()
+			m.emit_hit_sparks(Vector2.ZERO, 0, 240)
+			m.add_floater(Vector2.ZERO, "1")
+			effects_ok = effects_ok and effects.get_item_text(i) == ["Bajo", "Medio", "Alto"][i] \
+				and m.run["particles"].size() == [60, 120, 200][i] and caps["confetti"] == [12, 24, 32][i] \
+				and m.projectile_trail_rect(Vector2.RIGHT * 800, 0.1, 5.0, trail_cap).size == Vector2.ZERO \
+				and m.projectile_trail_rect(Vector2.RIGHT * 800, 0.1, 5.0, trail_cap - 1).has_area() \
+				and caps["explosion_details"] == (i != 0) \
+				and is_equal_approx(m.run["floaters"][-1]["life"], 0.3 if i == 0 else 0.6)
+		for i in 3:
+			m.set_quality(i, "effects_quality")
+			m.new_run("pastor")
+			m.end_run(true)
+			var confetti: Control = m.ui.find_child("ResultConfetti", true, false)
+			effects_ok = effects_ok and confetti != null and confetti.papers.size() == [12, 24, 32][i]
+		m.set_quality(1, "effects_quality")
+	check(effects_ok, "A2: each quality preset applies particle, trail, confetti and explosion budgets")
+	m.load_settings()
+	check(m.settings.get("vsync") == false and Engine.max_fps == 120 and m.settings.get("screen_shake") == false
+		and m.settings.get("effects_quality") == 1, "A2: performance changes persist and reload")
+	var cfg := ConfigFile.new()
+	cfg.load(m.settings_path)
+	cfg.set_value("audio", "master", "invalid")
+	cfg.set_value("performance", "vsync", "false")
+	cfg.set_value("performance", "fps_limit", 57)
+	cfg.set_value("performance", "screen_shake", 1)
+	cfg.set_value("performance", "effects_quality", -1)
+	cfg.save(m.settings_path)
+	m.load_settings()
+	check(m.settings.get("Master") == 100 and not AudioServer.is_bus_mute(bus) and m.settings.get("vsync") == true
+		and m.settings.get("screen_shake") == true and m.settings.get("effects_quality") == 2
+		and Engine.max_fps == 0, "A2: malformed settings fall back to safe defaults")
+	var clamped := true
+	for value in [-4, 140]:
+		cfg.set_value("audio", "master", value)
+		cfg.save(m.settings_path)
+		m.load_settings()
+		clamped = clamped and m.settings.get("Master") == clampi(value, 0, 100) \
+			and AudioServer.is_bus_mute(bus) == (value < 0)
+	check(clamped, "A2: numeric Master levels clamp to the percent range")
+	var original_size := root.size
+	m.show_menu()
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		m.show_options()
+		await check_screen_layout(m, "A2 options at %s" % target)
+		await audit_text(m, "A2 options")
+		for id in ["Resolution", "ViewMode", "FpsLimit", "EffectsQuality"]:
+			var selector := m.ui.find_child(id, true, false) as OptionButton
+			selector.show_popup()
+			await audit_text(m, "A2 options with " + id + " open")
+			var popup := selector.get_popup()
+			var bounds := Rect2i(popup.position, popup.size)
+			check(popup.visible and Rect2i(root.get_visible_rect()).encloses(bounds),
+				"A2: %s popup within %s (%s)" % [id, target, bounds])
+			popup.hide()
+		m.close_options()
+	root.size = original_size
+	check(remove_temp_dir(dir), "A2: temporary options config cleaned up")
+	m.settings_path = original_path
+	m.load_settings()
+	m.show_menu()
+
+
+func test_a2_music(m) -> void:
+	var dir := make_temp_dir("a2-music")
+	var original_dir: String = m.music_dir
+	m.music_dir = dir
+	m.scan_music()
+	var silent := true
+	for state in ["select_mode", "select_character", "select_weapon", "select_danger"]:
+		m.state = state
+		m.sync_music()
+		silent = silent and m.music_stem.is_empty() and m.music_player.stream == null
+	check(silent, "A2: each selection stage is silent without dedicated or shared music")
+	var bosses := {"boss": "music_boss_carnicero", "mariachi": "music_boss_mariachi", "luchador": "music_boss_luchador"}
+	for stem in bosses.values() + ["music_boss", "music_select_character", "music_select_weapon", "music_select_mode"]:
+		write_silent_wav(dir.path_join(stem + ".wav"))
+	for i in range(1, 8):
+		write_silent_wav(dir.path_join("music_var%d.wav" % i))
+	m.scan_music()
+	var bosses_ok := true
+	for id in Data.BOSSES:
+		m.new_run("pastor")
+		m.run["boss"] = id
+		m.run["wave"] = Data.WAVES - 1
+		m.start_wave()
+		bosses_ok = bosses_ok and m.desired_music_stem() == bosses[id] and m.music_stem == bosses[id] \
+			and m.run["spawn_warnings"][0]["enemy"]["boss_id"] == id
+	check(bosses_ok, "A2: each spawned boss selects its own discovered stem")
+	for i in [1, 8]:
+		write_silent_wav(dir.path_join("music_boss_luchador_var%d.wav" % i))
+	m.scan_music()
+	var saved_rng: int = m.music_rng.state
+	m.music_rng.seed = 465
+	var picked := {}
+	var boss_previous := ""
+	var boss_rotation := true
+	for i in 12:
+		m.run["wave"] = Data.WAVES - 1
+		m.start_wave()
+		boss_rotation = boss_rotation and m.music_path != boss_previous
+		picked[m.music_path.get_file()] = true
+		boss_previous = m.music_path
+	check(boss_rotation and picked.size() == 3 and picked.has("music_boss_luchador_var8.wav"),
+		"A2: boss variants rotate without immediate repeats, including variant eight")
+	var boss_stem: String = bosses["luchador"]
+	m.music_catalog[boss_stem] = []
+	m.sync_music()
+	var generic: bool = m.music_stem == "music_boss"
+	m.music_catalog["music_boss"] = []
+	m.sync_music()
+	var combat: bool = m.music_stem == "music"
+	m.music_catalog["music"] = []
+	m.sync_music()
+	check(generic and combat and m.music_stem.is_empty() and m.music_path.is_empty()
+		and m.music_player.stream == null, "A2: boss fallback is generic boss, combat, then silence")
+	m.scan_music()
+	m.state = "select_mode"
+	m.sync_music()
+	var mode: bool = m.music_stem == "music_select_mode"
+	m.begin_selection()
+	var character: AudioStream = m.music_player.stream
+	var character_ok: bool = m.music_stem == "music_select_character" and character != null
+	m.ui.find_child("pastor", true, false).pressed.emit()
+	m.ui.find_child("Next", true, false).pressed.emit()
+	var weapon: AudioStream = m.music_player.stream
+	var crossfade: bool = m.music_stem == "music_select_weapon" and weapon != null and weapon != character \
+		and m.music_fade_player.stream == character and m.music_fade_player.playing
+	var plays: int = m.music_plays
+	m.ui.find_child("Next", true, false).pressed.emit()
+	check(mode and character_ok and crossfade and m.music_plays == plays and m.music_player.stream == weapon,
+		"A2: selection variants route and crossfade, with weapon shared by Picante")
+	m.music_rng.seed = 422
+	var seen := {}
+	var no_repeat := true
+	var previous := ""
+	for i in 30:
+		if i == 0 or m.run["wave"] == Data.WAVES - 1:
+			m.new_run("pastor")
+		else:
+			m.start_wave()
+		no_repeat = no_repeat and not m.music_path.is_empty() and m.music_path != previous
+		seen[m.music_path] = true
+		previous = m.music_path
+	check(m.MUSIC_MAX_VARIANTS == 8 and no_repeat and seen.size() == 7,
+		"A2: nine consecutive rounds do not repeat and thirty seeded rounds use all seven combat variants")
+	m.music_rng.state = saved_rng
+	m.music_dir = original_dir
+	m.scan_music()
+	m.show_menu()
+	check(remove_temp_dir(dir), "A2: temporary music fixture cleaned up")
+
+
 func test_screen_audio(m) -> void:
 	var dir := make_temp_dir("screens-audio")
 	var original_dir: String = m.music_dir
@@ -2463,14 +2685,20 @@ func test_screen_audio(m) -> void:
 	loads = m.music_loads
 	m.begin_selection()
 	var select: AudioStream = m.music_player.stream
-	var switched: bool = m.desired_music_stem() == "music_select" and select != null and select != lobby \
+	var switched: bool = m.desired_music_stem() == "music_select_character" and m.music_stem == "music_select" and select != null and select != lobby \
 		and m.music_fade_player.stream == lobby and m.music_plays == plays + 1 and m.music_loads == loads + 1
 	m.ui.find_child("pastor", true, false).pressed.emit()
 	m.ui.find_child("Next", true, false).pressed.emit()
-	var weapon: bool = m.desired_music_stem() == "music_select"
+	var weapon: bool = m.desired_music_stem() == "music_select_weapon" and m.music_stem == "music_select"
 	m.ui.find_child("Next", true, false).pressed.emit()
-	check(switched and weapon and m.desired_music_stem() == "music_select" and m.music_player.stream == select
+	check(switched and weapon and m.desired_music_stem() == "music_select_weapon" and m.music_stem == "music_select" and m.music_player.stream == select
 		and m.music_plays == plays + 1 and m.music_loads == loads + 1, "S33: selection crossfades once then keeps its track")
+	m.state = "select_mode"
+	m.sync_music()
+	check(m.desired_music_stem() == "music_select_mode" and m.music_stem == "music_select"
+		and m.music_player.stream == select and m.music_plays == plays + 1 and m.music_loads == loads + 1,
+		"A2: reserved mode shares generic selection without reloading or restarting")
+	m.state = "select_danger"
 	for i in 3:
 		m.ui.find_child("Back", true, false).pressed.emit()
 	check(m.music_player.stream == lobby and m.music_plays == plays + 2 and m.music_loads == loads + 1,
@@ -2519,7 +2747,7 @@ func test_screen_audio(m) -> void:
 		m.new_run("pastor")
 		m.run["wave"] = Data.WAVES - 1
 		m.start_wave()
-		var boss_silent: bool = m.desired_music_stem() == "music_boss" and m.music_player.stream == null
+		var boss_silent: bool = m.desired_music_stem() == Data.BOSSES[m.run["boss"]]["music"] and m.music_player.stream == null
 		var beep := "victory" if victory else "defeat"
 		var count: int = m.sfx_counts.get(beep, 0)
 		m.end_run(victory)
@@ -2648,7 +2876,7 @@ func test_media(m) -> void:
 	check(cache_bounded, "at most the current and previous tracks stay loaded")
 	m.run["wave"] = Data.WAVES - 1
 	m.start_wave()
-	check(m.desired_music_stem() == "music_boss" and m.music_stem == "music" and m.music_path in combat, "round ten without boss tracks falls back to combat music")
+	check(m.desired_music_stem() == Data.BOSSES[m.run["boss"]]["music"] and m.music_stem == "music" and m.music_path in combat, "round ten without boss tracks falls back to combat music")
 	m.end_wave()
 	var silent_result: bool = m.desired_music_stem() == "jingle_victory" and m.music_player.stream == null
 	m.show_menu()
