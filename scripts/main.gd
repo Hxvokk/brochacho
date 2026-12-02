@@ -353,7 +353,7 @@ func configure_music_loop(stream: AudioStream, loop := true) -> void:
 
 func desired_music_stem() -> String:
 	match state:
-		"menu", "credits", "help": return "music_lobby"
+		"menu", "help": return "music_lobby"
 		"select_character", "select_weapon", "select_danger": return "music_select"
 		"options": return "music_menu"
 		"over": return "jingle_victory" if won else "jingle_defeat"
@@ -537,6 +537,19 @@ func play_sfx(name: String) -> void:
 
 
 # ------------------------------------------------------------------ run setup
+# A null RNG keeps the legacy global draw (including its seeded sequence).
+func pick_bosses(count: int, rng: RandomNumberGenerator = null) -> Array[String]:
+	var chosen: Array[String] = []
+	var pool: Array = []
+	for i in count:
+		if pool.is_empty():
+			pool = Data.BOSSES.keys()
+		var id: String = pool.pick_random() if rng == null else pool[rng.randi_range(0, pool.size() - 1)]
+		chosen.append(id)
+		pool.erase(id)
+	return chosen
+
+
 func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	Engine.time_scale = 1.0
 	var ch: Dictionary = Data.CHARACTERS[0]
@@ -551,7 +564,7 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 		b[k] += ch["stats"][k]
 	var starter: String = weapon_id if weapon_id in ch["weapons"] else ch["weapon"]
 	run = {
-		"boss": Data.BOSSES.keys().pick_random(),
+		"boss": pick_bosses(1)[0],
 		"ch": ch, "starter": starter, "danger": clampi(danger, 0, Data.DANGER.size() - 1), "wave": 0, "time_left": 0.0, "spawn_t": 0.0, "bonus": b,
 		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "coin_reserve": 0, "score": 0, "kills": 0,
 		"harvest_growth": 0, "harvest_paid": 0, "coins_earned": 0,
@@ -626,12 +639,25 @@ func start_wave() -> void:
 
 
 # ------------------------------------------------------------------ loot props
+const PROP_WARNING_TIME := 1.0
+const PROP_STAGGER_TIME := 1.5
+const PROP_REVEAL_TIME := 0.25
+
+
+func prop_count(wave: int, mult: float) -> int:
+	if Data.wave_untimed(wave) or mult == 0.0:
+		return 0
+	return maxi(1, roundi((2 + floori(wave / 3.0)) * mult))
+
+
 func spawn_props() -> void:
 	run["props"].clear()
-	if Data.wave_untimed(run["wave"]):
+	var pending: Array = []
+	run["prop_warnings"] = pending
+	var count := prop_count(run["wave"], Data.DANGER[run["danger"]]["prop_mult"])
+	if count == 0:
 		return
 	var bounds := Data.ARENA_RECT.grow(-120.0)
-	var count := 2 + floori(run["wave"] / 3.0)
 	var weights := PackedFloat32Array()
 	var kinds := Data.PROPS.keys()
 	for kind in kinds:
@@ -643,13 +669,33 @@ func spawn_props() -> void:
 			var pos := Vector2(prop_rng.randf_range(bounds.position.x, bounds.end.x), prop_rng.randf_range(bounds.position.y, bounds.end.y))
 			if pos.distance_to(bounds.get_center()) < 350.0:
 				continue
-			if run["props"].any(func(p): return pos.distance_to(p["pos"]) < 250.0):
+			if pending.any(func(w): return pos.distance_to(w["pos"]) < 250.0):
 				continue
 			if run["spawn_warnings"].any(func(w): return pos.distance_to(w["enemy"]["pos"]) <= t["size"] + 25.0):
 				continue
 			# Negative IDs share projectile hit tracking without touching enemy IDs.
-			run["props"].append({"type": kind, "t": t, "id": -1 - i, "pos": pos, "hp": t["hp"], "flash": 0.0})
+			pending.append({"type": kind, "t": t, "id": -1 - i, "pos": pos})
 			break
+
+	# Fork the prop stream so timing never changes subsequent prop placement.
+	var timing_rng := RandomNumberGenerator.new()
+	timing_rng.state = prop_rng.state
+	var slot := PROP_STAGGER_TIME / count
+	for i in pending.size():
+		var delay := (i + timing_rng.randf_range(0.0, 0.8)) * slot if i > 0 else 0.0
+		pending[i]["start"] = run["spawn_clock"] + delay
+
+
+func activate_prop_warnings(clock: float) -> void:
+	var pending: Array = run["prop_warnings"]
+	while not pending.is_empty():
+		var warning: Dictionary = pending[0]
+		var due: float = warning["start"] + PROP_WARNING_TIME
+		if clock + 0.000001 < due:
+			break
+		pending.pop_front()
+		run["props"].append({"type": warning["type"], "t": warning["t"], "id": warning["id"],
+			"pos": warning["pos"], "hp": warning["t"]["hp"], "flash": 0.0, "revealed": due})
 
 
 func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.INF) -> void:
@@ -672,7 +718,8 @@ func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.IN
 	for i in maxi(t["coins"], t["gems"]):
 		loot.append({"v": t["coin"] if i < t["coins"] else 0,
 			"xp": t["xp"] if i < t["gems"] else 0})
-	if t["tamal"] > 0.0 and tamal_count() < Data.TAMAL_CAP and tamal_rng.randf() < t["tamal"]:
+	var chance: float = t["tamal"] * Data.DANGER[run["danger"]]["heal_mult"]
+	if chance > 0.0 and tamal_count() < Data.TAMAL_CAP and tamal_rng.randf() < chance:
 		loot.append({"tamal": true})
 	for i in loot.size():
 		add_drop(pos + Vector2.from_angle(TAU * i / loot.size()) * 38.0, loot[i])
@@ -870,10 +917,13 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact
 		if run["item_perks"].has("extra_coin") and roll_chance(0.20):
 			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1, "xp": 0})
 		if e["type"] != "boss" and tamal_count() < Data.TAMAL_CAP:
-			var luck := clampf(run["bonus"]["luck"], -0.25, 1.0)
-			var chance := clampf(tamal_drop_chance * (1.0 + 0.25 * luck), 0.0, 1.0)
+			var chance := effective_tamal_chance(tamal_drop_chance, run["bonus"]["luck"], run["danger"])
 			if chance >= 1.0 or (chance > 0.0 and tamal_rng.randf() < chance):
 				add_drop(e["pos"] + Vector2(9.0, 9.0), {"tamal": true})
+
+
+func effective_tamal_chance(base: float, luck: float, danger: int) -> float:
+	return clampf(base * (1.0 + 0.25 * clampf(luck, -0.25, 1.0)), 0.0, 1.0) * Data.DANGER[danger]["heal_mult"]
 
 
 func add_drop(pos: Vector2, drop: Dictionary) -> void:
@@ -1640,6 +1690,7 @@ func step(dt: float, dir: Vector2) -> void:
 			run["floaters"].remove_at(q)
 
 	activate_spawn_warnings()
+	activate_prop_warnings(run["spawn_clock"])
 	if run["hitstop"] <= 0.0:
 		check_wave_end()
 
@@ -1727,6 +1778,7 @@ func end_wave() -> void:
 	run["drops"] = []
 	run["enemies"] = []
 	run["props"].clear()
+	run["prop_warnings"].clear()
 	run["spawn_warnings"].clear()
 	run["bullets"] = []
 	run["enemy_bullets"] = []
@@ -1766,6 +1818,7 @@ func end_run(victory: bool) -> void:
 	paused = false
 	state = "over"
 	run["props"].clear()
+	run["prop_warnings"].clear()
 	boss_banner_pending = false
 	banner_panel.hide()
 	won = victory
@@ -2533,10 +2586,10 @@ func show_menu() -> void:
 		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
 	var index := 0
 	for item in [["Play", "Jugar", begin_selection], ["HowTo", "Cómo jugar", show_how_to],
-			["Options", "Opciones", show_options], ["Credits", "Créditos", show_credits],
+			["Options", "Opciones", show_options],
 			["Quit", "Salir", func(): get_tree().quit()]]:
 		var button := make_button(item[0], item[1], item[2])
-		market_place(page, button, Rect2(1108, 437 + index * 102, 504, 86))
+		market_place(page, button, Rect2(1108, 437 + index * 136, 504, 86))
 		if index == 0:
 			button.grab_focus()
 		index += 1
@@ -2886,50 +2939,6 @@ func screen_has_frame() -> bool:
 		and market_texture("shop/titulo_pergamino") != null
 
 
-func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
-	state = "credits"
-	if screen_has_frame() and market_texture("screens/placa_integrante") != null:
-		var page := market_root()
-		screen_ribbon(page, "CRÉDITOS", Rect2(638, 46, 644, 226), 100, true)
-		var panel := screen_parchment(page, Rect2(508, 306, 904, 632))
-		screen_ribbon(panel, "INTEGRANTES", Rect2(212, -21, 480, 110), 43).name = "CreditSectionMembers"
-		var details := Control.new()
-		details.name = "CreditDetails"
-		market_place(panel, details, Rect2(84, 88, 736, 504))
-		var count := members.size()
-		var gap := 10 if count > 4 else 24
-		var height := minf(124, (details.size.y - (count - 1) * gap) / maxi(1, count))
-		var top := (details.size.y - count * height - (count - 1) * gap) / 2.0
-		for i in count:
-			var plate := Panel.new()
-			plate.name = "MemberPlate%d" % (i + 1)
-			plate.add_theme_stylebox_override("panel", market_slice("screens/placa_integrante", Data.CREDIT_PLATE_MARGINS, MARKET_CREAM))
-			market_place(details, plate, Rect2(0, top + i * (height + gap), details.size.x, height))
-			var badge: Rect2 = Data.CREDIT_PLATE_AREAS["badge"]
-			var text: Rect2 = Data.CREDIT_PLATE_AREAS["text"]
-			var writing_width := text.size.x - (640 - plate.size.x)
-			market_label(plate, str(i + 1), Rect2(badge.position.x, 0, badge.size.x, height), 40, MARKET_INK).name = "Badge"
-			var inset_y := minf(text.position.y, height * 0.14)
-			var name_rect := Rect2(text.position.x, inset_y, writing_width, height - 2.0 * inset_y)
-			var caption: String = members[i]["name"]
-			var face := plate.get_theme_font("font")
-			var name_size := fit_font_size(caption, name_rect.size.x, 40, 12, face)
-			while face.get_height(name_size) > name_rect.size.y + 2.0 and name_size > 12:
-				name_size -= 1
-			market_label(plate, caption, name_rect, name_size, MARKET_INK).name = "MemberName"
-		screen_back(page, "CloseCredits")
-		return
-	var body := pregame_column(make_overlay(Color("0d1716")), 480)
-	body.add_theme_constant_override("separation", 20)
-	add_label(body, "Créditos", 46, HUD_GOLD)
-	var details := VBoxContainer.new()
-	details.add_theme_constant_override("separation", 8)
-	pause_box(body, Color("202f2d"), 24).add_child(details)
-	add_label(details, "Integrantes", 27, HUD_GOLD)
-	add_label(details, "[...]", 19).name = "CreditDetails"
-	pregame_button(body, "CloseCredits", "Atrás", show_menu, true).grab_focus()
-
-
 func show_how_to() -> void:
 	state = "help"
 	sync_music()
@@ -2960,7 +2969,7 @@ func show_how_to() -> void:
 		screen_back(page, "CloseHelp")
 		return
 	menu_card_host = null
-	for id in ["Play", "HowTo", "Options", "Credits", "Quit"]:
+	for id in ["Play", "HowTo", "Options", "Quit"]:
 		var button := ui.find_child(id, true, false) as Button
 		if button != null:
 			button.focus_mode = Control.FOCUS_NONE
@@ -3568,8 +3577,12 @@ func show_danger_preview(danger: int, grid: GridContainer) -> void:
 	select_tile(grid, "Danger%d" % danger)
 	var panel := grid.get_parent().find_child("DangerPreview", true, false)
 	if panel != null:
-		panel.get_node("DangerName").text = danger_text(danger).to_upper()
-		panel.get_node("DangerDescription").text = Data.DANGER[danger]["desc"]
+		var title := panel.get_node("DangerName") as Label
+		title.text = danger_text(danger).to_upper()
+		var description := panel.get_node("DangerDescription") as Label
+		description.text = Data.DANGER[danger]["desc"]
+		var safe_height: float = panel.size.y - 24.0 - title.get_minimum_size().y - panel.get_theme_constant("separation")
+		selection_fit(description, panel.size.x, 18, safe_height)
 
 
 func choose_danger(danger: int, grid: GridContainer) -> void:
@@ -5003,7 +5016,7 @@ func _notification(what: int) -> void:
 
 const ESCAPE_BACK_BUTTONS := {
 	"select_character": "Back", "select_weapon": "Back", "select_danger": "Back",
-	"options": "CloseOptions", "credits": "CloseCredits", "help": "CloseHelp",
+	"options": "CloseOptions", "help": "CloseHelp",
 }
 
 
@@ -5127,12 +5140,12 @@ func walk_frame(id: String, t: float) -> Texture2D:
 
 
 # Draws a sprite centered at pos with height h; adds shadow, walk bob/sway and horizontal flip.
-func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float, tint: Color, moving: bool) -> void:
+func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float, tint: Color, moving: bool, shadow_opacity := 1.0) -> void:
 	var w: float = t.get_width() * h / t.get_height()
 	var bob := absf(sin(phase * 9.0)) * h * 0.05 if moving else 0.0
 	var sway := sin(phase * 9.0) * 0.07 if moving else 0.0
 	draw_world_local(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
-	draw_circle(Vector2.ZERO, h * 0.3, Color(0, 0, 0, 0.35))
+	draw_circle(Vector2.ZERO, h * 0.3, Color(0, 0, 0, 0.35 * shadow_opacity))
 	draw_world_local(pos + Vector2(0, -bob), sway, Vector2(-1.0 if flip else 1.0, 1.0))
 	draw_texture_rect(t, Rect2(-w / 2.0, -h / 2.0, w, h), false, tint)
 	draw_world_local()
@@ -5939,13 +5952,27 @@ func draw_prop(p: Dictionary, offset: Vector2) -> void:
 		return
 	var flash: float = p["flash"] / 0.12
 	var at := pos + Vector2(sin(flash * 15.0) * flash * 6.0, 0.0)
-	var height := texture.get_height() * (1.0 + 0.07 * flash)
-	draw_sprite(texture, at, height, false, 0.0, Color.WHITE, false)
+	var clock: float = run["spawn_clock"]
+	var reveal := clampf((clock - p.get("revealed", clock - PROP_REVEAL_TIME)) / PROP_REVEAL_TIME, 0.0, 1.0)
+	if reveal <= 0.0:
+		return
+	var height := texture.get_height() * (1.0 + 0.07 * flash) * lerpf(0.7, 1.0, reveal)
+	draw_sprite(texture, at, height, false, 0.0, Color(1, 1, 1, reveal), false, reveal)
 	if flash > 0.0 and flash_textures.has(texture):
 		var size := texture.get_size() * (height / texture.get_height())
-		draw_texture_rect(flash_textures[texture], Rect2(at - size * 0.5, size), false, Color(1, 1, 1, flash * 0.85))
+		draw_texture_rect(flash_textures[texture], Rect2(at - size * 0.5, size), false, Color(1, 1, 1, reveal * flash * 0.85))
 	if p["hp"] < p["t"]["hp"]:
 		hud_bar(Rect2(pos + Vector2(-25, -texture.get_height() * 0.5 - 11), Vector2(50, 6)), p["hp"] / p["t"]["hp"], Color("ffc477"))
+
+
+func draw_spawn_x(at: Vector2, remaining: float, outline: Color, ink: Color, fade := 1.0) -> void:
+	var pulse := 0.5 + 0.5 * cos(remaining * 25.0)
+	var arm := 11.0 + 4.0 * pulse
+	outline.a = fade
+	ink.a = fade * (0.75 + 0.25 * pulse)
+	for stroke in [Vector2(arm, arm), Vector2(arm, -arm)]:
+		draw_line(at - stroke, at + stroke, outline, 8.0, true)
+		draw_line(at - stroke, at + stroke, ink, 4.0, true)
 
 
 func _draw() -> void:
@@ -5963,14 +5990,15 @@ func _draw() -> void:
 	var offset := shake_offset()
 	for p in run["props"]:
 		draw_prop(p, offset)
+	var clock: float = run["spawn_clock"]
+	for entry in run["prop_warnings"]:
+		if clock >= entry["start"]:
+			var remaining: float = entry["start"] + PROP_WARNING_TIME - clock
+			draw_spawn_x(entry["pos"] + offset, remaining, Color("102c1c"), Color("8dff72"),
+				clampf(remaining / 0.14, 0.0, 1.0))
 	for entry in run["spawn_warnings"]:
-		var at: Vector2 = entry["enemy"]["pos"] + offset
-		var remaining: float = entry["due"] - run["spawn_clock"]
-		var pulse := 0.5 + 0.5 * cos(remaining * 25.0)
-		var arm := 11.0 + 4.0 * pulse
-		for stroke in [Vector2(arm, arm), Vector2(arm, -arm)]:
-			draw_line(at - stroke, at + stroke, Color("52151f"), 8.0, true)
-			draw_line(at - stroke, at + stroke, Color(1.0, 0.30, 0.30, 0.75 + 0.25 * pulse), 4.0, true)
+		draw_spawn_x(entry["enemy"]["pos"] + offset, entry["due"] - clock,
+			Color("52151f"), Color(1.0, 0.30, 0.30))
 	var warning_pos := Vector2.INF
 	var warning_label := ""
 	for e in run["enemies"]:

@@ -4,9 +4,10 @@ const OverflowFixtures = preload("res://tests/smoke.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --results captures defeat and victory at 720p, 1080p and 2240×1260; checks badge and ribbon ink.
-# --overflow captures stress layouts for menu, credits, weapon selection, shop, upgrades and pause.
+# --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
-# --ui captures menu, options, credits, help, pause and the three selection screens at both sizes.
+# --ui captures menu, options, help, pause and the three selection screens at both sizes.
+# --props-telegraph captures the green warnings alongside one revealed prop.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
 # --shop captures the full shop on the secondary tab at both sizes.
 # BROCHACHO_SHOP_CAPTURES_ONLY=1 refreshes only shop images in the legacy modes.
@@ -76,6 +77,8 @@ func _initialize() -> void:
 		await snap_weapon_anim(m, "before" if "--before" in args else "after")
 	elif "--loot-orbs" in args:
 		await snap_loot_orbs(m)
+	elif "--props-telegraph" in args:
+		await snap_props_telegraph(m)
 	elif "--props" in args:
 		await snap_props(m)
 	elif "--new-enemies" in args:
@@ -230,8 +233,6 @@ func snap_overflow(m) -> void:
 		m.menu_card_index = 4
 		m.show_menu()
 		await snap("overflow_menu_%d" % target.y, target)
-		m.show_credits()
-		await snap("overflow_credits_%d" % target.y, target)
 		m.selected_character = "burrito"
 		m.selected_weapon = "ametralladora_frijoles"
 		m.show_weapon_select()
@@ -261,6 +262,7 @@ func snap_weapon_anim(m, label: String) -> void:
 		m.set_ground_variant(0)
 		m.advance_banner(6.0)
 		m.run["props"].clear()
+		m.run["prop_warnings"].clear()
 		m.run["spawn_t"] = 99.0
 		var center: Vector2 = m.run["p"]["pos"]
 		m.spawn_enemy("zombie", "", center + Vector2(72 if row < 3 else 104, -8))
@@ -334,9 +336,6 @@ func snap_ui(m) -> void:
 		m.ui.find_child("Options", true, false).pressed.emit()
 		await snap("ui_options_%d" % target.y, target)
 		m.ui.find_child("CloseOptions", true, false).pressed.emit()
-		m.ui.find_child("Credits", true, false).pressed.emit()
-		await snap("ui_credits_%d" % target.y, target)
-		m.ui.find_child("CloseCredits", true, false).pressed.emit()
 		m.ui.find_child("HowTo", true, false).pressed.emit()
 		await snap("ui_help_%d" % target.y, target)
 		m.ui.find_child("CloseHelp", true, false).pressed.emit()
@@ -356,8 +355,6 @@ func snap_ui(m) -> void:
 		await snap_selection(m, target)
 	var large := Vector2i(2240, 1260)
 	root.size = large
-	m.show_credits()
-	await snap("ui_credits_1260", large)
 	m.show_how_to()
 	await snap("ui_help_1260", large)
 
@@ -431,9 +428,6 @@ func snap_menus(m) -> void:
 	m.ui.find_child("Options", true, false).pressed.emit()
 	await snap("options")
 	m.ui.find_child("CloseOptions", true, false).pressed.emit()
-	m.ui.find_child("Credits", true, false).pressed.emit()
-	await snap("credits")
-	m.ui.find_child("CloseCredits", true, false).pressed.emit()
 	m.ui.find_child("Play", true, false).pressed.emit()
 	m.ui.find_child("burrito", true, false).pressed.emit()
 	await snap("select_character")
@@ -515,6 +509,30 @@ static func sample_density(m, danger := 0, waves := [1, 5, 9]) -> Dictionary:
 	return samples
 
 
+func snap_props_telegraph(m) -> void:
+	m.set_process(false)
+	m.settings["view"] = "follow"
+	m.prop_rng.seed = 567
+	m.new_run("pastor")
+	m.run["wave"] = 2
+	m.start_wave()
+	var pending: Array = m.run["prop_warnings"]
+	if pending.size() != 3:
+		failures += 1
+		push_error("Could not stage three prop warnings")
+		return
+	# Frame the three positions together at a real instant during their stagger.
+	var center: Vector2 = m.run["p"]["pos"]
+	for i in 3:
+		pending[i]["pos"] = center + [Vector2(-420, -160), Vector2(0, -410), Vector2(385, 125)][i]
+	m.run["spawn_clock"] = maxf(1.25, pending[2]["start"])
+	m.activate_prop_warnings(m.run["spawn_clock"])
+	m.advance_banner(3.0)
+	for ground in 4:
+		m.set_ground_variant(ground)
+		await unpaused_snap(m, "props_telegraph_%d" % ground, Vector2i(Data.W, Data.H))
+
+
 func snap_props(m) -> void:
 	m.set_process(false)
 	m.new_run("pastor")
@@ -524,6 +542,7 @@ func snap_props(m) -> void:
 	var props := {}
 	for attempt in 20:
 		m.spawn_props()
+		m.activate_prop_warnings(m.run["spawn_clock"] + 2.5)
 		for p in m.run["props"]:
 			props[p["type"]] = p
 		if props.size() == Data.PROPS.size():
@@ -533,6 +552,7 @@ func snap_props(m) -> void:
 		push_error("Could not stage all three loot props")
 		return
 	m.run["props"] = props.values()
+	m.run["spawn_clock"] += 3.0
 	props["crate"]["pos"] = center + Vector2(-260, 30)
 	props["pinata"]["pos"] = center + Vector2(15, -245)
 	props["basket"]["pos"] = center + Vector2(285, -30)

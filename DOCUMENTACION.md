@@ -16,9 +16,9 @@
 - **Cómo se juega:** el jugador solo se mueve; las armas apuntan al enemigo más cercano y atacan solas.
 - **Experiencia buscada:** partidas cortas (unos 5 min), con decisiones de construcción de personaje tanto al subir de nivel como en la tienda.
 - **Historia:** una plaga zombi invadió la ciudad. El Taco al Pastor y sus compañeros, guerreros de la comida callejera, resisten hasta que aparece el Zombi Carnicero.
-- **Menú y opciones:** estética de mercado nocturno, papel picado, marco de lotería y controles dorados sobre verde petróleo y papel crema.
+- **Menú y opciones:** JUGAR (enfocado al entrar), CÓMO JUGAR, OPCIONES y SALIR, con una placa de mejor puntuación. Estética de mercado nocturno, papel picado, marco de lotería y controles dorados sobre verde petróleo y papel crema.
 - **Tienda:** cabecera de mercado, cartas de pergamino por rareza, precios dorados y ranuras visibles. `python tools/prepare_ui.py --shop` genera las 19 piezas; si falta alguna, se conserva la interfaz plana. Usa `tests/shot.gd -- --shop` para capturar la tienda completa a 1080p y 720p.
-- **Créditos, Cómo jugar y Pausa:** placas de integrantes, seis instrucciones ilustradas y una pausa con columnas de acciones, armas y estadísticas. `python tools/prepare_ui.py --screens` genera la placa y los iconos; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
+- **Cómo jugar y Pausa:** seis instrucciones ilustradas y una pausa con columnas de acciones, armas y estadísticas. `python tools/prepare_ui.py --screens` genera los iconos; `tests/shot.gd -- --ui` captura ambas pantallas a 1080p y 720p.
 - **Listones e iconos de armas:** los títulos siguen la curva del listón. Las vistas grandes usan iconos de 256×256 con mipmaps (`python -B tools/make_icons.py --hires`); las pequeñas conservan los de 96×96.
 - **Selección de personaje, arma inicial y Picante:** cartas de lotería, fichas de estadísticas y seis niveles de Picante en una sola fila. `python tools/prepare_ui.py --picante` genera los seis emblemas; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
 - **Ilustraciones de héroes:** el menú y la selección usan `assets/ui/<id>_card.png`, con respaldo al retrato y luego al sprite del juego. `python tools/prepare_ui.py --heroes` genera las cinco cartas de 520×780 desde `assets/sprites/heroe_<id>.png` sin modificar los originales.
@@ -59,14 +59,14 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Escalado:** el intervalo base entre tandas baja de 0,84 a 0,498 s (en las rondas de 60 s se multiplica por 1,4 y las tandas por 2,75); desde la ronda 5 la tanda base sube de uno a dos enemigos. Los enemigos normales ganan un 18% de su vida base por ronda adicional y el daño de contacto sube un 4% de su valor base. Alrededor del segundo 1,5, las rondas 3, 6 y 9 lanzan hordas de 6, 9 y 12 enemigos extra respectivamente, con una breve tregua tras cada ráfaga. La ronda 10 suma 127 apariciones base en Picante 0, contando al jefe y sus escoltas; el Carnicero puede sumar refuerzos.
 - **ELIGE TU PICANTE:** la última elección se guarda en las opciones. Si no hay una elección válida, se preselecciona **Picante 0 · Suave**. Los multiplicadores de cantidad ajustan la frecuencia y el tamaño de las hordas; los topes siguen siendo 120 enemigos en rondas cronometradas y 70 en la del jefe.
 
-  | Picante | Nivel | Vida | Daño | Cantidad | Zombis élite | Vida adicional del jefe |
-  | --- | --- | --- | --- | --- | --- | --- |
-  | 0 | Suave | ×1 | ×1 | ×1 | — | — |
-  | 1 | Jalapeño | ×1,25 | ×1,25 | ×1,20 | — | — |
-  | 2 | Serrano | ×1,50 | ×1,50 | ×1,40 | Cada 10 desde ronda 3 | — |
-  | 3 | De árbol | ×1,75 | ×1,75 | ×1,60 | Cada 8 desde ronda 3 | — |
-  | 4 | Habanero | ×2 | ×2 | ×1,80 | Cada 6 desde ronda 3 | ×1,20 |
-  | 5 | Reaper | ×2,50 | ×2,25 | ×2 | Cada 4 desde ronda 2 | ×1,50 |
+  | Picante | Nivel | Vida | Daño | Cantidad | Zombis élite | Vida adicional del jefe | Objetos del mapa | Probabilidad de tamales |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 0 | Suave | ×1 | ×1 | ×1 | — | — | ×1 | ×1 |
+  | 1 | Jalapeño | ×1,25 | ×1,25 | ×1,20 | — | — | ×0,85 | ×1 |
+  | 2 | Serrano | ×1,50 | ×1,50 | ×1,40 | Cada 10 desde ronda 3 | — | ×0,7 | ×1 |
+  | 3 | De árbol | ×1,75 | ×1,75 | ×1,60 | Cada 8 desde ronda 3 | — | ×0,5 | ×1 |
+  | 4 | Habanero | ×2 | ×2 | ×1,80 | Cada 6 desde ronda 3 | ×1,20 | ×0 | ×0,5 |
+  | 5 | Reaper | ×2,50 | ×2,25 | ×2 | Cada 4 desde ronda 2 | ×1,50 | ×0 | ×0 |
 
   La cadencia cuenta apariciones normales, no al jefe ni a las invocaciones. El zombi élite es más grande, tiene un tinte violeta, multiplica por 2,5 sus PS y por 1,5 su daño, y suelta una ficha con el doble de monedas y XP. Las seis escoltas iniciales del jefe se mantienen.
 - **Jefes:** la ronda 10 anuncia «¡JEFE!: <nombre>». Los avisos rojos marcan carriles o zonas fijadas; hay al menos 0,6 s para reaccionar. El **Carnicero** avisa la embestida durante 0,8 s, fija un tajo de área durante 1 s e invoca a tres zombis cada 8 s. El **Mariachi** busca distancia, lanza un anillo de 14 notas lentas, toca una espiral durante 3 s y apunta un abanico de tres notas. El **Luchador** fija la zona de aterrizaje durante 1 s, salta y crea un anillo de choque en expansión; también encadena tres carreras cortas con avisos independientes, sin agarres.
@@ -77,7 +77,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Combate:** los críticos duplican el daño directo del golpe y se muestran en amarillo, grandes y con «!». La curación instantánea se muestra en verde con «+N». Se mantienen hasta 64 números o avisos flotantes. El robo de vida da una probabilidad por golpe válido de recuperar 1 PS. Tras recibir daño de contacto hay 0,5 s de invulnerabilidad. Con armadura no negativa el daño se multiplica por `15 / (15 + armadura)`; la negativa aumenta el daño (−15 armadura implica ×1,5).
 - **Botín:** cada baja deja una ficha dorada con valores independientes de monedas y XP. El tamaño indica el valor en monedas y el halo indica que contiene XP. El alcance de recolección amplía la atracción y la recogida. Al terminar la ronda, las monedas no recogidas pasan a la reserva: esta puede duplicar el valor en monedas de futuras fichas hasta agotarse, sin modificar la XP. La cosecha multiplica el cobro total y conserva las fracciones.
 - **Recolección:** al completar una ronda, un valor positivo otorga esa cantidad de monedas y de XP, sin usar reserva ni multiplicadores de recogida. Después del pago, sube un 5 % redondeado hacia arriba (20 → 21 → 23); se reinicia con la partida. El aviso y la tienda muestran «+N recolección».
-- **Objetos destructibles:** de la ronda 1 a la 9 aparecen cajas, piñatas y canastas. No bloquean el paso; al romperlos con tus armas sueltan fichas doradas, y las piñatas y canastas también pueden soltar un tamal. Si no hay un enemigo al alcance, las armas apuntan al objeto más cercano que puedan alcanzar.
+- **Objetos destructibles:** en las rondas 1–9, la base es `2 + piso(ronda / 3)`, multiplicada por Picante y redondeada al entero más cercano (los medios suben y el mínimo es uno salvo multiplicador cero). No hay objetos en la ronda 10. Las cajas, piñatas y canastas se anuncian con X verdes escalonadas (entre 0 y 1,5 s): cada X pulsa 1 s y luego aparece el objeto con una transición de 0,25 s. La pausa congela el aviso y los avisos anteriores se descartan al reiniciar. Ya revelados, no bloquean el paso y son objetivos si no hay enemigos al alcance. Al romperlos sueltan fichas; las piñatas y canastas también pueden soltar tamales según Picante.
 - **Tamal:** los enemigos normales pueden soltarlo al morir (6,5 % de base, ajustable en código y con un pequeño bono por suerte). Cura el 15 % de los PS máximos sin superarlos. Hay hasta tres en el suelo; los no recogidos desaparecen al acabar la ronda.
 - **Experiencia y niveles:** la ficha de un zombi o corredor da 1 XP, la de un hinchado da 3, las de élite dan el doble y la de un jefe da 25. La XP que queda en el suelo se cobra automáticamente al cerrar la ronda. El bono de experiencia multiplica la XP de ambas recogidas por `máx(0, 1 + bono)`; la XP sobrante se conserva. El umbral es `12 + 10 × nivel` (22, 32, 42… XP). Cada nivel da +1 PS máximo y una elección; durante la ronda aparece «¡MÁS NIVEL!» y suena el clic existente.
 - **Mejoras de nivel:** en «¡SUBISTE DE NIVEL!» elige una carta de lotería con clic, foco o teclas **1–4**; se muestra el cambio de cada estadística y se resuelve un nivel pendiente a la vez. **Repetir** cuesta `1 + nivel de la elección` monedas y, si no alcanza, conserva las opciones. Mejorar I–IV (gris, azul, morado y rojo) multiplica el bono por 1–4; la probabilidad de niveles altos aumenta con el nivel y la suerte.
@@ -162,7 +162,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 - **Lenguaje:** GDScript.
 - **Recursos gráficos:** sprites de personajes y enemigos generados con IA (ChatGPT) por el equipo, recortados y reducidos con `tools/prepare_sprites.py` (Python + Pillow). Las fichas doradas se dibujan por código. Los 40 iconos de armas se exportan con `tools/make_icons.py`; si falta un PNG, el juego usa el emoji.
 - **Música** (bus Música): coloca las pistas en `assets/audio/`, como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var8`. Por nombre se prefiere OGG, luego MP3, luego WAV. Godot las importa y el juego las descubre al iniciar; no hay que cambiar código. Si falta una pista, hay silencio, salvo la ronda 10, que puede usar `music` si falta `music_boss`.
-  - `music_lobby`: menú de inicio, créditos y cómo jugar.
+  - `music_lobby`: menú de inicio y Cómo jugar.
   - `music_select`: selección de personaje, arma y picante. Moverse entre pantallas que comparten pista no la reinicia.
   - `music_menu`: pausa y opciones desde cualquier origen. Al reanudar vuelve a empezar la música de combate.
   - `music`: rondas 1–9; `music_boss`: ronda 10. Tienda y subida de nivel: silencio.
@@ -177,7 +177,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | W A S D o flechas | Mover al personaje |
 | (automático) | Las armas apuntan al enemigo más cercano y atacan solas: barrido cuerpo a cuerpo o disparo con retroceso y destello |
 | P o Esc | Abrir la pausa o continuar durante una ronda |
-| Esc | Atrás en la selección, Opciones, Créditos y Cómo jugar. Si abriste Opciones desde Pausa, vuelve a Pausa. |
+| Esc | Atrás en la selección, Opciones y Cómo jugar. No hace nada en el menú principal. Desde Opciones abiertas en pausa, vuelve a Pausa. |
 | F11 | Alternar el modo de pantalla completa |
 | Opciones (menú principal o pausa) | Ajustar Música y Efectos por separado (0–100 %; 0 silencia) y activar o desactivar la pantalla completa; en modo ventana también puedes elegir la resolución. Se guarda automáticamente en `user://settings.cfg`. |
 | Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
@@ -226,7 +226,7 @@ El listado completo está en [Lista de armas](PROMPTS_ARMAS.md#lista-de-armas). 
 | 24 | Avisos y números flotantes | Se anuncian el inicio y el fin de la ronda y la llegada del jefe. Críticos amarillos con «!» y curaciones verdes con «+N». |
 | 25 | Tamales | Al recogerlos recuperas hasta el 15 % de los PS máximos. Como máximo hay tres simultáneamente. |
 | 26 | Pausa por pérdida de foco | Abre la pausa solo si hay una ronda en curso y no se reanuda automáticamente. |
-| 27 | Créditos y presentación | Créditos en español (solo Integrantes), tipografía con licencia OFL, título e icono de Brochacho y música en bucle. |
+| 27 | Presentación | Tipografía con licencia OFL, título e icono de Brochacho y música en bucle. |
 | 28 | Patrones y proyectiles del jefe | Embestidas, golpes de área, notas, estrellas y ondas de choque; el daño respeta Armadura e invulnerabilidad |
 
 ## 9. Documentación de Pruebas

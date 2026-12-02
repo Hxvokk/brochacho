@@ -172,10 +172,6 @@ def prepare_results():
 def prepare_screens():
     folder = OUT / "screens"
     folder.mkdir(parents=True, exist_ok=True)
-    plate = trim(source("piezas/creditos_placa_integrante")).resize((640, 160), RESAMPLE)
-    darken_transparent_fringe(plate)
-    plate.save(folder / "placa_integrante.png", optimize=True)
-
     sheet = source("piezas/ayuda_iconos")
     solid = sheet.getchannel("A").point(lambda a: 255 if a >= 192 else 0)
 

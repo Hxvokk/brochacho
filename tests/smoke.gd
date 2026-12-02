@@ -525,6 +525,115 @@ func test_summoner(m) -> bool:
 	return ok and pending.is_empty() and m.run["enemies"].size() == Data.TIMED_ROUND_ENEMY_CAP
 
 
+func test_s41(m) -> void:
+	m.show_menu()
+	var buttons: Array[Node] = m.ui.find_children("*", "Button", true, false)
+	var names := buttons.map(func(button): return String(button.name))
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	m._input(esc)
+	m._unhandled_input(esc)
+	var menu_ok: bool = m.state == "menu" and not buttons.is_empty() and buttons[0].has_focus()
+	for i in range(1, buttons.size()):
+		menu_ok = menu_ok and buttons[i - 1].find_valid_focus_neighbor(SIDE_BOTTOM) == buttons[i]
+	m.state = "credits"
+	check(names == ["Play", "HowTo", "Options", "Quit"] and menu_ok
+		and m.find_child("Credits", true, false) == null and m.find_child("CloseCredits", true, false) == null
+		and not m.has_method("show_credits") and m.desired_music_stem().is_empty(), "S41: four focused menu actions; no Credits UI or route; Esc stays in menu")
+	m.state = "menu"
+
+	var props := [1.0, 0.85, 0.7, 0.5, 0.0, 0.0]
+	var heal := [1.0, 1.0, 1.0, 1.0, 0.5, 0.0]
+	var prop_text := ["×1", "×0,85", "×0,7", "×0,5", "×0"]
+	var table_ok: bool = Data.DANGER.map(func(rule): return rule.get("prop_mult")) == props \
+		and Data.DANGER.map(func(rule): return rule.get("heal_mult")) == heal
+	for level in Data.DANGER.size():
+		var desc: String = Data.DANGER[level]["desc"]
+		table_ok = table_ok and (desc.contains("Sin tamales ni objetos del mapa") if level == 5 else
+			desc.contains("Objetos del mapa: " + prop_text[level]) and desc.contains("Curación: tamales " + ("×0,5" if level == 4 else "×1")))
+	check(table_ok, "S41: six Picante prop and healing multipliers and matching descriptions")
+	var chance_ok: bool = m.has_method("effective_tamal_chance")
+	if chance_ok:
+		for level in heal.size():
+			chance_ok = chance_ok and is_equal_approx(m.effective_tamal_chance(0.4, 0.5, level), 0.45 * heal[level])
+		chance_ok = chance_ok and is_equal_approx(m.effective_tamal_chance(0.4, -1.0, 0), 0.375) \
+			and is_equal_approx(m.effective_tamal_chance(1.0, 2.0, 4), 0.5) \
+			and m.effective_tamal_chance(1.0, 2.0, 5) == 0.0
+	check(chance_ok, "S41: effective enemy tamal chance preserves base and luck scaling, halves at 4 and stops at 5")
+
+	var counts := [[2,2,3,3,3,4,4,4,5], [2,2,3,3,3,3,3,3,4], [1,1,2,2,2,3,3,3,4],
+		[1,1,2,2,2,2,2,2,3], [0,0,0,0,0,0,0,0,0], [0,0,0,0,0,0,0,0,0]]
+	var counts_ok: bool = m.has_method("prop_count")
+	if counts_ok:
+		for level in counts.size():
+			var actual := []
+			for wave in range(1, 10):
+				actual.append(m.prop_count(wave, Data.DANGER[level]["prop_mult"]))
+			counts_ok = counts_ok and actual == counts[level] and m.prop_count(10, props[level]) == 0
+		counts_ok = counts_ok and m.prop_count(1, 0.01) == 1
+	check(counts_ok, "S41: all timed-round prop counts, round-half-up, positive minimum and zero boss props")
+
+	m.prop_rng.seed = 274
+	m.new_run("pastor")
+	var pending: Array = m.run.get("prop_warnings", [])
+	var timing_ok: bool = pending.size() == 2 and m.run["props"].is_empty()
+	if timing_ok:
+		timing_ok = pending[0]["start"] == 0.0 and pending[1]["start"] > 0.0 and pending[1]["start"] <= 1.5
+		m.run["spawn_t"] = 20.0
+		m.step(0.75, Vector2.ZERO)
+		m.set_run_paused(true)
+		m.step(2.0, Vector2.ZERO)
+		timing_ok = timing_ok and m.run["spawn_clock"] == 0.75 and pending.size() == 2 and m.run["props"].is_empty()
+		m.set_run_paused(false)
+		m.step(0.249, Vector2.ZERO)
+		timing_ok = timing_ok and m.run["props"].is_empty()
+		m.step(0.001, Vector2.ZERO)
+		timing_ok = timing_ok and m.run["props"].size() == 1 and pending.size() == 1
+		m.set_run_paused(true)
+		m.restart_from_pause()
+		timing_ok = timing_ok and m.run["props"].is_empty() and m.run["prop_warnings"].size() == 2 \
+			and not is_same(pending, m.run["prop_warnings"]) and m.run["spawn_clock"] == 0.0
+	check(timing_ok, "S41: staggered prop warnings, 1 s before activation, pause freezes and restart replaces them")
+
+	var boss_ok: bool = m.has_method("pick_bosses")
+	if boss_ok:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 55
+		var picks: Array = m.pick_bosses(6, rng)
+		var bosses := Data.BOSSES.keys()
+		for batch in [picks.slice(0, 3), picks.slice(3, 6)]:
+			batch.sort()
+			bosses.sort()
+			boss_ok = boss_ok and batch == bosses
+		seed(25)
+		var previous: String = Data.BOSSES.keys().pick_random()
+		seed(25)
+		boss_ok = boss_ok and m.pick_bosses(1) == [previous] and m.pick_bosses(0, rng).is_empty()
+	check(boss_ok, "S41: boss selection exhausts distinct IDs before reuse and preserves the one-boss pick")
+
+	var loot_ok := true
+	for kind in ["pinata", "basket"]:
+		for level in [0, 4, 5]:
+			m.new_run("pastor", "", level)
+			var at := Data.ARENA_RECT.position + Vector2(200, 200)
+			m.add_drop(at, {"tamal": true})
+			var t: Dictionary = Data.PROPS[kind]
+			var prop := {"type": kind, "t": t, "id": -1, "pos": at, "hp": t["hp"], "flash": 0.0}
+			m.run["props"].append(prop)
+			# A roll between half and full chance must drop a tamal only at Suave.
+			for candidate in 100:
+				m.tamal_rng.seed = candidate
+				var roll: float = m.tamal_rng.randf()
+				if roll >= t["tamal"] * 0.5 and roll < t["tamal"]:
+					m.tamal_rng.seed = candidate
+					break
+			m.damage_prop(prop, t["hp"])
+			loot_ok = loot_ok and m.tamal_count() == (2 if level == 0 else 1) \
+				and m.run["drops"][0].has("tamal") and m.run["drops"][0]["pos"] == at
+	check(loot_ok, "S41: prop loot respects halved and disabled tamal odds without removing an existing tamal")
+
+
 func _initialize() -> void:
 	seed(2389)
 	var m = load("res://main.tscn").instantiate()
@@ -721,6 +830,7 @@ func _initialize() -> void:
 		player.stop()
 	await process_frame
 	await test_card_scroll_titles(m)
+	test_s41(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
@@ -843,6 +953,10 @@ func buy_class_test_weapon(m, w: Dictionary) -> bool:
 	return m.buy(0)
 
 
+func reveal_test_props(m) -> void:
+	m.activate_prop_warnings(m.run["spawn_clock"] + 2.5)
+
+
 func test_props(m) -> void:
 	var expected := {
 		"crate": ["Caja", 30.0, 3, 2, 1, 1, 0.0, 5],
@@ -865,6 +979,7 @@ func test_props(m) -> void:
 	var cleared := true
 	var bounds := Data.ARENA_RECT.grow(-120.0)
 	for wave in range(1, 11):
+		reveal_test_props(m)
 		var props: Array = m.run.get("props", [])
 		counts.append(props.size())
 		for i in props.size():
@@ -894,6 +1009,7 @@ func test_props(m) -> void:
 		and m.ground_rng.state == ground_state and m.music_rng.state == music_state, "props: placement leaves gameplay, tamal, ground and music RNG untouched")
 	var flags := {"warning": false, "melee": false, "shot": false, "pierce": false, "explosion": false,
 		"aim": false, "enemy": false, "movement": false, "pause": false, "restart": false, "loot": false, "cap": false}
+	reveal_test_props(m)
 	if not m.run.get("props", []).is_empty():
 		flags = exercise_props(m, expected, flags)
 	for rule in flags:
@@ -907,11 +1023,13 @@ func exercise_props(m, expected: Dictionary, flags: Dictionary) -> Dictionary:
 	# Replay the same placement stream with a warning at its first chosen point.
 	m.prop_rng.seed = 274
 	m.spawn_props()
-	var marked: Vector2 = m.run["props"][0]["pos"]
+	var marked: Vector2 = m.run["prop_warnings"][0]["pos"]
 	m.spawn_enemy("zombie", "", marked, true)
 	m.prop_rng.seed = 274
 	m.spawn_props()
-	flags["warning"] = not m.run["props"].is_empty() and m.run["props"].all(func(p): return p["pos"].distance_to(marked) > p["t"]["size"])
+	var pending: Array = m.run["prop_warnings"]
+	flags["warning"] = not pending.is_empty() and pending.all(func(w): return w["pos"].distance_to(marked) > w["t"]["size"])
+	pending.clear()
 	m.run["spawn_warnings"].clear()
 	m.run["props"] = [farther, prop]
 	prop["pos"] = center + Vector2(80, 0)
@@ -976,13 +1094,14 @@ func exercise_props(m, expected: Dictionary, flags: Dictionary) -> Dictionary:
 	m.step(1.0, Vector2.ZERO)
 	flags["pause"] = prop["flash"] == 0.12 and prop["hp"] == hp
 	m.restart_from_pause()
-	flags["restart"] = m.run["wave"] == 1 and not m.paused and m.run["props"].size() == 2 and not m.run["props"].has(prop) and m.run["drops"].is_empty()
+	flags["restart"] = m.run["wave"] == 1 and not m.paused and m.run["prop_warnings"].size() == 2 and m.run["props"].is_empty() and m.run["drops"].is_empty()
 
 	var tested := {}
 	var cap_ok := true
 	m.prop_rng.seed = 567
 	for attempt in 20:
 		m.spawn_props()
+		reveal_test_props(m)
 		for p in m.run["props"].duplicate():
 			var kind: String = p["type"]
 			if tested.has(kind):
@@ -1672,25 +1791,6 @@ func test_text_overflow(m) -> void:
 			option.show_popup()
 			await audit_text(m, "options popup " + String(option.name))
 			option.get_popup().hide()
-		for count in [1, 2, 6]:
-			var members := []
-			for i in count:
-				members.append(Data.CREDITS_MEMBERS[i % Data.CREDITS_MEMBERS.size()])
-			if count == 6:
-				members[5] = {"name": "María Fernanda Guadalupe López Rodríguez"}
-			m.show_credits(members)
-			await audit_text(m, "credits %d" % count)
-			var names: Array = m.ui.find_children("MemberName", "Label", true, false)
-			var full_names: bool = names.size() == count
-			for i in names.size():
-				var label: Label = names[i]
-				full_names = full_names and label.text == members[i].name \
-					and (i == 5 or label.get_theme_font_size("font_size") >= 36) \
-					and label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER \
-					and label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER \
-					and label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
-			check(full_names and m.ui.find_child("Role", true, false) == null,
-				"credits display large, centered, untruncated names without roles (%d at %s)" % [count, target])
 		m.show_how_to()
 		await audit_text(m, "help")
 		for hero in Data.CHARACTERS:
@@ -1782,48 +1882,14 @@ func check_screen_layout(m, caption: String) -> void:
 func test_market_screens(m) -> void:
 	var folder := "res://assets/ui/screens/"
 	var sizes_ok := true
-	for i in 7:
-		var stem := "placa_integrante" if i == 0 else "ayuda_%d" % i
-		var image := Image.load_from_file(folder + stem + ".png") if FileAccess.file_exists(folder + stem + ".png") else null
-		sizes_ok = sizes_ok and image != null and image.get_size() == (Vector2i(640, 160) if i == 0 else Vector2i(128, 128))
-	check(sizes_ok, "screen art exports one plate and six 128px icons")
-	var constants: Dictionary = Data.new().get_script().get_script_constant_map()
-	var margins: Vector4i = constants.get("CREDIT_PLATE_MARGINS", Vector4i.ZERO)
-	var areas: Dictionary = constants.get("CREDIT_PLATE_AREAS", {})
-	var safe := Rect2(0, 0, 640, 160)
-	check(margins.x > 0 and margins.y > 0 and margins.z > 0 and margins.w > 0
-		and margins.x + margins.z < 640 and margins.y + margins.w < 160
-		and areas.size() == 2 and areas.values().all(func(area): return area.has_area() and safe.encloses(area)),
-		"member plate has valid nine-slice margins and safe badge/text areas")
-	var members: Array = constants.get("CREDITS_MEMBERS", [])
-	check(members.size() == 2 and members[0]["name"] == "Orlando Medina Guzmán"
-		and members[1]["name"] == "Jesús Miguel Vergara Rodríguez", "credits data lists the two real team members")
+	for i in range(1, 7):
+		var path := folder + "ayuda_%d.png" % i
+		var image := Image.load_from_file(path) if FileAccess.file_exists(path) else null
+		sizes_ok = sizes_ok and image != null and image.get_size() == Vector2i(128, 128)
+	check(sizes_ok, "screen art exports six 128px help icons")
 	var original_size := root.size
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
 		root.size = target
-		for count in [1, members.size(), 6]:
-			if count == members.size():
-				m.show_menu()
-				m.ui.find_child("Credits", true, false).pressed.emit()
-			elif not members.is_empty():
-				var sample := []
-				for i in count:
-					sample.append(members[i % members.size()])
-				m.call("show_credits", sample)
-			await check_screen_layout(m, "credits (%d) at %s" % [count, target])
-			var details: Control = m.ui.find_child("CreditDetails", true, false)
-			var plates: Array = details.find_children("MemberPlate*", "Control", false, false) if details != null else []
-			var back: Button = m.ui.find_child("CloseCredits", true, false)
-			var valid: bool = plates.size() == count and m.ui.find_children("CreditSection*", "Label", true, false).size() == 1
-			var bottom := 0.0
-			for i in plates.size():
-				var plate := plates[i] as Control
-				valid = valid and plate.position.y >= bottom and plate.get_rect().end.y <= details.size.y
-				bottom = plate.get_rect().end.y
-				valid = valid and plate.get_node("Badge").text == str(i + 1) \
-					and plate.get_node("MemberName").text == members[i % members.size()]["name"] \
-					and not plate.has_node("Role")
-			check(valid and back.has_focus(), "credits has one section, %d ordered member plates and focused back" % count)
 		m.show_menu()
 		m.ui.find_child("HowTo", true, false).pressed.emit()
 		await check_screen_layout(m, "help at %s" % target)
@@ -1855,20 +1921,16 @@ func test_market_screens(m) -> void:
 		check(not m.paused and m.state == "wave", "pause options returns to a working continue button")
 	root.size = original_size
 	var restored: Dictionary = m.market_textures.duplicate()
-	m.market_textures["screens/placa_integrante"] = null
 	m.market_textures["screens/ayuda_6"] = null
 	m.load_shop_art("res://unavailable")
-	m.show_menu()
-	m.show_credits()
-	var flat_credits: bool = m.ui.find_child("CreditDetails", true, false) is Label
 	m.show_menu()
 	m.show_how_to()
 	var flat_help: bool = m.ui.find_child("HelpPanel", true, false) is PanelContainer
 	m.show_menu()
 	m.new_run("pastor")
 	m.set_run_paused(true)
-	check(flat_credits and flat_help and m.ui.find_child("PausePanel", true, false).get_theme_stylebox("panel") is StyleBoxFlat,
-		"missing art keeps all three flat screens usable")
+	check(flat_help and m.ui.find_child("PausePanel", true, false).get_theme_stylebox("panel") is StyleBoxFlat,
+		"missing art keeps flat help and pause usable")
 	m.set_run_paused(false)
 	m.market_textures = restored
 	m.load_shop_art()
@@ -1898,8 +1960,6 @@ func test_screen_layouts(m) -> void:
 	await check_screen_layout(m, "main menu")
 	m.show_how_to()
 	await check_screen_layout(m, "how-to-play")
-	m.show_credits()
-	await check_screen_layout(m, "credits")
 	m.begin_selection()
 	m.ui.find_child("pastor", true, false).pressed.emit()
 	await check_screen_layout(m, "character select")
@@ -1988,7 +2048,7 @@ func test_menu_rotation() -> void:
 		if i == 0:
 			check(m.ui.find_child("MenuHero", true, false) == card and root.gui_get_focus_owner() == focus,
 				"card and focus stay put until the period elapses")
-			for screen in ["Options", "Credits", "HowTo"]:
+			for screen in ["Options", "HowTo"]:
 				m.ui.find_child(screen, true, false).pressed.emit()
 				m.advance_menu_card(90.0)
 				m.show_menu()
@@ -2086,8 +2146,7 @@ func test_menu_skin(m) -> void:
 	m.best = 123
 	m.show_menu()
 	await process_frame
-	for pair in [["Play", "JUGAR"], ["HowTo", "CÓMO JUGAR"], ["Options", "OPCIONES"],
-			["Credits", "CRÉDITOS"], ["Quit", "SALIR"]]:
+	for pair in [["Play", "JUGAR"], ["HowTo", "CÓMO JUGAR"], ["Options", "OPCIONES"], ["Quit", "SALIR"]]:
 		var button := m.ui.find_child(pair[0], true, false) as Button
 		check(button != null and button.text == pair[1], "menu action %s reads %s" % pair)
 	var title := m.ui.find_child("TitlePlaque", true, false) as TextureRect
@@ -2237,18 +2296,6 @@ func test_polish(m) -> void:
 		m.load_settings()
 		fallback = fallback and m.settings.get("view") == "follow"
 	check(fallback, "invalid or missing saved view falls back to follow")
-	m.ui.find_child("Credits", true, false).pressed.emit()
-	var credit_lines: Array[String] = []
-	for label in m.screen_ui.find_children("*", "Label", true, false):
-		credit_lines.append(label.text)
-	var expected_credits: Array[String] = ["CRÉDITOS", "INTEGRANTES"]
-	for i in Data.CREDITS_MEMBERS.size():
-		var member: Dictionary = Data.CREDITS_MEMBERS[i]
-		expected_credits.append_array([str(i + 1), member["name"]])
-	check(credit_lines == expected_credits, "credits display only the team section")
-	check(m.ui.find_child("CloseCredits", true, false).has_focus(), "credits back button keeps keyboard focus")
-	m.ui.find_child("CloseCredits", true, false).pressed.emit()
-	check(m.state == "menu", "credits return to the menu")
 	check(m.optional_font("res://not-a-font.ttf") == ThemeDB.fallback_font, "missing font falls back to the system theme font")
 	check(ProjectSettings.get_setting("application/config/name") == "Brochacho" and ProjectSettings.get_setting("application/config/icon") == "res://assets/icon.png", "project declares the Brochacho name and icon")
 	var icon := Image.load_from_file("res://assets/icon.png")
@@ -2404,12 +2451,10 @@ func test_screen_audio(m) -> void:
 	var lobby: AudioStream = m.music_player.stream
 	var plays: int = m.music_plays
 	var loads: int = m.music_loads
-	m.show_credits()
-	var credits: bool = m.desired_music_stem() == "music_lobby"
 	m.show_how_to()
-	check(lobby != null and credits and m.desired_music_stem() == "music_lobby"
+	check(lobby != null and m.desired_music_stem() == "music_lobby"
 		and m.music_player.stream == lobby and m.music_plays == plays and m.music_loads == loads,
-		"S33: menu, credits and help share the lobby track without restart")
+		"S33: menu and help share the lobby track without restart")
 	m.show_options()
 	check(m.desired_music_stem() == "music_menu" and m.music_stem == "music_menu", "S33: options from lobby play menu music")
 	m.show_menu()
@@ -2581,7 +2626,7 @@ func test_media(m) -> void:
 	var stream: AudioStream = m.music_player.stream
 	check(menu_track == dir.path_join("music_lobby_var2.wav") and stream is AudioStreamWAV and stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.loop_end == roundi(stream.get_length() * stream.mix_rate) and stream.loop_end > 0, "lobby plays its variant, loaded from the folder and looping over its whole length")
 	var menu_states := true
-	for screen in ["show_credits", "show_menu", "show_how_to", "show_menu"]:
+	for screen in ["show_how_to", "show_menu"]:
 		m.call(screen)
 		menu_states = menu_states and m.desired_music_stem() == "music_lobby" and m.music_path == menu_track
 	m.sync_music()
@@ -3464,7 +3509,7 @@ func test_s34_ribbons(m) -> void:
 	var original_size := root.size
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
 		root.size = target
-		for screen in [["show_credits", ["CRÉDITOS", "INTEGRANTES"]], ["show_how_to", ["CÓMO JUGAR"]],
+		for screen in [["show_how_to", ["CÓMO JUGAR"]],
 				["show_character_select", ["ELIGE TU PERSONAJE"]], ["show_weapon_select", ["ELIGE TU ARMA INICIAL"]],
 				["show_danger_select", ["ELIGE TU PICANTE"]], ["show_pause", ["PAUSA"]]]:
 			s34_weapon_screen(m)
@@ -3645,7 +3690,6 @@ func s34_open_back_screen(m, screen: String) -> void:
 			s34_weapon_screen(m)
 			m.ui.find_child("Next", true, false).pressed.emit()
 		"options": m.show_options()
-		"credits": m.show_credits()
 		"help": m.show_how_to()
 		"pause options":
 			m.new_run("pastor", "cuchillo")
@@ -3656,7 +3700,7 @@ func s34_open_back_screen(m, screen: String) -> void:
 func test_s34_escape(m) -> void:
 	for entry in [["select_character", "Back", "menu"], ["select_weapon", "Back", "select_character"],
 			["select_danger", "Back", "select_weapon"], ["options", "CloseOptions", "menu"],
-			["credits", "CloseCredits", "menu"], ["help", "CloseHelp", "menu"], ["pause options", "CloseOptions", "wave"]]:
+			["help", "CloseHelp", "menu"], ["pause options", "CloseOptions", "wave"]]:
 		s34_open_back_screen(m, entry[0])
 		m.sfx_last_ms.erase("back")
 		var before: int = m.sfx_counts.get("back", 0)

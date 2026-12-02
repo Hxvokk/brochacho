@@ -14,13 +14,6 @@ const SCREEN_RIBBON_INK_HEIGHT := 31.0  # 39 px between the gold trim centers, l
 const SCREEN_RIBBON_SAG := 10.0
 const SCREEN_RIBBON_SAG_RADIUS := 76.0
 const SCREEN_RIBBON_SAFE_RADIUS := 71.0
-# Member plate nine-slice and safe text/badge rectangles in source pixels.
-const CREDIT_PLATE_MARGINS := Vector4i(126, 20, 44, 20)
-const CREDIT_PLATE_AREAS := {"badge": Rect2(28, 36, 65, 88), "text": Rect2(131, 28, 463, 104)}
-const CREDITS_MEMBERS := [
-	{"name": "Orlando Medina Guzmán"},
-	{"name": "Jesús Miguel Vergara Rodríguez"},
-]
 # Straight inner opening, normalized to the trimmed lotería frame.
 const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
 # Baked badge and ribbon bounds (including their trim and folded ends).
@@ -76,18 +69,18 @@ const TAMAL_HEAL := 0.15
 const TAMAL_CAP := 3
 
 const DANGER := [
-	{"name": "Suave", "hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false,
-		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis."},
-	{"name": "Jalapeño", "hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false,
-		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos."},
-	{"name": "Serrano", "hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true,
-		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3."},
-	{"name": "De árbol", "hp": 1.75, "damage": 1.75, "count": 1.6, "elites": true, "elite_every": 8,
-		"desc": "+75 % de vida y daño de enemigos.\n+60 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 8 apariciones."},
-	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2,
-		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefes: +20 % de vida adicional."},
-	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5,
-		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefes: +50 % de vida adicional."},
+	{"name": "Suave", "hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false, "prop_mult": 1.0, "heal_mult": 1.0,
+		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis.\nObjetos del mapa: ×1\nCuración: tamales ×1"},
+	{"name": "Jalapeño", "hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false, "prop_mult": 0.85, "heal_mult": 1.0,
+		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos.\nObjetos del mapa: ×0,85\nCuración: tamales ×1"},
+	{"name": "Serrano", "hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true, "prop_mult": 0.7, "heal_mult": 1.0,
+		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3.\nObjetos del mapa: ×0,7\nCuración: tamales ×1"},
+	{"name": "De árbol", "hp": 1.75, "damage": 1.75, "count": 1.6, "elites": true, "elite_every": 8, "prop_mult": 0.5, "heal_mult": 1.0,
+		"desc": "+75 % de vida y daño de enemigos.\n+60 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 8 apariciones.\nObjetos del mapa: ×0,5\nCuración: tamales ×1"},
+	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2, "prop_mult": 0.0, "heal_mult": 0.5,
+		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefes: +20 % de vida adicional.\nObjetos del mapa: ×0\nCuración: tamales ×0,5"},
+	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5, "prop_mult": 0.0, "heal_mult": 0.0,
+		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefes: +50 % de vida adicional.\nSin tamales ni objetos del mapa."},
 ]
 const ELITE := {"first_wave": 3, "every": 10, "hp": 2.5, "damage": 1.5,
 	"size": 1.35, "coins": 2, "xp": 2, "tint": Color("e99bfd")}
