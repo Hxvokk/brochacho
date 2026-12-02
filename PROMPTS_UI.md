@@ -732,3 +732,62 @@ Using the attached mockups as the exact style reference, create ONLY a sprite sh
 | Maqueta de derrota | `referencias/ui/derrota.png` | ✅ |
 | Maqueta de victoria | `referencias/ui/victoria.png` | ✅ |
 | Emblemas del resultado | `referencias/ui/piezas/resultado_emblemas.png` | ✅ |
+
+---
+
+## 11b. Regenerar los héroes con el arma exacta del juego
+
+**Decisión:** las ilustraciones de los héroes deben sostener **el mismo diseño de arma** que se ve en el juego (el ícono de esa arma). Hoy no coinciden: el Churro lleva dagas plateadas rectas y su ícono son dagas doradas con forma de churro; el Elote lleva un rifle en la carta, pero el arma que se le asignaba era otra.
+
+**Qué arma lleva cada héroe en la carta** (la «arma insignia»: la que mejor lo representa; el jugador puede elegir cualquiera de sus 8 al empezar):
+
+| Prioridad | Héroe | Arma que debe sostener | Ícono para adjuntar | Ilustración a reemplazar |
+|---|---|---|---|---|
+| 1 (no coincide) | Churro Veloz | Cuchillas Gemelas | `assets/icons/hires/cuchillas_gemelas.png` | `assets/sprites/heroe_churro.png` |
+| 2 (no coincide) | Elote Francotirador | Rifle de Elote | `assets/icons/hires/rifle_elote.png` | `assets/sprites/heroe_elote.png` |
+| 3 (parecido, no igual) | Taco al Pastor | Cuchillo de Trompo | `assets/icons/hires/cuchillo.png` | `assets/sprites/heroe_pastor.png` |
+| 4 (revisar) | Burrito Tanque | Sartén de Hierro | `assets/icons/hires/sarten.png` | `assets/sprites/heroe_burrito.png` |
+| 5 (revisar) | Quesadilla Curativa | Espátula | `assets/icons/hires/espatula.png` | `assets/sprites/heroe_quesadilla.png` |
+
+Empieza por el Churro y el Elote. Los otros tres solo si al compararlos con su ícono ves diferencias.
+
+**Dónde guardar el resultado:** con el **mismo nombre** y en la **misma carpeta** que el archivo a reemplazar (`assets/sprites/heroe_<id>.png`). Cuando se haga la reestructuración de carpetas, el archivo se moverá a `source_art/sprites/heroes/hero_<id>.png`; yo me encargo de eso. Mismo formato que antes: 1664×2496, PNG con fondo transparente.
+
+**Cómo usarlo:** en la conversación donde hiciste los héroes (o una nueva con el prompt de estilo de la sección 11), adjunta **dos imágenes**: la ilustración actual del héroe y el ícono de su arma. Luego pega el prompt.
+
+**Churro Veloz → `heroe_churro.png`**
+```
+Redraw the attached hero illustration (first image) with EXACTLY the same character, pose, framing, colors, lighting and style, changing ONLY the weapon: the two daggers he holds crossed in front of his chest must be exactly the weapon design shown in the second attached image (the "Cuchillas Gemelas" icon): two golden, ridged, churro-shaped daggers with wrapped handles and pointed tips, same shape, same golden-orange color, same details and the same wrapping. Keep the cinnamon-sugar sparks. Vertical 1664x2496, PNG with a fully transparent background, front view, no text, no frame.
+```
+
+**Elote Francotirador → `heroe_elote.png`**
+```
+Redraw the attached hero illustration (first image) with EXACTLY the same character, pose, framing, colors, lighting and style, changing ONLY the weapon: the rifle he holds diagonally across his chest must be exactly the weapon design shown in the second attached image (the "Rifle de Elote" icon): same shape, proportions, materials, colors, scope and details. Keep the husk cloak, the goggle and the bandolier. Vertical 1664x2496, PNG with a fully transparent background, front view, no text, no frame.
+```
+
+**Taco al Pastor → `heroe_pastor.png`**
+```
+Redraw the attached hero illustration (first image) with EXACTLY the same character, pose, framing, colors, lighting and style, changing ONLY the weapon: the knife he holds must be exactly the weapon design shown in the second attached image (the "Cuchillo de Trompo" icon): same blade shape and length, same bloodstains and scratches, same wrapped wooden handle and ring. Vertical 1664x2496, PNG with a fully transparent background, front view, no text, no frame.
+```
+
+**Burrito Tanque → `heroe_burrito.png`**
+```
+Redraw the attached hero illustration (first image) with EXACTLY the same character, pose, framing, colors, lighting and style, changing ONLY the weapon: the pan he holds as a shield must be exactly the design shown in the second attached image (the "Sartén de Hierro" icon): same dented cast-iron pan, same metal brackets, same spikes on the rim and the same handle with its ring. Vertical 1664x2496, PNG with a fully transparent background, front view, no text, no frame.
+```
+
+**Quesadilla Curativa → `heroe_quesadilla.png`**
+```
+Redraw the attached hero illustration (first image) with EXACTLY the same character, pose, framing, colors, lighting and style, changing ONLY the weapon: the spatula he raises must be exactly the design shown in the second attached image (the "Espátula" icon): same rectangular metal blade with its marks, same wrapped handle and ring. Vertical 1664x2496, PNG with a fully transparent background, front view, no text, no frame.
+```
+
+**Si el resultado cambia al personaje:** escribe *«The character changed. Keep EXACTLY the character from the first image and only replace the weapon with the one from the second image.»*
+
+**Qué hago cuando los reemplaces:** vuelvo a generar las cartas con `tools/prepare_ui.py --heroes` y reviso las capturas.
+
+| Héroe | Hecho |
+|---|---|
+| Churro Veloz | ⏳ |
+| Elote Francotirador | ⏳ |
+| Taco al Pastor | ⏳ (si hace falta) |
+| Burrito Tanque | ⏳ (si hace falta) |
+| Quesadilla Curativa | ⏳ (si hace falta) |
