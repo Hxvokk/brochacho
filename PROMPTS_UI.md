@@ -687,3 +687,48 @@ Hero 5: "Quesadilla Curativa". Attach the Quesadilla Curativa sprite. Pose: faci
 | `heroe_churro.png` | ✅ |
 | `heroe_elote.png` | ✅ |
 | `heroe_quesadilla.png` | ✅ |
+
+---
+
+## 12. Pantallas de fin de partida: derrota y victoria
+
+La pantalla de derrota (cuando te matan) y la de victoria todavía tienen el estilo viejo. Muestran lo mismo: cuántas rondas llegaste, las bajas, las monedas ganadas, el nivel final, el picante elegido y la mejor puntuación. Dos maquetas y una pieza nueva, siguiendo el método de siempre.
+
+### Carpetas y nombres de archivo
+
+| Qué | Carpeta | Archivo |
+|---|---|---|
+| Maqueta de derrota | `referencias/ui/` | `derrota.png` |
+| Maqueta de victoria | `referencias/ui/` | `victoria.png` |
+| Emblemas del resultado | `referencias/ui/piezas/` | `resultado_emblemas.png` |
+
+Se reutilizan los paneles, los botones, el listón, el banderín, las ranuras, los íconos de estadística y la carta de lotería de los héroes: no hay que generarlos otra vez.
+
+### Prompt de estilo (adjunta `referencias/ui/pausa.png` y `referencias/ui/inicio_var1.png`, y pégalo primero)
+```
+I'm designing the end-of-run screens of "Brochacho", a dark top-down survival shooter with Mexican street-food heroes fighting zombies. I attached two finished mockups (pause menu and main menu). Both new screens must match them exactly in style: dark teal-black night-market backdrop with string lights, gold-and-dark-teal framed panels with riveted corners, cream parchment areas, red-and-gold curved ribbon title banners, a papel picado strip along the top, lotería-style hero card, bold uppercase labels. 16:9 image, 1920x1080, UI only. Use only the Spanish labels I give you. Confirm and wait for the first screen.
+```
+
+### 1. Derrota → `referencias/ui/derrota.png`
+```
+Screen 1: Defeat screen. A large curved red-and-gold ribbon banner "¡HAS CAÍDO!" at the top, the papel picado strip above it but desaturated and slightly torn, the whole scene darker and colder than the other screens with a faint cracked-glass vignette and a few zombie hands reaching in from the bottom corners. Left: a tall lotería-style hero card (placeholder dark silhouette of a hero) slightly tilted and washed out in gray with a small cracked skull stamp over a corner and a name ribbon "EL TACO AL PASTOR". Right: a framed parchment panel titled with a ribbon "RESUMEN" containing six rows with small icons and values: "RONDA ALCANZADA 7 / 10", "ZOMBIS ELIMINADOS 312", "MONEDAS GANADAS 845", "NIVEL FINAL 9", "PICANTE 3 · DE ÁRBOL", "MEJOR PUNTUACIÓN 8128". Under the panel two buttons: a large gold "REINTENTAR" and a dark "MENÚ PRINCIPAL". Same style as defined.
+```
+
+### 2. Victoria → `referencias/ui/victoria.png`
+```
+Screen 2: Victory screen. A large curved red-and-gold ribbon banner "¡VICTORIA!" at the top with sparkles, the papel picado strip above it bright and colorful, warm golden light and confetti falling over the night-market backdrop. Left: a tall lotería-style hero card (placeholder dark silhouette of a hero) glowing with a gold frame, a small crown icon over a corner and a name ribbon "EL TACO AL PASTOR". Right: a framed parchment panel titled with a ribbon "RESUMEN" containing six rows with small icons and values: "RONDAS SUPERADAS 10 / 10", "ZOMBIS ELIMINADOS 640", "MONEDAS GANADAS 1620", "NIVEL FINAL 17", "PICANTE 3 · DE ÁRBOL", "MEJOR PUNTUACIÓN 12840". Under the panel two buttons: a large gold "JUGAR DE NUEVO" and a dark "MENÚ PRINCIPAL". Same style as defined.
+```
+
+### 3. Emblemas del resultado → `referencias/ui/piezas/resultado_emblemas.png`
+Adjunta `derrota.png` y `victoria.png`.
+```
+Using the attached mockups as the exact style reference, create ONLY a sprite sheet of 2 emblems for the end-of-run screens, side by side on a 1536x768 image (each cell 768x768), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, each readable at 128x128: 1 a cracked cream skull with a broken crown of thorns and a few small zombie hands around it, gray-teal and dim red accents (DEFEAT); 2 a golden trophy cup with a laurel wreath and a small crown on top, warm gold and red accents with a few sparkles (VICTORY). Same style in both.
+```
+
+### Lista de control
+
+| Pieza | Archivo | Hecho |
+|---|---|---|
+| Maqueta de derrota | `referencias/ui/derrota.png` | ⏳ |
+| Maqueta de victoria | `referencias/ui/victoria.png` | ⏳ |
+| Emblemas del resultado | `referencias/ui/piezas/resultado_emblemas.png` | ⏳ |
