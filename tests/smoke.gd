@@ -829,6 +829,7 @@ func _initialize() -> void:
 	await test_t24(m)
 	test_props(m)
 	await test_weapon_classes(m)
+	await test_hud_screen_positions(m)
 	await test_text_overflow(m)
 	await test_results(m)
 	m.music_player.stop()
@@ -873,7 +874,7 @@ func test_t28(m) -> void:
 		m.start_wave()
 		var final: Dictionary = m.run["spawn_warnings"][0]["enemy"]
 		var hp: float = m.run["spawn_params"]["hp"]
-		var rail: Rect2 = m.hud_bounds(&"rail", Vector2(1920, 1080), Vector2(1870, 60))
+		var rail: Rect2 = m.hud_bounds(&"rail", Vector2(1920, 1080))
 		check(is_inf(m.run["time_left"]) and first["boss_id"] != final["boss_id"]
 			and m.run["spawn_warnings"].size() == 7, "T28: round twenty has a distinct untimed boss without extra escorts")
 		check(is_equal_approx(hp, 2.87), "T28: round twenty stretches the legacy health curve with a mild final bonus")
@@ -881,7 +882,7 @@ func test_t28(m) -> void:
 		await process_frame
 		await process_frame
 		check(rail.end.y <= Data.H and m.hud_text_count > 0 and m.hud_text_overflows.is_empty(),
-			"T28: standard HUD rail fits at the shifted position and passes the text audit")
+			"T28: standard HUD rail fits at the screen edge and passes the text audit")
 		m.audit_hud_text = false
 		defeat_t28_boss(m, final)
 		check(m.state == "over" and m.won, "T28: defeating the final boss wins standard mode")
@@ -2054,14 +2055,17 @@ func test_text_overflow(m) -> void:
 		m.add_floater(m.run["p"]["pos"], "¡SUBISTE DE NIVEL!", "levelup")
 		var hud_art: Dictionary = m.hud_art
 		m.audit_hud_text = true
-		for mode in ["textured timer", "textured boss", "flat HUD"]:
-			m.run["time_left"] = 99.0 if mode == "textured timer" else INF
-			if mode == "flat HUD":
+		for mode in ["HUD timer", "HUD boss", "HUD without icon textures"]:
+			m.run["time_left"] = 99.0 if mode == "HUD timer" else INF
+			if mode == "HUD without icon textures":
 				m.hud_art = {}
 			m.queue_redraw()
 			await process_frame
 			await process_frame
-			check(m.hud_text_count >= 10 and m.hud_text_overflows.is_empty(),
+			var pause_only := false
+			for caption: String in m.hud_captions:
+				pause_only = pause_only or caption.begins_with("PTS") or caption.begins_with("Picante")
+			check(m.hud_captions.size() >= 8 and not pause_only and m.hud_text_overflows.is_empty(),
 				"%s text overflow at %s (%d spans): %s" % [mode, target, m.hud_text_count, "; ".join(m.hud_text_overflows)])
 		m.audit_hud_text = false
 		m.hud_art = hud_art
@@ -2224,8 +2228,9 @@ func test_display_geometry(m) -> void:
 	check(Rect2(Vector2.ZERO, viewport).encloses(frame)
 		and arena.get_center().is_equal_approx(viewport / 2.0)
 		and world.x.x > 0.65 and world.x.x < 0.70 and is_equal_approx(world.x.x, world.y.y)
-		and hud.origin == Vector2.ZERO and hud.x.x > 1.0 and not is_equal_approx(hud.x.x, world.x.x)
-		and (hud * Vector2(149, 0)).x < frame.position.x and frame.end.x < viewport.x - 149.0 * hud.x.x,
+		and hud == Transform2D.IDENTITY
+		and m.hud_bounds(&"vitals", viewport).end.x < frame.position.x
+		and frame.end.x < m.hud_bounds(&"round", viewport).position.x,
 		"full arena fits centered between the screen-space HUD panels")
 	m.settings["view"] = "follow"
 	m.new_run("pastor")
@@ -4377,8 +4382,12 @@ func test_picante_selection(m) -> void:
 		"controller D-pad navigates and A selects the focused Picante card (focus=%s, selected=%s, focus mode=%s, accept mapped=%s)" %
 		[focus_changed, second.button_pressed, second.focus_mode, accept.is_action("ui_accept")])
 	m.new_run("pastor", "pinas", 3)
-	check(m.has_method("hud_danger_text") and m.hud_danger_text() == "Picante 3 · De árbol",
-		"HUD caption shows the selected Picante number and name")
+	m.run["score"] = 1234
+	m.set_run_paused(true)
+	var summary := m.ui.find_child("RunSummary", true, false) as Label
+	check(summary != null and summary.text.contains("Picante 3 · De árbol  /  PTS 1234"),
+		"pause subtitle shows the selected Picante number, name and score")
+	m.set_run_paused(false)
 
 
 func test_picante_rules(m) -> void:
@@ -4785,28 +4794,50 @@ func test_textured_hud(m) -> void:
 		fallback_works = not uses_art.call()
 		loader.call()
 		fallback_works = fallback_works and uses_art.call()
-	check(fallback_works, "HUD chooses legacy rendering when a required texture is missing")
+	check(fallback_works, "HUD uses procedural glyphs when a required texture is missing")
 	var bounds := Callable(m, "hud_bounds")
 	var fit := bounds.is_valid()
-	var avoids := fit
 	if fit:
 		for size in [Vector2(1920, 1080), Vector2(1280, 720)]:
 			for part in [&"vitals", &"round", &"rail", &"boss"]:
 				var rect: Rect2 = bounds.call(part, size)
 				fit = fit and rect.has_area() and Rect2(Vector2.ZERO, size).encloses(rect) \
 					and rect.size.x <= size.x * 0.25 and rect.size.y <= size.y * 0.2
-				var clearance: float = 60.0 * size.y / 1080.0
-				var inside := rect.get_center()
-				match part:
-					&"vitals": inside.x = rect.end.x + clearance
-					&"rail": inside.y = rect.end.y + clearance
-					_: inside.x = rect.position.x - clearance
-				for player_at in [rect.get_center(), inside]:
-					var moved: Rect2 = bounds.call(part, size, player_at)
-					avoids = avoids and Rect2(Vector2.ZERO, size).encloses(moved) \
-						and not moved.grow(clearance).has_point(player_at)
 	check(fit, "HUD rects fit the viewport and size caps at 1080p and 720p")
-	check(avoids, "HUD shifts away from the player at a clamped camera edge")
+
+
+static func hud_stays_fixed(m, expected_parts: int) -> bool:
+	var arena := Data.ARENA_RECT
+	var baseline := {}
+	var fixed := true
+	m.audit_hud_positions = true
+	for pos in [arena.get_center(), Vector2(48, 48), Vector2(arena.end.x - 48, 48),
+			Vector2(48, arena.end.y - 48), arena.end - Vector2(48, 48)]:
+		m.run["p"]["pos"] = pos
+		m.hud_screen_bounds.clear()
+		m.queue_redraw()
+		await m.get_tree().process_frame
+		await m.get_tree().process_frame
+		if baseline.is_empty():
+			baseline = m.hud_screen_bounds.duplicate()
+		fixed = fixed and baseline.size() == expected_parts and m.hud_screen_bounds == baseline
+	m.audit_hud_positions = false
+	m.hud_screen_bounds.clear()
+	return fixed
+
+
+func test_hud_screen_positions(m) -> void:
+	var previous_size := root.size
+	var previous_view: String = m.settings["view"]
+	m.settings["view"] = "follow"
+	var boss := setup_boss(m, Data.BOSSES.keys()[0], 5)
+	m.run["enemies"] = [boss]
+	for size in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = size
+		var fixed := await hud_stays_fixed(m, 4)
+		check(fixed, "drawn vitals, round, boss and rail stay fixed at all four arena corners at %s" % size)
+	m.settings["view"] = previous_view
+	root.size = previous_size
 
 
 func test_follow_density(m) -> void:

@@ -113,10 +113,8 @@ var arena_stones: Array[Rect2] = []
 const HUD_GOLD := Color("f1c878")
 const HUD_MUTED := Color("a2b4aa")
 const HUD_FOLDER := "res://assets/ui/hud"
-const HUD_PIECES := [&"health_panel", &"bar_frame", &"heart", &"coin", &"level_badge",
-	&"round_panel", &"round_ribbon", &"chain_panel", &"empty_node", &"filled_node", &"end_skull"]
+const HUD_PIECES := [&"heart", &"coin"]
 var hud_art := {}
-var hud_slices := {}
 var hud_bold: FontVariation
 const SWING_TIME := 0.18
 const THRUST_OUT := 0.08
@@ -3005,9 +3003,13 @@ func market_selector(parent: Control, id: String, title: String, y: int, choices
 
 
 func add_volume_option(parent: Control, bus: String, caption: String, y: int) -> void:
-	var glyph := {"Master": "♪", "Music": "♫", "SFX": "✦"}
-	market_place(parent, make_panel("button_normal"), Rect2(29, y, 64, 54))
-	market_label(parent, glyph[bus], Rect2(29, y, 64, 54), 36, MARKET_GOLD)
+	var glyphs := {
+		"Master": "M22 40V8q8 6 19 9v9q-6-2-12-6v22c0 8-6 13-14 13-7 0-11-4-11-9 0-7 8-12 18-10z",
+		"Music": "M19 37V13l34-7v33c0 7-6 12-13 12-6 0-10-3-10-8 0-6 7-11 16-10V20l-20 4v19c0 8-6 13-13 13-6 0-10-4-10-9 0-6 7-11 16-10z",
+		"SFX": "M24 5q3 18 20 23-17 4-20 22Q21 32 4 28 21 23 24 5z M48 3q2 8 9 10-7 2-9 10-2-8-9-10 7-2 9-10z M46 35q2 8 9 10-7 2-9 10-2-8-9-10 7-2 9-10z",
+	}
+	var icon := market_control_icon('<path d="%s" fill="#e5ae54" stroke="#543921" stroke-width="2.5" stroke-linejoin="round"/>' % glyphs[bus], 60, 60)
+	market_art(parent, bus + "VolumeIcon", icon, Rect2(32, y - 3, 60, 60))
 	market_field_label(parent, caption, Rect2(110, y, 349, 54))
 	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(1287, y, 96, 54), 30, MARKET_INK)
 	var slider := HSlider.new()
@@ -5387,7 +5389,7 @@ func show_pause() -> void:
 
 
 func pause_summary() -> String:
-	return "%s  /  RONDA %02d  /  %s" % [run["ch"]["name"], run["wave"], danger_text(run["danger"])]
+	return "%s  /  RONDA %02d  /  %s  /  PTS %d" % [run["ch"]["name"], run["wave"], danger_text(run["danger"]), run["score"]]
 
 
 func pause_actions(textured: bool) -> Array:
@@ -5802,7 +5804,7 @@ func world_transform() -> Transform2D:
 
 
 func hud_transform() -> Transform2D:
-	return Transform2D(0.0, Vector2.ONE * UI_SCALE, 0.0, Vector2.ZERO)
+	return Transform2D.IDENTITY
 
 
 func draw_world_local(at := Vector2.ZERO, angle := 0.0, scale := Vector2.ONE) -> void:
@@ -5853,32 +5855,15 @@ func hud_bar(rect: Rect2, fill: float, color: Color) -> void:
 	draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(fill, 0.0, 1.0), rect.size.y)), color)
 
 
-# Slide a screen-space HUD group inward if it would hide the player at a clamped edge.
-func draw_hud_group(bounds: Rect2, inward: float) -> void:
-	var projection := hud_transform()
-	var player_at: Vector2 = projection.affine_inverse() * (world_draw_base * run["p"]["pos"])
-	if settings.get("view") != "full" and bounds.grow(34.0).has_point(player_at):
-		projection = projection.translated_local(Vector2(inward, 0))
-	draw_set_transform_matrix(projection)
-
-
 func load_hud_art(folder := HUD_FOLDER) -> void:
 	hud_art.clear()
-	hud_slices.clear()
 	for stem in HUD_PIECES:
 		var path := folder.path_join(String(stem) + ".png")
-		var image := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
-		if image == null:
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		if texture == null:
 			hud_art.clear()
 			return
-		hud_art[stem] = image
-	for stem in Data.HUD_MARGINS:
-		var style := StyleBoxTexture.new()
-		var margins: Vector4i = Data.HUD_MARGINS[stem]
-		style.texture = hud_art[stem]
-		for side in 4:
-			style.set_texture_margin(side, margins[side])
-		hud_slices[stem] = style
+		hud_art[stem] = texture
 
 
 func hud_uses_textures() -> bool:
@@ -5893,10 +5878,6 @@ func hud_ribbon_text(wave: int) -> String:
 	return "RONDA %d" % wave
 
 
-func hud_danger_text() -> String:
-	return danger_text(run["danger"])
-
-
 func hud_countdown_text(seconds: float) -> String:
 	return "JEFE" if is_inf(seconds) else str(maxi(0, ceili(seconds)))
 
@@ -5909,39 +5890,32 @@ func hud_progress_state(node: int, wave: int) -> int:
 	return 1 if node == wave else (2 if node < wave else 0)
 
 
-func hud_bounds(part: StringName, viewport: Vector2, player_at := Vector2.INF,
-		boss_visible := true) -> Rect2:
+# Layout uses only the screen's base canvas; window stretching is handled by Godot.
+func hud_bounds(part: StringName, viewport: Vector2) -> Rect2:
 	var scale := minf(viewport.x / Data.W, viewport.y / Data.H)
-	var right := viewport.x / scale - 24.0
-	var vitals := Rect2(24, 24, 480, 200)
-	var round_panel := Rect2(right - 372, 20, 300, 190)
-	var boss_panel := Rect2(round_panel.position.x, round_panel.end.y + 6.0, 300, 66)
-	var rail := Rect2(right - 56, 24, 56, 216 if active_rounds_total() == Data.MODES["short"] else 240)
-	var player := player_at / scale
-	const CLEARANCE := 62.0
-	# Clear the player's whole safety radius, even at the inner edge of the trigger.
-	const SHIFT_GAP := CLEARANCE * 2.0
+	var right := viewport.x / scale - 18.0
 	var rect: Rect2
 	match part:
-		&"vitals":
-			rect = vitals
-			if rect.grow(CLEARANCE).has_point(player):
-				rect.position.x += rect.size.x + SHIFT_GAP
-		&"rail":
-			rect = rail
-			if rect.grow(CLEARANCE).has_point(player):
-				rect.position.y += rect.size.y + SHIFT_GAP
-		_:
-			rect = boss_panel if part == &"boss" else round_panel
-			var group := round_panel.merge(boss_panel) if boss_visible else round_panel
-			if group.grow(CLEARANCE).has_point(player):
-				rect.position.x -= rect.size.x + SHIFT_GAP
-	return Rect2(rect.position * scale, rect.size * scale)
+		&"vitals": rect = Rect2(18, 18, 258, 104)
+		&"round": rect = Rect2(right - 157, 18, 130, 74)
+		&"boss": rect = Rect2(right - 257, 98, 230, 46)
+		&"rail": rect = Rect2(right - 18, 18, 18, 18 + (active_rounds_total() - 1) * hud_rail_pitch())
+	var bounds := Rect2(rect.position * scale, rect.size * scale)
+	if audit_hud_positions:
+		hud_screen_bounds[part] = get_screen_transform() * bounds
+	return bounds
 
 
+func hud_rail_pitch() -> float:
+	return 12.0 if active_rounds_total() == Data.MODES["short"] else 9.0
+
+
+var audit_hud_positions := false
+var hud_screen_bounds := {}
 var audit_hud_text := false
 var hud_text_overflows := PackedStringArray()
 var hud_text_count := 0
+var hud_captions := PackedStringArray()
 
 
 func record_hud_text(caption: String, width: float, available: float) -> void:
@@ -5952,13 +5926,13 @@ func record_hud_text(caption: String, width: float, available: float) -> void:
 
 
 func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font,
-		align := HORIZONTAL_ALIGNMENT_CENTER, shrink := true) -> void:
+		align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
 	if caption.is_empty():
 		return
+	if audit_hud_text:
+		hud_captions.append(caption)
 	var width := face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 	if width > area.size.x:
-		if not shrink:
-			return
 		points = fit_font_size(caption, area.size.x, points, 1, face)
 	record_hud_text(caption, face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x, area.size.x)
 	var baseline := Vector2(area.position.x, area.get_center().y
@@ -5968,191 +5942,91 @@ func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font
 	draw_string(face, baseline, caption, align, area.size.x, points, tint)
 
 
-func draw_framed_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> Rect2:
-	# Scale the source caps uniformly, then stretch only the middle via the cached slice.
-	var frame: Texture2D = hud_art[&"bar_frame"]
-	var scale := rect.size.y / frame.get_height()
-	draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE * scale, 0.0, rect.position))
-	draw_style_box(hud_slices[&"bar_frame"], Rect2(Vector2.ZERO, rect.size / scale))
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-	var source: Rect2 = Data.HUD_AREAS["bar_frame"]
-	var inset := source.position * scale
-	var right := (frame.get_width() - source.end.x) * scale
-	var trough := Rect2(rect.position + inset, Vector2(rect.size.x - inset.x - right, source.size.y * scale))
-	var filled := Rect2(trough.position, Vector2(hud_fill_width(trough.size.x, value, maximum), trough.size.y))
-	if filled.size.x > 0.0:
-		draw_rect(filled, tint)
-		draw_rect(Rect2(filled.position, Vector2(filled.size.x, filled.size.y * 0.14)), tint.lightened(0.24))
-	return trough
+var hud_backing := market_flat(Color(0.045, 0.075, 0.07, 0.70), Color.TRANSPARENT, 0)
 
 
-func draw_textured_hud() -> void:
-	var viewport := Vector2(Data.W, Data.H)
-	var player_at: Vector2 = Vector2.INF if settings.get("view") == "full" else world_draw_base * run["p"]["pos"]
-	var boss: Dictionary
-	for enemy in run["enemies"]:
-		if enemy.has("ai") and enemy["hp"] > 0.0:
-			boss = enemy
-			break
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-	var vitals := hud_bounds(&"vitals", viewport, player_at)
-	var origin := vitals.position
-	draw_style_box(hud_slices[&"health_panel"], vitals)
-	draw_texture_rect(hud_art[&"heart"], Rect2(origin + Vector2(25, 22), Vector2(42, 42)), false)
-	var maximum := max_hp()
-	var hp := clampf(run["p"]["hp"], 0.0, maximum)
-	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
-	var health := draw_framed_hud_bar(Rect2(origin + Vector2(74, 18), Vector2(382, 53)),
-		hp, maximum, Color("bd3438").lightened(flash * 0.35))
-	hud_text(health, "%d/%d" % [ceili(hp), roundi(maximum)], 27, MARKET_CREAM, hud_bold)
-
-	var level: int = run["level"]
-	var xp: float = run["xp"]
-	var target := Data.xp_to_next(level, active_rounds_total())
-	var plate := Rect2(origin + Vector2(24, 77), Vector2(144, 48))
-	var experience := draw_framed_hud_bar(Rect2(origin + Vector2(164, 83), Vector2(292, 36)),
-		xp, target, Color("278a80"))
-	draw_texture_rect(hud_art[&"level_badge"], plate, false)
-	var level_start: float = Data.HUD_AREAS["level_badge"].end.x + 5.0
-	hud_text(Rect2(plate.position + Vector2(level_start, 0), Vector2(plate.size.x - level_start - 8, plate.size.y)),
-		"LV. %d" % level, 23, MARKET_CREAM, hud_bold)
-	experience.position.x += 12.0
-	experience.size.x -= 12.0
-	hud_text(experience, "%d/%d XP" % [floori(xp), target], 16, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_CENTER, false)
-
-	draw_line(origin + Vector2(29, 133), origin + Vector2(451, 133), Color(HUD_GOLD, 0.34), 1.0)
-	draw_texture_rect(hud_art[&"coin"], Rect2(origin + Vector2(27, 143), Vector2(35, 35)), false)
-	var coins := str(run["coins"])
-	var coin_width := minf(128.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x)
-	hud_text(Rect2(origin + Vector2(69, 143), Vector2(coin_width, 35)), coins, 29, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
-	var reserve_x := 69.0 + coin_width + 10.0
-	hud_text(Rect2(origin + Vector2(reserve_x, 146), Vector2(308.0 - reserve_x, 30)),
-		hud_reserve_text(run["coin_reserve"]), 18, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
-	hud_text(Rect2(origin + Vector2(317, 146), Vector2(131, 30)), "PTS %d" % run["score"],
-		17, HUD_MUTED, hud_bold, HORIZONTAL_ALIGNMENT_RIGHT)
-
-	var wave: int = run["wave"]
-	var round_group := hud_bounds(&"round", viewport, player_at, not boss.is_empty())
-	var panel := Rect2(round_group.position + Vector2(0, 10), Vector2(300, 180))
-	var ribbon := Rect2(round_group.position + Vector2(26, 0), Vector2(248, 80))
-	draw_style_box(hud_slices[&"round_panel"], panel)
-	draw_texture_rect(hud_art[&"round_ribbon"], ribbon, false)
-	var ribbon_text: Rect2 = Data.HUD_AREAS["round_ribbon"]
-	ribbon_text.position += ribbon.position
-	hud_text(ribbon_text, hud_ribbon_text(wave), 33, MARKET_CREAM, display_font)
-	var clock: Rect2 = Data.HUD_AREAS["round_panel"]
-	clock.position += panel.position
-	clock.size.y -= 21.0
-	var countdown := hud_countdown_text(run["time_left"])
-	hud_text(clock, countdown, 66 if countdown == "JEFE" else 86, HUD_GOLD, display_font)
-	hud_text(Rect2(clock.position + Vector2(0, clock.size.y), Vector2(clock.size.x, 24)),
-		hud_danger_text(), 18, HUD_MUTED, hud_bold)
-	if not boss.is_empty():
-		var boss_panel := hud_bounds(&"boss", viewport, player_at)
-		var enraged := boss_enraged(boss)
-		var caption: String = boss["t"]["name"]
-		hud_text(Rect2(boss_panel.position, Vector2(300, 30)), caption + (" · FURIA" if enraged else ""),
-			23, Color("ff957b") if enraged else MARKET_CREAM, hud_bold)
-		draw_framed_hud_bar(Rect2(boss_panel.position + Vector2(8, 31), Vector2(284, 28)),
-			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
-
-	var rail := hud_bounds(&"rail", viewport, player_at)
-	draw_style_box(hud_slices[&"chain_panel"], rail)
-	var at := rail.position + Vector2(28, 20)
-	var total := active_rounds_total()
-	var pitch := 16.0 if total == Data.MODES["short"] else 9.0
-	for i in range(1, total + 1):
-		var progress := hud_progress_state(i, wave)
-		var node: Texture2D = hud_art[&"empty_node" if progress == 0 else &"filled_node"]
-		# Rebalance each short tile for legibility: more room for the medallion,
-		# less for the links, which still meet the next tile edge-to-edge.
-		var unit := pitch / 16.0
-		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6) * unit, Vector2(12, 12) * unit), Rect2(22, 23, 52, 50))
-		draw_texture_rect_region(node, Rect2(at - Vector2(2, 8) * unit, Vector2(4, 2) * unit), Rect2(40, 0, 16, 23))
-		draw_texture_rect_region(node, Rect2(at + Vector2(-2, 6) * unit, Vector2(4, 2) * unit), Rect2(40, 73, 16, 23))
-		if progress == 1:
-			var pulse := 0.45 + sin(Time.get_ticks_msec() * 0.006) * 0.23
-			draw_circle(at, 6.4 * unit, Color(HUD_GOLD, pulse), false, 1.1, true)
-		at.y += pitch
-	draw_texture_rect(hud_art[&"end_skull"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
-	hud_text(Rect2(at + Vector2(-21, 15), Vector2(42, 13)), "FINAL", 12, HUD_GOLD, hud_bold)
+func draw_compact_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> void:
+	draw_rect(rect, Color("26332f"))
+	var fill := hud_fill_width(rect.size.x, value, maximum)
+	if fill > 0.0:
+		draw_rect(Rect2(rect.position, Vector2(fill, rect.size.y)), tint)
 
 
 func draw_hud() -> void:
-	if hud_uses_textures():
-		draw_textured_hud()
+	var viewport := Vector2(Data.W, Data.H)
+	var vitals := hud_bounds(&"vitals", viewport)
+	var origin := vitals.position
+	draw_style_box(hud_backing, vitals)
+	var use_art := hud_uses_textures()
+	if use_art:
+		draw_texture_rect(hud_art[&"heart"], Rect2(origin + Vector2(10, 10), Vector2(26, 26)), false)
+		draw_texture_rect(hud_art[&"coin"], Rect2(origin + Vector2(10, 73), Vector2(24, 24)), false)
 	else:
-		draw_legacy_hud()
+		draw_circle(origin + Vector2(22, 85), 9, HUD_GOLD, true, -1.0, true)
+		hud_text(Rect2(origin + Vector2(9, 10), Vector2(26, 26)), "+", 22, Color("f78578"), hud_bold)
+	var maximum := max_hp()
+	var hp := clampf(run["p"]["hp"], 0.0, maximum)
+	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
+	var health := Rect2(origin + Vector2(44, 11), Vector2(202, 25))
+	draw_compact_hud_bar(health, hp, maximum, Color("ad3542").lightened(flash * 0.35))
+	hud_text(health, "%d/%d" % [ceili(hp), roundi(maximum)], 19, MARKET_CREAM, hud_bold)
 
-
-func legacy_hud_text(key: String, at: Vector2, caption: String, points: int,
-		color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
-	var width: float = Data.LEGACY_HUD_TEXT_WIDTHS[key]
-	txt(at, caption, points, color, align, 0, width)
-
-
-func draw_legacy_hud() -> void:
-	var reserve: int = run["coin_reserve"]
-	var reserve_height := 18.0 if reserve > 0 else 0.0
-	var vitals := Rect2(9, 10, 140, 118 + reserve_height)
-	draw_hud_group(vitals, 185.0)
-	var panel_alpha := 1.0 if settings.get("view") == "full" else 0.80
-	var hp: float = clampf(run["p"]["hp"], 0.0, max_hp())
-	draw_rect(vitals, Color(Color("101b18"), panel_alpha))
-	draw_line(Vector2(9, 10), Vector2(149, 10), HUD_GOLD, 2)
-	hud_bar(Rect2(16, 19, 126, 22), hp / max_hp(), Color("903c47"))
-	legacy_hud_text("health", Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
 	var xp := xp_hud_data()
-	hud_bar(Rect2(16, 48, 126, 17), xp["fill"], Color("318d78"))
-	legacy_hud_text("xp", Vector2(79, 56), "LV.%d · %d/%d XP" % [xp["level"], floori(xp["xp"]), xp["target"]], 13)
-	var coin := Vector2(25, 87)
-	draw_circle(coin, 9, Color("ba803c"), true, -1.0, true)
-	draw_circle(coin, 6.4, HUD_GOLD, false, 1.5, true)
-	draw_line(coin - Vector2(0, 3), coin + Vector2(0, 3), HUD_GOLD, 2)
-	legacy_hud_text("wallet", Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	if reserve > 0:
-		legacy_hud_text("wallet", Vector2(42, 105), "x2: %d" % reserve, 14, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	legacy_hud_text("score", Vector2(17, 111 + reserve_height), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	var experience := Rect2(origin + Vector2(89, 44), Vector2(157, 18))
+	draw_compact_hud_bar(experience, xp["xp"], xp["target"], Color("278a80"))
+	hud_text(Rect2(origin + Vector2(12, 44), Vector2(69, 18)), "LV. %d" % xp["level"],
+		18, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	hud_text(experience, "%d/%d XP" % [floori(xp["xp"]), xp["target"]], 15, MARKET_CREAM, hud_bold)
 
-	var middle := UI_SIZE.x - 79.0
-	draw_hud_group(Rect2(middle - 70, 10, 140, 147), -185.0)
-	var timer := Rect2(middle - 70, 10, 140, 79)
-	draw_rect(timer, Color(Color("101b18"), panel_alpha))
-	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
-	legacy_hud_text("round", Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
-	legacy_hud_text("round", Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
-	legacy_hud_text("round", Vector2(middle, 78), hud_danger_text(), 14, HUD_MUTED)
-	for e in run["enemies"]:
-		if e.has("ai") and e["hp"] > 0.0:
-			var color := Color("f78578") if boss_enraged(e) else Color("c35264")
-			var caption: String = e["t"]["name"]
-			var boss_panel := Rect2(middle - 70, 98, 140, 59)
-			draw_rect(boss_panel, Color(Color("21161b"), panel_alpha))
-			legacy_hud_text("round", Vector2(middle, 109), caption, 14, Color("ffe0c3"))
-			if boss_enraged(e):
-				legacy_hud_text("round", Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
-			hud_bar(Rect2(middle - 61, 140, 122, 8), e["hp"] / e["max_hp"], color)
-			break
+	var coins := str(run["coins"])
+	var coin_width := minf(100.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x)
+	hud_text(Rect2(origin + Vector2(41, 73), Vector2(coin_width, 24)), coins, 22, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	var reserve_x := 41.0 + coin_width + 10.0
+	hud_text(Rect2(origin + Vector2(reserve_x, 73), Vector2(246.0 - reserve_x, 24)),
+		hud_reserve_text(run["coin_reserve"]), 16, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
 
-	var first := Vector2(middle, 200)
-	var rail := Rect2(first - Vector2(12, 13), Vector2(24, 305))
-	draw_hud_group(rail, -65.0)
-	draw_rect(rail, Color(Color("101917"), panel_alpha))
-	draw_line(first, first + Vector2(0, 279), Color("52655b"), 2)
+	var wave: int = run["wave"]
+	var round_panel := hud_bounds(&"round", viewport)
+	draw_style_box(hud_backing, round_panel)
+	hud_text(Rect2(round_panel.position + Vector2(6, 5), Vector2(118, 24)),
+		hud_ribbon_text(wave), 22, MARKET_CREAM, display_font)
+	var countdown := hud_countdown_text(run["time_left"])
+	hud_text(Rect2(round_panel.position + Vector2(6, 28), Vector2(118, 39)), countdown,
+		32 if countdown == "JEFE" else 38, HUD_GOLD, display_font)
+
+	for boss in run["enemies"]:
+		if not boss.has("ai") or boss["hp"] <= 0.0:
+			continue
+		var boss_panel := hud_bounds(&"boss", viewport)
+		draw_style_box(hud_backing, boss_panel)
+		var enraged := boss_enraged(boss)
+		var caption: String = boss["t"]["name"]
+		hud_text(Rect2(boss_panel.position + Vector2(7, 2), Vector2(216, 26)),
+			caption + (" · FURIA" if enraged else ""), 18, Color("ff957b") if enraged else MARKET_CREAM, hud_bold)
+		draw_compact_hud_bar(Rect2(boss_panel.position + Vector2(9, 31), Vector2(212, 8)),
+			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
+		break
+
+	var rail := hud_bounds(&"rail", viewport)
+	draw_style_box(hud_backing, rail)
+	var at := rail.position + Vector2(9, 9)
+	draw_line(at, Vector2(at.x, rail.end.y - 9), Color("7e7968"), 1.0, true)
 	var total := active_rounds_total()
-	for round_index in range(1, total + 1):
-		var at := first + Vector2(0, (round_index - 1) * (279.0 / (total - 1)))
-		var active: bool = round_index == run["wave"]
-		var color := HUD_GOLD if active else (HUD_MUTED if round_index < run["wave"] else Color("52655b"))
-		draw_circle(at, 9 if active else 7, Color("101917"), true, -1.0, true)
-		if Data.wave_untimed(round_index, total):
-			# Small custom skull insignia for the boss round.
-			draw_circle(at - Vector2(0, 1), 5.5, color, true, -1.0, true)
-			draw_rect(Rect2(at + Vector2(-3, 2), Vector2(6, 4)), color)
-			for x in [-2, 2]:
-				draw_circle(at + Vector2(x, -1), 1.3, Color("101917"))
+	for i in range(1, total + 1):
+		var progress := hud_progress_state(i, wave)
+		var tint := HUD_GOLD if progress == 1 else (Color("c3a774") if progress == 2 else Color("8c968d"))
+		if Data.wave_untimed(i, total):
+			draw_hud_boss_marker(at, tint)
 		else:
-			draw_circle(at, 5 if active else 3.5, color, true, -1.0, true)
+			draw_circle(at, 3.6 if progress == 1 else 2.6, tint, true, -1.0, true)
+		at.y += hud_rail_pitch()
+
+
+func draw_hud_boss_marker(at: Vector2, tint: Color) -> void:
+	draw_circle(at - Vector2(0, 0.7), 3.8, tint, true, -1.0, true)
+	draw_rect(Rect2(at + Vector2(-2.3, 1), Vector2(4.6, 2.8)), tint)
+	for x in [-1.4, 1.4]:
+		draw_circle(at + Vector2(x, -0.6), 0.9, Color("101917"), true, -1.0, true)
 
 
 func draw_weapon_icon(w: Dictionary, pos: Vector2, facing: float, size: float, flip := false) -> void:
@@ -6490,6 +6364,7 @@ func _draw() -> void:
 	if audit_hud_text:
 		hud_text_overflows.clear()
 		hud_text_count = 0
+		hud_captions.clear()
 	draw_wave_backdrop()
 	world_draw_base = world_transform()
 	draw_world_local()

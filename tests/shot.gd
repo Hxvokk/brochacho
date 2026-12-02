@@ -18,6 +18,7 @@ var failures := 0
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 # --hud captures the two game shots plus boss and low-health HUDs at 1080p and 720p.
+# --hud-options captures Sonido at both sizes and verifies HUD placement via the windowed selector.
 # --props captures the destructible scenery, hit feedback and loot.
 # --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
@@ -55,7 +56,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
-	if "--frontend" in args or "--t29-polish" in args:
+	if "--frontend" in args or "--t29-polish" in args or "--hud-options" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -80,6 +81,8 @@ func _initialize() -> void:
 		await snap_picante(m)
 	elif "--shop" in args:
 		await snap_shop_cases(m)
+	elif "--hud-options" in args:
+		await snap_hud_options(m)
 	elif "--hud" in args:
 		await snap_leveling(m, false)
 		await snap_coin_reserve(m)
@@ -707,6 +710,39 @@ func snap_loot_orbs(m) -> void:
 	for i in m.ground_variants.size():
 		m.set_ground_variant(i)
 		await unpaused_snap(m, "loot_orbs_ground%d" % (i + 1))
+
+
+func snap_hud_options(m) -> void:
+	m.set_process(false)
+	m.settings.merge({"Master": 85, "Music": 70, "SFX": 90, "fullscreen": false}, true)
+	m.new_run("pastor")
+	m.advance_banner(3.0)
+	m.set_run_paused(true)
+	m.ui.find_child("PauseOptions", true, false).pressed.emit()
+	var resolution := m.ui.find_child("Resolution", true, false) as OptionButton
+	var first_size := Vector2i.ZERO
+	for index in [2, 0]:
+		resolution.select(index)
+		resolution.item_selected.emit(index)
+		await process_frame
+		await process_frame
+		var target := root.size
+		if index == 2:
+			first_size = target
+		else:
+			if target == first_size:
+				failures += 1
+				push_error("Windowed resolution selector did not resize the window")
+		if not await OverflowFixtures.hud_stays_fixed(m, 3):
+			failures += 1
+			push_error("HUD moved after selecting windowed preset %d at %s" % [index, target])
+		else:
+			print("PASS fixed HUD with windowed preset %d at %s" % [index, target])
+	m.show_menu()
+	m.show_options()
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		await snap_frontend_page(m, "options_sound", target)
 
 
 func snap_hud_cases(m) -> void:
