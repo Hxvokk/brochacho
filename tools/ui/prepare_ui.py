@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/ui/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante or --results
+Run: python tools/ui/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante, --results or --frontend
 """
 from argparse import ArgumentParser
 from collections import deque
@@ -282,6 +282,33 @@ def prepare_heroes():
         save(canvas, f"cards/{stem}_card", (width, height))
 
 
+def prepare_frontend():
+    prefix = "frontend/"
+
+    def fit(art, name, extent):
+        art = trim(art)
+        art.thumbnail(extent, RESAMPLE)
+        darken_transparent_fringe(art)
+        save(art, prefix + name, art.size)
+
+    for name, size in (("studio_logo", (400, 400)), ("options_tab_active", (360, 100)),
+                       ("options_tab_inactive", (360, 100)), ("keycap", (180, 72)),
+                       ("keycap_listening", (360, 86))):
+        fit(source(f"pieces/{name}"), name, size)
+    sheet = source("pieces/mode_emblems")
+    for i, name in enumerate(("short", "standard")):
+        width = sheet.width // 2
+        fit(sheet.crop((i * width, 0, (i + 1) * width, sheet.height)), "mode_" + name, (420, 420))
+    sheet = source("pieces/enemy_icons")
+    width, height = sheet.width // 4, sheet.height // 3
+    names = ("zombie", "runner", "bloater", "armored", "spitter", "swarm",
+             "looter", "charger", "summoner", "boss", "mariachi", "luchador")
+    for i, name in enumerate(names):
+        y, x = divmod(i, 4)
+        fit(sheet.crop((x * width, y * height, (x + 1) * width, (y + 1) * height)),
+            "enemy_" + name, (128, 128))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save(trim(source("pieces/panel")), "skin/panel", (384, 384))
@@ -314,7 +341,7 @@ if __name__ == "__main__":
         "new-upgrades": prepare_new_upgrades, "card-frames": prepare_card_frames,
         "hud": prepare_hud, "shop": prepare_shop, "portraits": prepare_portraits,
         "heroes": prepare_heroes, "results": prepare_results, "screens": prepare_screens,
-        "picante": prepare_picante,
+        "picante": prepare_picante, "frontend": prepare_frontend,
     }
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)
