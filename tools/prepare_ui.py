@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens or --picante
+Run: python tools/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante or --results
 """
 from collections import deque
 from pathlib import Path
@@ -151,6 +151,24 @@ def prepare_picante():
         emblem.save(folder / f"picante_{i}.png", optimize=True)
 
 
+def prepare_results():
+    sheet = source("piezas/resultado_emblemas")
+    width = sheet.height
+    if sheet.width != 2 * width or sheet.getchannel("A").crop(
+            (width - 2, 0, width + 2, width)).getbbox():
+        raise ValueError("Expected two square result cells with a transparent gutter")
+    folder = OUT / "screens"
+    folder.mkdir(parents=True, exist_ok=True)
+    for col, name in enumerate(("derrota", "victoria")):
+        art = trim(sheet.crop((col * width, 0, (col + 1) * width, width)))
+        darken_transparent_fringe(art)
+        art.thumbnail((244, 244), RESAMPLE)
+        texture = Image.new("RGBA", (256, 256))
+        texture.paste(art, ((256 - art.width) // 2, (256 - art.height) // 2))
+        darken_transparent_fringe(texture)
+        texture.save(folder / f"resultado_{name}.png", optimize=True)
+
+
 def prepare_screens():
     folder = OUT / "screens"
     folder.mkdir(parents=True, exist_ok=True)
@@ -299,6 +317,8 @@ if __name__ == "__main__":
         prepare_portraits()
     elif sys.argv[1:] == ["--heroes"]:
         prepare_heroes()
+    elif sys.argv[1:] == ["--results"]:
+        prepare_results()
     elif sys.argv[1:] == ["--screens"]:
         prepare_screens()
     elif sys.argv[1:] == ["--picante"]:

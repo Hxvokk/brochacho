@@ -3,6 +3,7 @@ const Data = preload("res://scripts/data.gd")
 const OverflowFixtures = preload("res://tests/smoke.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
+# --results captures defeat and victory at 1080p and 720p.
 # --overflow captures stress layouts for menu, credits, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --ui captures menu, options, credits, help, pause and the three selection screens at both sizes.
@@ -50,7 +51,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--overflow" in args:
+	if "--results" in args:
+		await snap_results(m)
+	elif "--overflow" in args:
 		await snap_overflow(m)
 	elif "--picante" in args:
 		await snap_picante(m)
@@ -110,6 +113,18 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	quit.call_deferred(failures)
+
+
+func snap_results(m) -> void:
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		for victory in [false, true]:
+			m.new_run("pastor", "cuchillo", 3)
+			m.run.merge({"wave": 10 if victory else 7, "kills": 640 if victory else 312,
+				"coins_earned": 1620 if victory else 845, "level": 17 if victory else 9}, true)
+			m.best = 12840 if victory else 8128
+			m.end_run(victory)
+			await snap("%s_%dp" % ["victoria" if victory else "derrota", target.y], target)
 
 
 func snap_overflow(m) -> void:

@@ -714,6 +714,7 @@ func _initialize() -> void:
 	test_props(m)
 	await test_weapon_classes(m)
 	await test_text_overflow(m)
+	await test_results(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -1203,8 +1204,12 @@ func test_t24(m) -> void:
 	m.end_wave()
 	m.buy(0)
 	for victory in [false, true]:
+		m.state = "wave"
 		m.end_run(victory)
-		check(screen_has_label(m, "Monedas ganadas: 7   ·   Nivel: 1"), "run summary shows coins earned regardless of spending and final level (victory=%s)" % victory)
+		var rows: Control = m.ui.find_child("ResultRows", true, false)
+		check(rows != null and rows.get_child(2).get_node("Value").text == "7"
+			and rows.get_child(3).get_node("Value").text == "1",
+			"run summary shows coins earned regardless of spending and final level (victory=%s)" % victory)
 
 
 func test_coin_reserve(m) -> void:
@@ -1515,6 +1520,82 @@ func audit_text(m, caption: String) -> void:
 	check(offenders.is_empty(), "text overflow %s at %s: %s" % [caption, root.size, "; ".join(offenders)])
 
 
+func test_results(m) -> void:
+	const DEFEAT := "screens/resultado_derrota"
+	const VICTORY := "screens/resultado_victoria"
+	var skull: Texture2D = m.market_texture(DEFEAT)
+	var trophy: Texture2D = m.market_texture(VICTORY)
+	check(skull != null and trophy != null and skull.get_size() == Vector2(256, 256)
+		and trophy.get_size() == skull.get_size(), "S38: both emblems are equal 256 px squares")
+	var original_size := root.size
+	for won in [false, true]:
+		for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+			root.size = target
+			m.new_run("burrito", "rodillo", 3)
+			m.run.merge({"wave": 10 if won else 7, "kills": 99999, "coins_earned": 999999, "level": 99}, true)
+			m.best = 12345678
+			m.end_run(won)
+			var page := m.ui.find_child("ResultScreen", true, false) as Control
+			var title := page.find_child("ResultTitle", true, false) as Label if page else null
+			var hero := page.find_child("HeroTitle", true, false) as Label if page else null
+			var emblem := page.find_child("ResultEmblem", true, false) as TextureRect if page else null
+			check(title != null and title.text == ("¡VICTORIA!" if won else "¡HAS CAÍDO!")
+				and title.get_child_count() == 1 and hero != null and hero.text == "EL BURRITO TANQUE"
+				and emblem != null and emblem.texture == (trophy if won else skull), "S38: curved title, hero and emblem")
+			var expected := [["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "10 / 10" if won else "7 / 10"],
+				["ZOMBIS ELIMINADOS", "99999"], ["MONEDAS GANADAS", "999999"], ["NIVEL FINAL", "99"],
+				["PICANTE", "3 · DE ÁRBOL"], ["MEJOR PUNTUACIÓN", "12345678"]]
+			var rows := page.find_child("ResultRows", true, false) if page else null
+			var matches := rows != null and rows.get_child_count() == expected.size()
+			if matches:
+				for i in expected.size():
+					var row := rows.get_child(i)
+					matches = matches and row.get_node("Icon").texture != null \
+						and row.get_node("Caption").text == expected[i][0] and row.get_node("Value").text == expected[i][1]
+			check(matches, "S38: six illustrated rows with exact captions and values")
+			await audit_text(m, "S38 stressed victory" if won else "S38 stressed defeat")
+			var primary := m.ui.find_child("ResultPrimary", true, false) as Button
+			check(primary != null and primary.text == ("JUGAR DE NUEVO" if won else "REINTENTAR")
+				and root.gui_get_focus_owner() == primary, "S38: correct primary action has focus")
+			var escape := InputEventKey.new()
+			escape.keycode = KEY_ESCAPE
+			escape.pressed = true
+			root.push_input(escape)
+			check(m.state == "over", "S38: Esc preserves the result screen")
+			if primary:
+				primary.pressed.emit()
+			check(m.state == "select_character" if won else (m.state == "wave" and m.run["wave"] == 1
+				and m.run["ch"]["id"] == "burrito" and m.run["starter"] == "rodillo" and m.run["danger"] == 3),
+				"S38: play again opens selection; retry preserves the loadout")
+			m.state = "wave"
+			m.end_run(won)
+			var menu := m.ui.find_child("ResultMenu", true, false) as Button
+			if menu and menu.text == "MENÚ PRINCIPAL":
+				menu.pressed.emit()
+			check(m.state == "menu", "S38: secondary action returns to main menu")
+	m.new_run("pastor")
+	m.end_run(true)
+	var confetti: Control = m.ui.find_child("ResultConfetti", true, false)
+	var pattern: PackedVector4Array = confetti.papers if confetti else PackedVector4Array()
+	m.new_run("burrito")
+	m.end_run(true)
+	confetti = m.ui.find_child("ResultConfetti", true, false)
+	check(confetti != null and not pattern.is_empty() and pattern.size() <= 36 and confetti.papers == pattern,
+		"S38: victory confetti is bounded and repeats its seeded pattern")
+	m.market_textures[VICTORY] = null
+	m.new_run("pastor")
+	m.end_run(true)
+	var flat := m.ui.find_child("FlatResultMenu", true, false) as Button
+	var flat_summary: bool = screen_has_label(m, "Monedas ganadas: 0   ·   Nivel: 1") \
+		and m.ui.find_child("ResultScreen", true, false) == null
+	if flat and flat.text == "Volver al menú":
+		flat.pressed.emit()
+	check(flat_summary and m.state == "menu",
+		"S38: missing art preserves the flat summary and menu action")
+	m.market_textures[VICTORY] = trophy
+	root.size = original_size
+
+
 static func overflow_run(m) -> Array:
 	m.new_run("pastor", "", 5)
 	m.run["wave"] = 9
@@ -1809,6 +1890,7 @@ func test_screen_layouts(m) -> void:
 	await check_screen_layout(m, "shop weapon popup")
 	m.end_run(false)
 	await check_screen_layout(m, "game over")
+	m.state = "wave"
 	m.end_run(true)
 	await check_screen_layout(m, "victory")
 	m.show_menu()

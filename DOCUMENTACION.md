@@ -26,6 +26,7 @@
 - **Texturas de interfaz:** `python tools/prepare_ui.py` prepara las piezas de `referencias/ui/`. Con `--new-upgrades` genera `salsa`, `monedero` y `paso_ligero` a 256×256 en `assets/upgrades/` sin modificar los originales. `python tools/prepare_stat_icons.py` corta la hoja de 16 en `assets/icons/stats/<stat_id>.png`; si falta un archivo, solo se muestra el texto. Usa `-- --levelup-cards` con `tests/shot.gd` para capturar cartas, tienda y pausa en ambas resoluciones.
 - **Efectos de armas:** `python tools/prepare_fx.py` genera las texturas de juego en `assets/fx_game/`; Godot ignora los originales de `assets/fx/`. Las hojas `<nombre>_<n>f.png` tienen `n` celdas cuadradas en una fila; `trail.png` es una sola imagen. Importa los PNG generados en Godot. Si falta una textura, se conserva su dibujo por código cuando existe. `-- --weapon-anim` captura los efectos; añade `--before` para capturar el dibujo de respaldo.
 
+- **Derrota y victoria:** carta del héroe, resumen ilustrado y acciones para continuar o volver al menú. `python tools/prepare_ui.py --results` genera los emblemas y `tests/shot.gd -- --results` captura ambas pantallas a 1080p y 720p.
 - **Desbordamiento de texto:** `bash tools/run_smoke.sh` mide el texto visible y sus marcos con 2 px de tolerancia en 1080p y 720p. `tests/shot.gd -- --overflow` captura los casos con contenido largo.
 
 **Personajes jugables (5)**

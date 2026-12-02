@@ -4533,7 +4533,170 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 	tabs.tab_changed.connect(func(index: int): stats_tab = index)
 
 
+const RESULT_EMBLEMS := ["screens/resultado_derrota", "screens/resultado_victoria"]
+
+
+class ResultConfetti extends Control:
+	const CAP := 32
+	const PALETTE := [Color("e7ad4d"), Color("b74e45"), Color("68a092"), Color("e3cf83")]
+	var papers := PackedVector4Array()
+	var elapsed := 0.0
+
+	func _ready() -> void:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3801
+		papers.resize(CAP)
+		for i in CAP:
+			papers[i] = Vector4(rng.randf_range(0, Data.W), rng.randf_range(0, Data.H),
+				rng.randf_range(25, 68), rng.randf_range(-PI, PI))
+
+	func _process(dt: float) -> void:
+		elapsed += dt
+		queue_redraw()
+
+	func _draw() -> void:
+		for i in papers.size():
+			var p := papers[i]
+			var t := elapsed + p.w
+			var at := Vector2(p.x + 18 * sin(t), fposmod(p.y + elapsed * p.z, Data.H + 24) - 12)
+			draw_set_transform(at, p.w + t * 0.45)
+			draw_rect(Rect2(-5, -3, 10, 3 + 4 * absf(cos(t))), PALETTE[i % PALETTE.size()])
+		draw_set_transform(Vector2.ZERO)
+
+
 func show_over() -> void:
+	var skull := market_texture(RESULT_EMBLEMS[0])
+	var trophy := market_texture(RESULT_EMBLEMS[1])
+	if skull == null or trophy == null or market_texture("panel") == null or market_texture("marco_loteria") == null \
+			or market_texture("hud/liston_ronda") == null or market_texture("shop/titulo_pergamino") == null \
+			or shop_art.is_empty():
+		show_flat_result()
+		return
+	var page := market_root()
+	page.name = "ResultScreen"
+	var paper := page.get_node("PapelPicado") as TextureRect
+	if not won:
+		var gray := Shader.new()
+		gray.code = """shader_type canvas_item;
+			void fragment() {
+				vec4 ink = COLOR;
+				float gray = dot(ink.rgb, vec3(0.299, 0.587, 0.114));
+				COLOR = vec4(mix(vec3(gray), ink.rgb, 0.36) * vec3(0.63, 0.70, 0.75), ink.a);
+			}"""
+		var material := ShaderMaterial.new()
+		material.shader = gray
+		paper.material = material
+		result_light(page, Rect2(0, 0, Data.W, Data.H), Color("091424bb"), true)
+		paper.move_to_front()
+		var cracks := Node2D.new()
+		page.add_child(cracks)
+		cracks.draw.connect(func():
+			for corner in [Vector2(0, 0), Vector2(Data.W, 0), Vector2(0, Data.H), Vector2(Data.W, Data.H)]:
+				var inward := Vector2(1 if corner.x == 0 else -1, 1 if corner.y == 0 else -1)
+				var fork: Vector2 = corner + Vector2(50, 136) * inward
+				cracks.draw_polyline(PackedVector2Array([corner + Vector2(102, 0) * inward,
+					fork, corner + Vector2(0, 236) * inward]), Color("b4c6cf35"), 1.6, true)
+				cracks.draw_line(fork, corner + Vector2(160, 192) * inward, Color("b4c6cf28"), 1.4, true))
+	else:
+		result_light(page, Rect2(18, 176, 864, 904), Color("ffbd5370"))
+		var confetti := ResultConfetti.new()
+		confetti.name = "ResultConfetti"
+		confetti.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(page, confetti, Rect2(Vector2.ZERO, page.size))
+	build_result_card(page, trophy if won else skull)
+	var ribbon := Rect2(575, 53, 786, 260) if won else Rect2(976, 95, 680, 228)
+	screen_ribbon(page, "¡VICTORIA!" if won else "¡HAS CAÍDO!", ribbon, 96 if won else 112, true).name = "ResultTitle"
+	build_result_summary(page)
+	var retry: Callable = begin_selection if won else new_run.bind(run["ch"]["id"], run["starter"], run["danger"])
+	var primary := make_button("ResultPrimary", "JUGAR DE NUEVO" if won else "REINTENTAR", retry)
+	var face := page.get_theme_font("font")
+	# Leave room for the stars and tapered end caps baked into the button skins.
+	shop_button_skin(primary, "boton_dorado", fit_font_size(primary.text, 215, 38, 18, face), MARKET_INK)
+	screen_gold_focus(primary)
+	market_place(page, primary, Rect2(938, 925, 365, 90))
+	primary.set_meta("text_area", Vector2(219, 90))
+	var menu := make_button("ResultMenu", "MENÚ PRINCIPAL", show_menu)
+	menu.add_theme_font_size_override("font_size", fit_font_size(menu.text, 276, 36, 18, face))
+	market_place(page, menu, Rect2(1325, 925, 369, 90))
+	# The overflow audit subtracts the 24 px style margin on each side.
+	menu.set_meta("text_area", Vector2(328, 90))
+	primary.focus_neighbor_right = primary.get_path_to(menu)
+	menu.focus_neighbor_left = menu.get_path_to(primary)
+	primary.grab_focus()
+
+
+func result_light(page: Control, area: Rect2, color: Color, vignette := false) -> void:
+	var light := GradientTexture2D.new()
+	light.width = 128
+	light.height = 128
+	light.fill = GradientTexture2D.FILL_RADIAL
+	light.fill_from = Vector2(0.5, 0.5)
+	light.fill_to = Vector2(0.98, 0.88) if vignette else Vector2(1.0, 0.5)
+	light.gradient = Gradient.new()
+	var clear := Color(color, 0)
+	light.gradient.colors = PackedColorArray([clear, color] if vignette else [color, clear])
+	market_art(page, "ResultLight", light, area).stretch_mode = TextureRect.STRETCH_SCALE
+
+
+func build_result_card(page: Control, emblem: Texture2D) -> void:
+	var card := Rect2(195, 300, 468, 726) if won else Rect2(166, 133, 557, 864)
+	var hero: Dictionary = run["ch"]
+	var tint := Color.WHITE if won else Color("87999f")
+	market_place(page, make_panel(), card.grow(-8))
+	var art := market_art(page, "HeroArt", hero_card_texture(hero.id), hero_card_area(card))
+	art.modulate = tint
+	if art.texture == null:
+		market_label(page, hero.emoji, hero_card_area(card), 150)
+	var border := market_art(page, "LoteriaFrame", market_texture("marco_loteria"), card)
+	border.modulate = Color(1.23, 1.13, 0.88) if won else tint
+	var plate := Rect2(card.position + Vector2(0.18, 0.884) * card.size, Vector2(0.64, 0.073) * card.size)
+	market_label(page, hero.card_title, plate, fit_font_size(hero.card_title, plate.size.x, 39, 12, display_font),
+		MARKET_INK, true).name = "HeroTitle"
+	var badge := Rect2(card.position + Vector2(0.04, 0.025) * card.size, Vector2(0.20, 0.10) * card.size)
+	market_number(page, str(Data.CHARACTERS.find(hero) + 1), badge, 44, MARKET_INK).name = "HeroNumber"
+	var stamp := 130 if won else 154
+	market_art(page, "ResultEmblem", emblem, Rect2(card.end.x - stamp - 14, card.position.y + 50, stamp, stamp))
+
+
+func build_result_summary(page: Control) -> void:
+	var panel := screen_parchment(page, Rect2(880, 354, 872, 544))
+	panel.name = "ResultSummary"
+	screen_ribbon(panel, "RESUMEN", Rect2(248, -37, 376, 120), 51, true)
+	var rows := Control.new()
+	rows.name = "ResultRows"
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(panel, rows, Rect2(60, 79, 752, 394))
+	var danger: int = run["danger"]
+	var entries := [
+		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [Data.WAVES if won else run["wave"], Data.WAVES], market_texture("hud/calavera_final")],
+		["ZOMBIS ELIMINADOS", str(run["kills"]), stat_icon("dmg")],
+		["MONEDAS GANADAS", str(run["coins_earned"]), market_texture("hud/moneda")],
+		["NIVEL FINAL", str(run["level"]), stat_icon("xp_gain")],
+		["PICANTE", "%d · %s" % [danger, Data.DANGER[danger].name.to_upper()], market_texture("screens/picante_%d" % (danger + 1))],
+		["MEJOR PUNTUACIÓN", str(best), market_texture(RESULT_EMBLEMS[1])],
+	]
+	var face := page.get_theme_font("font")
+	for i in entries.size():
+		var row := Control.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(rows, row, Rect2(0, i * 66, 752, 66))
+		market_art(row, "Icon", entries[i][2], Rect2(4, 10, 46, 46))
+		var caption: String = entries[i][0]
+		var value: String = entries[i][1]
+		var heading := market_label(row, caption, Rect2(62, 0, 408, 64), fit_font_size(caption, 408, 33, 18, face), MARKET_INK)
+		heading.name = "Caption"
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var amount := market_label(row, value, Rect2(480, 0, 266, 64), fit_font_size(value, 266, 36, 18, face), MARKET_INK)
+		amount.name = "Value"
+		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		if i < entries.size() - 1:
+			var line := ColorRect.new()
+			line.color = Color("6b492a50")
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			market_place(row, line, Rect2(0, 65, 752, 2))
+
+
+func show_flat_result() -> void:
 	var vb := make_overlay()
 	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % Data.WAVES) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
 	add_label(vb, "Personaje: %s %s  /  %s" % [run["ch"]["emoji"], run["ch"]["name"], danger_text(run["danger"])])
@@ -4541,6 +4704,7 @@ func show_over() -> void:
 	add_label(vb, "Monedas ganadas: %d   ·   Nivel: %d" % [run["coins_earned"], run["level"]])
 	add_label(vb, "Puntuación: %d   ·   Mejor: %d" % [run["score"], best], 22, Color(1, 0.84, 0.3))
 	var b := Button.new()
+	b.name = "FlatResultMenu"
 	b.text = "Volver al menú"
 	b.pressed.connect(show_menu)
 	vb.add_child(b)
