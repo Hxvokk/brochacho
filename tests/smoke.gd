@@ -720,6 +720,7 @@ func _initialize() -> void:
 	for player in m.sfx_pool:
 		player.stop()
 	await process_frame
+	await test_card_scroll_titles(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
@@ -3515,6 +3516,60 @@ func test_s34_ribbons(m) -> void:
 	check(no_texture.visible and no_font.visible and no_texture.text == "PAUSA" and no_font.text == "PAUSA"
 		and not no_texture.has_node("CurvedTitle") and not no_font.has_node("CurvedTitle"), "S34: straight title fallback without ribbon or comic font")
 	sample.free()
+
+
+func test_card_scroll_titles(m) -> void:
+	var original := root.size
+	var failures: PackedStringArray = []
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		for view in ["menu", "selector", "defeat", "victory"]:
+			var card: Node
+			var frame: TextureRect
+			match view:
+				"menu":
+					m.show_menu()
+					for i in Data.CHARACTERS.size():
+						if m.screen_ui.find_child("MenuHero", true, false).get_node("HeroTitle").text == "EL ELOTE FRANCOTIRADOR":
+							break
+						m.advance_menu_card(Data.MENU_CARD_PERIOD + 0.4)
+					card = m.screen_ui.find_child("MenuHero", true, false)
+					frame = m.screen_ui.find_child("LoteriaFrame", true, false)
+				"selector":
+					m.show_character_select()
+					card = m.screen_ui.find_child("CharacterGrid", true, false).get_node("elote/Face")
+					frame = card.get_node("Loteria")
+				_:
+					m.new_run("elote", "cuchillo", 3)
+					m.end_run(view == "victory")
+					card = m.screen_ui.find_child("ResultScreen", true, false)
+					frame = card.get_node("LoteriaFrame")
+			await process_frame
+			var title: Label = card.find_child("HeroTitle", true, false)
+			var curve := title.get_node_or_null("CurvedTitle") if title != null else null
+			var fits := false
+			if curve != null and title.text == "EL ELOTE FRANCOTIRADOR":
+				var scale_by := frame.size / frame.texture.get_size()
+				var glyphs: Array = curve.glyphs
+				var bounds: Rect2 = curve.text_overflow_bounds()[0]
+				var screen := root.get_stretch_transform()
+				var safe := screen * Rect2(frame.get_global_rect().position + Vector2(144, 766) * scale_by,
+					Vector2(280, 73) * scale_by)
+				var drawn: Rect2 = screen * (curve.get_global_transform() * bounds)
+				fits = glyphs.size() == title.text.length() and title.self_modulate.a == 0.0 and safe.encloses(drawn)
+				if not fits:
+					failures.append("%s: %s outside %s" % [view, drawn, safe])
+				for glyph in glyphs:
+					var first: Vector2 = glyphs.front().at
+					var radius := Data.UI_CARD_SCROLL_RADIUS * scale_by.x
+					var expected := Data.UI_CARD_SCROLL_SAG * scale_by.y * (pow(glyph.at.x / radius, 2)
+						- pow(first.x / radius, 2))
+					fits = fits and absf(glyph.at.y - first.y - expected) < 0.001 and glyph.at.x * glyph.angle <= 0.0
+			if not fits:
+				failures.append("%s %s" % [view, target])
+	root.size = original
+	m.show_menu()
+	check(failures.is_empty(), "S40: longest hero title follows the cream arc and fits on every card at 1080p and 720p %s" % [failures])
 
 
 func s34_texture_width(parent: Node, id: String, width: int) -> bool:

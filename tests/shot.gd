@@ -3,7 +3,7 @@ const Data = preload("res://scripts/data.gd")
 const OverflowFixtures = preload("res://tests/smoke.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
-# --results captures defeat and victory at 1080p and 720p.
+# --results captures defeat and victory at 720p, 1080p and 2240×1260; checks badge and ribbon ink.
 # --overflow captures stress layouts for menu, credits, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --ui captures menu, options, credits, help, pause and the three selection screens at both sizes.
@@ -53,6 +53,8 @@ func _initialize() -> void:
 	await process_frame
 	if "--results" in args:
 		await snap_results(m)
+		await check_result_badges(m)
+		await check_ribbon_sharpness(m)
 	elif "--overflow" in args:
 		await snap_overflow(m)
 	elif "--picante" in args:
@@ -116,7 +118,7 @@ func _initialize() -> void:
 
 
 func snap_results(m) -> void:
-	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(2240, 1260)]:
 		root.size = target
 		for victory in [false, true]:
 			m.new_run("pastor", "cuchillo", 3)
@@ -125,6 +127,99 @@ func snap_results(m) -> void:
 			m.best = 12840 if victory else 8128
 			m.end_run(victory)
 			await snap("%s_%dp" % ["victoria" if victory else "derrota", target.y], target)
+
+
+func frame_image() -> Image:
+	await process_frame
+	await RenderingServer.frame_post_draw
+	return root.get_texture().get_image()
+
+
+func badge_ink_bounds(image: Image, center: Vector2, reach: Vector2) -> Rect2i:
+	var ink := Rect2i()
+	for y in range(ceili(center.y - reach.y), floori(center.y + reach.y)):
+		for x in range(ceili(center.x - reach.x), floori(center.x + reach.x)):
+			if image.get_pixel(x, y).r < 0.44:
+				var pixel := Rect2i(x, y, 1, 1)
+				ink = ink.merge(pixel) if ink.has_area() else pixel
+	return ink
+
+
+func check_result_badges(m) -> void:
+	var passes := true
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		var zoom: float = target.y / 1080.0
+		# Measure against the cream area of the 568×880 source, not the label rectangle.
+		var center := (Vector2(166, 133) + Vector2(557, 864) * Vector2(79.32 / 568, 85.43 / 880)) * zoom
+		for i in 15:
+			var digit := i if i < 10 else i - 9
+			m.new_run(Data.CHARACTERS[(digit - 1) % 5].id, "cuchillo", 3)
+			m.end_run(false)
+			if i < 10:
+				var original: Label = m.screen_ui.find_child("HeroNumber", true, false)
+				var parent := original.get_parent() as Control
+				var area := original.get_rect()
+				original.hide()
+				m.market_number(parent, str(digit), area, 44, Color("211b15"))
+			var ink := badge_ink_bounds(await frame_image(), center, Vector2(25, 28) * zoom)
+			var error := (Rect2(ink).get_center() - center).abs()
+			print("S39 %s badge %d, %s: dx/dy=%s" % ["fixture" if i < 10 else "defeat", digit, target, error])
+			passes = passes and ink.has_area() and error.x <= 1.5 and error.y <= 1.5
+	if not passes:
+		failures += 1
+		push_error("S39 badge ink must be within 1.5 screen pixels on both axes")
+
+
+# Intermediate coverage divided by the edge length proxy (total variation). A
+# wider antialiasing ramp adds intermediate pixels without adding edge length.
+func edge_width(image: Image, area: Rect2i) -> float:
+	var intermediate := 0.0
+	var variation := 0.0
+	for y in range(area.position.y, area.end.y - 1):
+		for x in range(area.position.x, area.end.x - 1):
+			var v := clampf((image.get_pixel(x, y).r - 0.13) / 0.80, 0, 1)
+			var right := clampf((image.get_pixel(x + 1, y).r - 0.13) / 0.80, 0, 1)
+			var below := clampf((image.get_pixel(x, y + 1).r - 0.13) / 0.80, 0, 1)
+			intermediate += 4 * v * (1 - v)
+			variation += absf(v - right) + absf(v - below)
+	return intermediate / variation if variation > 0 else INF
+
+
+func check_ribbon_sharpness(m) -> void:
+	var passes := true
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	root.add_child(layer)
+	var board := ColorRect.new()
+	board.color = Color.BLACK
+	board.size = Vector2(1920, 1080)
+	layer.add_child(board)
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		for item in [["¡HAS CAÍDO!", Vector2(924, 232), 112], ["CRÉDITOS", Vector2(644, 226), 100],
+				["CÓMO JUGAR", Vector2(756, 235), 91]]:
+			var area := Rect2(Vector2(300, 200), item[1])
+			var title: Label = m.screen_ribbon(board, item[0], area, item[2], true)
+			var curve: Control = title.get_node("CurvedTitle")
+			curve.ribbon.hide()
+			var straight: Label = m.market_label(board, item[0], Rect2(area.position + Vector2(0, 300), area.size),
+				curve.points, Color("edbd64"), true)
+			straight.add_theme_constant_override("outline_size", curve.outline)
+			straight.add_theme_color_override("font_outline_color", Color("211b15"))
+			var image := await frame_image()
+			var transform := root.get_stretch_transform()
+			var curved_edge := edge_width(image, Rect2i(transform * area))
+			var straight_edge := edge_width(image, Rect2i(transform * straight.get_rect()))
+			print("S39 %s, %s: curved %.3f vs straight %.3f" % [item[0], target, curved_edge, straight_edge])
+			passes = passes and is_finite(straight_edge) and curved_edge <= minf(0.8, straight_edge + 0.12)
+			curve.ribbon.free()
+			title.free()
+			straight.free()
+	layer.free()
+	if not passes:
+		failures += 1
+		push_error("S39 curved title edges are wider than the straight-label reference")
 
 
 func snap_overflow(m) -> void:
@@ -205,26 +300,16 @@ func snap_weapon_anim(m, label: String) -> void:
 		push_error("Could not save " + path)
 
 
-func check_badge_ink(target: Vector2i, digit: int, design_center := Vector2(245, 214),
+func check_badge_ink(target: Vector2i, digit: int, design_center := Vector2(245.32, 215.43),
 		design_reach := Vector2(27, 31), context := "Menu") -> void:
-	await RenderingServer.frame_post_draw
-	var image := root.get_texture().get_image()
-	# Fixed cream medallion center, measured on the frame artwork (1080p coordinates).
 	var factor := target.y / 1080.0
 	var center := design_center * factor
-	var reach := design_reach * factor
-	var moment := Vector2.ZERO
-	var mass := 0.0
-	for y in range(ceili(center.y - reach.y), floori(center.y + reach.y)):
-		for x in range(ceili(center.x - reach.x), floori(center.x + reach.x)):
-			var weight := maxf(0.0, 0.55 - image.get_pixel(x, y).r)
-			moment += (Vector2(x, y) + Vector2(0.5, 0.5)) * weight
-			mass += weight
-	var error := (moment / maxf(mass, 0.01) - center).length()
-	print("%s badge %d at %dp: %.2f px from center" % [context, digit, target.y, error])
-	if mass <= 0.0 or error > 2.0:
+	var ink := badge_ink_bounds(await frame_image(), center, design_reach * factor)
+	var error := (Rect2(ink).get_center() - center).abs()
+	print("%s badge %d at %dp: dx/dy=%s" % [context, digit, target.y, error])
+	if not ink.has_area() or error.x > 1.5 or error.y > 1.5:
 		failures += 1
-		push_error("Badge %d at %dp exceeds the 2 px tolerance" % [digit, target.y])
+		push_error("Badge %d at %dp exceeds the 1.5 px tolerance" % [digit, target.y])
 
 
 func snap_ui(m) -> void:
@@ -269,6 +354,12 @@ func snap_ui(m) -> void:
 		m.set_run_paused(true)
 		await snap("ui_pause_%d" % target.y, target)
 		await snap_selection(m, target)
+	var large := Vector2i(2240, 1260)
+	root.size = large
+	m.show_credits()
+	await snap("ui_credits_1260", large)
+	m.show_how_to()
+	await snap("ui_help_1260", large)
 
 
 func snap_selection(m, target: Vector2i) -> void:
@@ -278,8 +369,8 @@ func snap_selection(m, target: Vector2i) -> void:
 	await process_frame
 	var heroes := m.ui.find_child("CharacterGrid", true, false) as GridContainer
 	for i in heroes.get_child_count():
-		var number := heroes.get_child(i).find_child("Number", true, false) as Label
-		var center := number.get_global_transform_with_canvas() * (number.size / 2)
+		var frame := heroes.get_child(i).find_child("Loteria", true, false) as TextureRect
+		var center := frame.get_global_transform_with_canvas() * (frame.size * Vector2(79.32 / 568, 85.43 / 880))
 		await check_badge_ink(target, i + 1, center, Vector2(17, 21), "Selection")
 	await snap("ui_character_select_%d" % target.y, target)
 	m.ui.find_child("Next", true, false).pressed.emit()

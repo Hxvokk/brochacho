@@ -25,7 +25,14 @@ const CREDITS_MEMBERS := [
 const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
 # Baked badge and ribbon bounds (including their trim and folded ends).
 const UI_CARD_BADGE := Rect2(0.04, 0.025, 0.20, 0.14)
+# Centroid of the opaque cream pixels in the badge on marco_loteria.png (568×880).
+const UI_CARD_BADGE_CENTER := Vector2(79.32 / 568.0, 85.43 / 880.0)
 const UI_CARD_RIBBON := Rect2(0.10, 0.81, 0.80, 0.16)
+# Cream scroll centerline: y=811 at x=284, y≈796 at x=144 and 424. Source pixels.
+const UI_CARD_SCROLL_CENTER := 811.0
+const UI_CARD_SCROLL_SAG := -15.0
+const UI_CARD_SCROLL_RADIUS := 140.0
+const UI_CARD_SCROLL_INK_HEIGHT := 40.0
 const UI_CARD_ART_GAP := 0.002
 # Measured on the trimmed HUD exports (source pixels, left/top/right/bottom).
 const HUD_MARGINS := {"panel_vida": Vector4i(27, 29, 27, 29),

@@ -2194,7 +2194,8 @@ const MARKET_GOLD := Color("edbd64")
 const MARKET_TEAL := Color("203b40")
 const MARKET_INK := Color("211b15")
 var market_textures := {}
-var badge_origins := {}
+var badge_ink := {}
+var ribbon_fonts := {}
 const MENU_CARD_RECT := Rect2(166, 130, 568, 880)
 const MENU_CARD_FADE := 0.4
 var menu_card_index := 0
@@ -2388,39 +2389,47 @@ func market_background(page: Control) -> void:
 	twinkle.tween_property(lamps, "modulate:a", 1.0, 2.8)
 
 
-func market_number(parent: Control, digit: String, badge: Rect2, points: int, color: Color) -> Label:
+func frame_badge(frame: Rect2, area: Rect2) -> Rect2:
+	return Rect2(frame.position + frame.size * Data.UI_CARD_BADGE_CENTER - area.size / 2, area.size)
+
+
+func market_number(parent: Control, digit: String, badge: Rect2, points: int, color: Color,
+		font: Font = null) -> Label:
 	var number := Label.new()
 	number.text = digit
 	# Keep the semantic label, but position its visible glyph using the rasterized ink.
 	number.add_theme_color_override("font_color", Color.TRANSPARENT)
 	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	market_place(parent, number, badge)
-	var key := Vector2i(digit.unicode_at(0), points)
-	var server := TextServerManager.get_primary_interface()
-	var font := display_font.get_rids()[0]
-	var glyph := server.font_get_glyph_index(font, points, key.x, 0)
-	var size_key := Vector2i(points, 0)
-	server.font_render_glyph(font, size_key, glyph)
-	if not badge_origins.has(key):
-		var centroid := server.font_get_glyph_size(font, size_key, glyph) / 2
-		var atlas_index := server.font_get_glyph_texture_idx(font, size_key, glyph)
+	font = display_font if font == null else font
+	var code := digit.unicode_at(0)
+	var rid := font.get_rids()[0]
+	var key := [rid, code, points]
+	if not badge_ink.has(key):
+		var server := TextServerManager.get_primary_interface()
+		var glyph := server.font_get_glyph_index(rid, points, code, 0)
+		var size_key := Vector2i(points, 0)
+		server.font_render_glyph(rid, size_key, glyph)
+		var ink := Rect2(server.font_get_glyph_offset(rid, size_key, glyph),
+			server.font_get_glyph_size(rid, size_key, glyph))
+		var atlas_index := server.font_get_glyph_texture_idx(rid, size_key, glyph)
 		if atlas_index >= 0:
-			var atlas := server.font_get_texture_image(font, size_key, atlas_index)
-			var uv := Rect2i(server.font_get_glyph_uv_rect(font, size_key, glyph))
-			var sum := Vector2.ZERO
-			var mass := 0.0
+			var atlas := server.font_get_texture_image(rid, size_key, atlas_index)
+			var uv := Rect2i(server.font_get_glyph_uv_rect(rid, size_key, glyph))
+			var bounds := Rect2i()
 			for y in uv.size.y:
 				for x in uv.size.x:
-					var alpha := atlas.get_pixel(uv.position.x + x, uv.position.y + y).a
-					sum += (Vector2(x, y) + Vector2(0.5, 0.5)) * alpha
-					mass += alpha
-			if mass > 0.0:
-				centroid = sum / mass / Vector2(uv.size) * server.font_get_glyph_size(font, size_key, glyph)
-		badge_origins[key] = server.font_get_glyph_offset(font, size_key, glyph) + centroid
-	var baseline: Vector2 = badge.size / 2 - badge_origins[key]
-	number.set_meta("text_ink", Rect2(baseline + server.font_get_glyph_offset(font, size_key, glyph),
-		server.font_get_glyph_size(font, size_key, glyph)))
-	number.draw.connect(func(): display_font.draw_char(number.get_canvas_item(), baseline, key.x, points, color))
+					if atlas.get_pixel(uv.position.x + x, uv.position.y + y).a >= 0.5:
+						var pixel := Rect2i(x, y, 1, 1)
+						bounds = bounds.merge(pixel) if bounds.has_area() else pixel
+			if bounds.has_area():
+				var unit := ink.size / Vector2(uv.size)
+				ink = Rect2(ink.position + Vector2(bounds.position) * unit, Vector2(bounds.size) * unit)
+		badge_ink[key] = ink
+	var ink: Rect2 = badge_ink[key]
+	var baseline := badge.size / 2 - ink.get_center()
+	number.set_meta("text_ink", Rect2(baseline + ink.position, ink.size))
+	number.draw.connect(func(): font.draw_char(number.get_canvas_item(), baseline, code, points, color))
 	return number
 
 
@@ -2452,7 +2461,8 @@ func make_menu_hero(index: int, id: String) -> Control:
 	if art.texture == null:
 		market_label(layer, hero.emoji, area, 150)
 	var framed := market_texture("marco_loteria") != null
-	var number := market_number(layer, str(index + 1), Rect2(189, 176, 112, 76), 50,
+	var badge := Rect2(189, 176, 112, 76)
+	var number := market_number(layer, str(index + 1), frame_badge(card, badge) if framed else badge, 50,
 		MARKET_INK if framed else MARKET_CREAM)
 	number.name = "HeroNumber"
 	number.z_index = 2
@@ -2462,6 +2472,7 @@ func make_menu_hero(index: int, id: String) -> Control:
 		points -= 1
 	var title := market_label(layer, hero.card_title, ribbon, points,
 		MARKET_INK if framed else MARKET_CREAM, framed)
+	curve_card_title(title, card)
 	title.name = "HeroTitle"
 	title.z_index = 2
 	return layer
@@ -2683,21 +2694,25 @@ func close_options() -> void:
 class CurvedRibbonTitle extends Control:
 	var ribbon: TextureRect
 	var font: Font
+	var paint_font: Font
 	var points: int
 	var outline: int
 	var glyphs: Array[Dictionary] = []
 	var caption := ""
+	var half_width: float
+	var fill: Color
 
-	func fit(label: Label, art: TextureRect) -> void:
-		ribbon = art
+	func fit(label: Label, area: Rect2, texture_size: Vector2, center: float,
+			source_radius: float, source_sag: float, safe_radius: float, ink_height_limit: float) -> void:
 		caption = label.text
 		font = label.get_theme_font("font")
+		fill = label.get_theme_color("font_color")
 		points = label.get_theme_font_size("font_size")
 		outline = label.get_theme_constant("outline_size")
-		var scale_by := art.size / art.texture.get_size()
-		var half_width := Data.SCREEN_RIBBON_SAFE_RADIUS * scale_by.x
-		var radius := Data.SCREEN_RIBBON_SAG_RADIUS * scale_by.x
-		var sag := Data.SCREEN_RIBBON_SAG * scale_by.y
+		var scale_by := area.size / texture_size
+		half_width = safe_radius * scale_by.x
+		var radius := source_radius * scale_by.x
+		var sag := source_sag * scale_by.y
 		var codes := label.text.to_utf32_buffer().to_int32_array()
 		var width := 0.0
 		var ink := Vector2.ZERO
@@ -2708,10 +2723,10 @@ class CurvedRibbonTitle extends Control:
 			# Extra room for italic overhang and the rotated outline.
 			if width * 0.5 + outline + points * 0.17 <= half_width or points == 1:
 				ink = ink_height(codes)
-				if ink.y - ink.x + outline <= Data.SCREEN_RIBBON_INK_HEIGHT * scale_by.y or points == 1:
+				if ink.y - ink.x + outline <= ink_height_limit * scale_by.y or points == 1:
 					break
 			points -= 1
-		var baseline := Data.SCREEN_RIBBON_CENTER * scale_by.y - (ink.x + ink.y) * 0.5
+		var baseline := center * scale_by.y - (ink.x + ink.y) * 0.5
 		var x := -width * 0.5
 		for code in codes:
 			var half_advance := font.get_char_size(code, points).x * 0.5
@@ -2719,7 +2734,8 @@ class CurvedRibbonTitle extends Control:
 			glyphs.append({"code": code, "at": Vector2(u, baseline + sag * pow(u / radius, 2)),
 				"angle": atan(2.0 * sag * u / (radius * radius)), "advance": half_advance})
 			x += 2.0 * half_advance
-		size = art.size
+		position = area.position - label.position
+		size = area.size
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		name = "CurvedTitle"
 
@@ -2752,19 +2768,38 @@ class CurvedRibbonTitle extends Control:
 			var transform := Transform2D(glyph.angle, Vector2(size.x * 0.5, 0) + glyph.at)
 			var bounds: Rect2 = transform * ink.grow(outline * 0.5)
 			extents = extents.merge(bounds) if extents.has_area() else bounds
-		var half := Data.SCREEN_RIBBON_SAFE_RADIUS * size.x / ribbon.texture.get_width()
-		return [extents, Rect2(size.x / 2 - half, 0, half * 2, size.y), caption]
+		return [extents, Rect2(size.x / 2 - half_width, 0, half_width * 2, size.y), caption]
 
 	func _draw() -> void:
 		for draw_outline in [true, false]:
 			for glyph in glyphs:
 				draw_set_transform(Vector2(size.x * 0.5, 0) + glyph.at, glyph.angle)
 				var start := Vector2(-glyph.advance, 0)
-				if draw_outline:
-					font.draw_char_outline(get_canvas_item(), start, glyph.code, points, outline, MARKET_INK)
-				else:
-					font.draw_char(get_canvas_item(), start, glyph.code, points, MARKET_GOLD)
+				if not draw_outline:
+					paint_font.draw_char(get_canvas_item(), start, glyph.code, points, fill)
+				elif outline > 0:
+					paint_font.draw_char_outline(get_canvas_item(), start, glyph.code, points, outline, MARKET_INK)
 		draw_set_transform(Vector2.ZERO)
+
+
+func ribbon_paint_font(font: Font) -> Font:
+	if not ribbon_fonts.has(font):
+		var variation := font as FontVariation
+		var source := (variation.base_font if variation != null else font) as FontFile
+		if source == null:
+			return font
+		# Keep the original raster metrics for fitting. Only rotated drawing uses MSDF.
+		var paint := source.duplicate() as FontFile
+		paint.multichannel_signed_distance_field = true
+		paint.msdf_pixel_range = 16
+		paint.msdf_size = 96
+		if variation != null:
+			var copy := variation.duplicate() as FontVariation
+			copy.base_font = paint
+			ribbon_fonts[font] = copy
+		else:
+			ribbon_fonts[font] = paint
+	return ribbon_fonts[font]
 
 
 func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, red := false) -> Label:
@@ -2788,10 +2823,31 @@ func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, r
 	label.add_theme_constant_override("outline_size", 8 if red else 4)
 	if art.texture != null and (not red or (display_font != null and display_font != ThemeDB.fallback_font)):
 		var curve := CurvedRibbonTitle.new()
-		curve.fit(label, art)
-		label.add_child(curve)
-		label.self_modulate.a = 0.0  # The full caption stays on the original Label.
+		curve.ribbon = art
+		curve.fit(label, art.get_rect(), art.texture.get_size(), Data.SCREEN_RIBBON_CENTER,
+			Data.SCREEN_RIBBON_SAG_RADIUS, Data.SCREEN_RIBBON_SAG, Data.SCREEN_RIBBON_SAFE_RADIUS,
+			Data.SCREEN_RIBBON_INK_HEIGHT)
+		attach_curved_title(label, curve)
 	return label
+
+
+func curve_card_title(label: Label, frame: Rect2) -> void:
+	var texture := market_texture("marco_loteria")
+	if texture == null or display_font == null or display_font == ThemeDB.fallback_font:
+		return
+	label.add_theme_font_override("font", display_font)
+	label.add_theme_constant_override("outline_size", 0)
+	var curve := CurvedRibbonTitle.new()
+	curve.fit(label, frame, texture.get_size(), Data.UI_CARD_SCROLL_CENTER,
+		Data.UI_CARD_SCROLL_RADIUS, Data.UI_CARD_SCROLL_SAG, Data.UI_CARD_SCROLL_RADIUS,
+		Data.UI_CARD_SCROLL_INK_HEIGHT)
+	attach_curved_title(label, curve)
+
+
+func attach_curved_title(label: Label, curve: CurvedRibbonTitle) -> void:
+	curve.paint_font = ribbon_paint_font(curve.font)
+	label.add_child(curve)
+	label.self_modulate.a = 0.0  # The full caption stays on the original Label.
 
 
 func screen_parchment(page: Control, area: Rect2) -> Panel:
@@ -3109,10 +3165,15 @@ func show_market_character_select() -> void:
 		market_place(face, make_panel(), Rect2(10, 8, 288, 405))
 		market_art(face, "Portrait", hero_card_texture(id), hero_card_area(Rect2(Vector2.ZERO, extent)))
 		market_art(face, "Loteria", market_texture("marco_loteria"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
-		market_number(face, str(i + 1), Rect2(14, 12, 57, 55), 37, MARKET_INK).name = "Number"
+		var badge := Rect2(14, 12, 57, 55)
+		if market_texture("marco_loteria") != null:
+			badge = frame_badge(Rect2(Vector2.ZERO, extent), badge)
+		market_number(face, str(i + 1), badge, 37, MARKET_INK).name = "Number"
 		var title := market_label(face, c["card_title"], Rect2(51, 368, 206, 30), 24, MARKET_INK)
 		selection_fit(title, 202, 24)
 		title.size = Vector2(206, 30)
+		title.name = "HeroTitle"
+		curve_card_title(title, Rect2(Vector2.ZERO, extent))
 		tile.mouse_entered.connect(show_character_preview.bind(preview, c))
 		tile.mouse_exited.connect(restore_character_preview.bind(preview))
 	selection_button(page, "Random", "⚄ Aleatorio",
@@ -3757,8 +3818,11 @@ func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed:
 		tier_box = Rect2(panel.position, Vector2(panel.size.x, 32))
 		effects = Rect2(panel.position + Vector2(0, 32), panel.size - Vector2(0, 32))
 	else:
-		var frame := market_art(button, "LoteriaFrame", market_texture("marco_loteria"), Rect2(8, 8, 294, 452))
+		var frame_area := Rect2(8, 8, 294, 452)
+		var frame := market_art(button, "LoteriaFrame", market_texture("marco_loteria"), frame_area)
 		frame.stretch_mode = TextureRect.STRETCH_SCALE
+		if frame.texture != null:
+			badge = frame_badge(frame_area, badge)
 		upgrade_plate(button, ribbon, Color("ead19b"), Color("9d7542"))
 		ribbon = ribbon.grow(-6)
 	market_number(button, str(index + 1), badge, 27 if framed else 41,
@@ -4650,9 +4714,13 @@ func build_result_card(page: Control, emblem: Texture2D) -> void:
 	var border := market_art(page, "LoteriaFrame", market_texture("marco_loteria"), card)
 	border.modulate = Color(1.23, 1.13, 0.88) if won else tint
 	var plate := Rect2(card.position + Vector2(0.18, 0.884) * card.size, Vector2(0.64, 0.073) * card.size)
-	market_label(page, hero.card_title, plate, fit_font_size(hero.card_title, plate.size.x, 39, 12, display_font),
-		MARKET_INK, true).name = "HeroTitle"
+	var title := market_label(page, hero.card_title, plate,
+		fit_font_size(hero.card_title, plate.size.x, 39, 12, display_font), MARKET_INK, true)
+	title.name = "HeroTitle"
+	curve_card_title(title, card)
 	var badge := Rect2(card.position + Vector2(0.04, 0.025) * card.size, Vector2(0.20, 0.10) * card.size)
+	if border.texture != null:
+		badge = frame_badge(card, badge)
 	market_number(page, str(Data.CHARACTERS.find(hero) + 1), badge, 44, MARKET_INK).name = "HeroNumber"
 	var stamp := 130 if won else 154
 	market_art(page, "ResultEmblem", emblem, Rect2(card.end.x - stamp - 14, card.position.y + 50, stamp, stamp))
