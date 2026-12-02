@@ -18,7 +18,7 @@ const SCREEN_RIBBON_SAFE_RADIUS := 71.0
 const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
 # Baked badge and ribbon bounds (including their trim and folded ends).
 const UI_CARD_BADGE := Rect2(0.04, 0.025, 0.20, 0.14)
-# Centroid of the opaque cream pixels in the badge on marco_loteria.png (568×880).
+# Centroid of the opaque cream pixels in the badge on lottery_frame.png (568×880).
 const UI_CARD_BADGE_CENTER := Vector2(79.32 / 568.0, 85.43 / 880.0)
 const UI_CARD_RIBBON := Rect2(0.10, 0.81, 0.80, 0.16)
 # Cream scroll centerline: y=811 at x=284, y≈796 at x=144 and 424. Source pixels.
@@ -28,21 +28,21 @@ const UI_CARD_SCROLL_RADIUS := 140.0
 const UI_CARD_SCROLL_INK_HEIGHT := 40.0
 const UI_CARD_ART_GAP := 0.002
 # Measured on the trimmed HUD exports (source pixels, left/top/right/bottom).
-const HUD_MARGINS := {"panel_vida": Vector4i(27, 29, 27, 29),
-	"panel_ronda": Vector4i(45, 50, 45, 50), "cadena_panel": Vector4i(19, 29, 19, 29),
-	"barra_marco": Vector4i(26, 19, 26, 19)}
-const HUD_AREAS := {"barra_marco": Rect2(20, 18, 600, 29), # Straight fill inside the curved ends.
-	"chapa_nivel": Rect2(9, 10, 26, 28), # Baked-in star; keep the label clear of it.
-	"liston_ronda": Rect2(51, 13, 146, 28), "panel_ronda": Rect2(39, 58, 222, 102)}
+const HUD_MARGINS := {"health_panel": Vector4i(27, 29, 27, 29),
+	"round_panel": Vector4i(45, 50, 45, 50), "chain_panel": Vector4i(19, 29, 19, 29),
+	"bar_frame": Vector4i(26, 19, 26, 19)}
+const HUD_AREAS := {"bar_frame": Rect2(20, 18, 600, 29), # Straight fill inside the curved ends.
+	"level_badge": Rect2(9, 10, 26, 28), # Baked-in star; keep the label clear of it.
+	"round_ribbon": Rect2(51, 13, 146, 28), "round_panel": Rect2(39, 58, 222, 102)}
 # Inner text widths of the flat HUD fallback, in its own design coordinates.
 const LEGACY_HUD_TEXT_WIDTHS := {"health": 126.0, "xp": 126.0, "wallet": 100.0, "score": 125.0, "round": 124.0}
 # Measured after trimming and resizing, in texture pixels (left/top/right/bottom).
-const SHOP_MARGINS := {"cabecera": Vector4i(47, 43, 47, 43),
-	"boton_dorado": Vector4i(76, 18, 76, 18), "boton_bronce": Vector4i(26, 13, 26, 13),
-	"boton_bloquear": Vector4i(20, 6, 20, 6), "precio": Vector4i(20, 12, 20, 12),
-	"panel_stats": Vector4i(44, 44, 44, 44), "pestana_activa": Vector4i(36, 10, 36, 7),
-	"pestana_inactiva": Vector4i(28, 10, 28, 7), "panel_inventario": Vector4i(25, 18, 25, 18),
-	"tira_clases": Vector4i(20, 17, 20, 17), "chip_clase": Vector4i(18, 6, 18, 6)}
+const SHOP_MARGINS := {"header": Vector4i(47, 43, 47, 43),
+	"gold_button": Vector4i(76, 18, 76, 18), "bronze_button": Vector4i(26, 13, 26, 13),
+	"lock_button": Vector4i(20, 6, 20, 6), "price": Vector4i(20, 12, 20, 12),
+	"stats_panel": Vector4i(44, 44, 44, 44), "active_tab": Vector4i(36, 10, 36, 7),
+	"inactive_tab": Vector4i(28, 10, 28, 7), "inventory_panel": Vector4i(25, 18, 25, 18),
+	"class_strip": Vector4i(20, 17, 20, 17), "class_chip": Vector4i(18, 6, 18, 6)}
 # Safe interiors of the aligned 330×500 frames and centers of the lock and price.
 const SHOP_CARD_AREAS := {"tab": Rect2(0.32, 0.008, 0.36, 0.080),
 	"icon": Rect2(0.10, 0.095, 0.80, 0.370), "parchment": Rect2(0.075, 0.473, 0.85, 0.370),
@@ -281,6 +281,23 @@ const BOSS_MOVES := {
 	"jump": {"label": "SALTO DE LUCHA", "warn": 1.0, "duration": 0.54, "radius": 73.0},
 	"rush": {"label": "CARRERA", "warn": 0.65, "duration": 0.23, "reach": 154.0},
 }
+
+const PROJECTILE_SPRITE_IDS := ["proj_note", "proj_star"]
+
+
+static func sprite_folder(id: String) -> String:
+	if CHARACTERS.any(func(hero): return hero["id"] == id):
+		return "heroes"
+	if ENEMIES.has(id):
+		return "enemies"
+	if BOSSES.has(id):
+		return "bosses"
+	if id.begins_with("prop_") and PROPS.has(id.trim_prefix("prop_")):
+		return "props"
+	if id in PROJECTILE_SPRITE_IDS:
+		return "projectiles"
+	return ""
+
 
 static func boss_enraged(hp: float, max_hp: float) -> bool:
 	return hp < max_hp * 0.4

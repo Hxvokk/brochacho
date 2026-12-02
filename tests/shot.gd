@@ -26,17 +26,23 @@ func snap(name: String, expected := Vector2i.ZERO) -> void:
 	await process_frame
 	if OS.get_environment("BROCHACHO_SHOP_CAPTURES_ONLY") == "1" and not (name.begins_with("shop") or name.begins_with("stat_icons_shop")):
 		return
-	var path := "res://shots/%s.png" % name
+	var path := "res://captures/%s.png" % name
 	var image := root.get_viewport().get_texture().get_image()
 	if expected != Vector2i.ZERO and image.get_size() != expected:
 		failures += 1
 		push_error("Expected %s for %s, got %s" % [expected, name, image.get_size()])
 		return
+	await write_capture(image, path)
+
+
+func write_capture(image: Image, path: String) -> void:
 	# A screenshot viewer or Windows scanner can briefly hold an existing PNG open.
 	# Retry the same framebuffer, not a later frame with different UI state.
 	var result := image.save_png(path)
-	if result == ERR_CANT_OPEN:
-		await create_timer(0.2).timeout
+	for attempt in 8:
+		if result != ERR_CANT_OPEN and result != ERR_FILE_CANT_OPEN:
+			break
+		await create_timer(0.25).timeout
 		result = image.save_png(path)
 	if result != OK:
 		failures += 1
@@ -287,7 +293,7 @@ func snap_weapon_anim(m, label: String) -> void:
 			draw_calls.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 			var frame := root.get_viewport().get_texture().get_image()
 			if label == "after" and ((row == 1 and col == 3) or (row == 5 and col == 5)):
-				var full_path := "res://shots/weapon_fx_%s.png" % ("slash" if row == 1 else "explosion")
+				var full_path := "res://captures/weapon_fx_%s.png" % ("slash" if row == 1 else "explosion")
 				if frame.get_size() != Vector2i(1920, 1080) or frame.save_png(full_path) != OK:
 					failures += 1
 					push_error("Could not capture a 1920×1080 frame at " + full_path)
@@ -297,7 +303,7 @@ func snap_weapon_anim(m, label: String) -> void:
 			crop.convert(Image.FORMAT_RGB8)
 			sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, cell), Vector2i(col, row) * cell)
 	print("Weapon capture draw calls (%s, min–max, %d samples): %d–%d" % [label, draw_calls.size(), draw_calls.min(), draw_calls.max()])
-	var path := "res://shots/weapon_anim_%s.png" % label
+	var path := "res://captures/weapon_anim_%s.png" % label
 	if sheet.save_png(path) != OK:
 		failures += 1
 		push_error("Could not save " + path)
@@ -329,11 +335,11 @@ func snap_ui(m) -> void:
 		m.show_menu()
 		if options_only:
 			m.show_options()
-			var size_name := "Large" if index == 2 else "Small"
-			await snap("Options" + size_name, target)
+			var size_name := "large" if index == 2 else "small"
+			await snap("options_" + size_name, target)
 			var fps := m.ui.find_child("FpsLimit", true, false) as OptionButton
 			fps.show_popup()
-			await snap("OptionsPopup" + size_name, target)
+			await snap("options_popup_" + size_name, target)
 			fps.get_popup().hide()
 			continue
 		for digit in range(1, 6):
@@ -761,10 +767,8 @@ func snap_crop(m, name: String, world_rect: Rect2) -> void:
 	var region := Rect2i(Vector2i(rect.position * scale), Vector2i(rect.size * scale))
 	var crop := image.get_region(region)
 	crop.resize(int(rect.size.x * 4), int(rect.size.y * 4), Image.INTERPOLATE_LANCZOS)
-	var path := "res://shots/%s.png" % name
-	if crop.save_png(path) != OK:
-		failures += 1
-		push_error("Could not save " + path)
+	var path := "res://captures/%s.png" % name
+	await write_capture(crop, path)
 
 
 func snap_edge(m) -> void:

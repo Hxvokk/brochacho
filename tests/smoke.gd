@@ -712,7 +712,7 @@ func _initialize() -> void:
 			if w.get("type") == "ranged": ranged += 1
 		check(ids.size() == 8 and valid.size() == 8 and melee == 4 and ranged == 4, c["id"] + ": owns 4 melee + 4 ranged")
 		for id in ids:
-			var icon := load("res://assets/icons/%s.png" % id) as Texture2D if ResourceLoader.exists("res://assets/icons/%s.png" % id) else null
+			var icon := load("res://assets/icons/weapons/%s.png" % id) as Texture2D if ResourceLoader.exists("res://assets/icons/weapons/%s.png" % id) else null
 			check(icon != null and icon.get_size() == Vector2(96, 96), "%s: imported 96x96 weapon icon" % id)
 		var slots: Array = m.run["weapons"]
 		if c["id"] == "elote":
@@ -1428,14 +1428,14 @@ func test_timed_enemy_cap(m) -> void:
 
 
 func test_textured_shop(m) -> void:
-	var sizes := {"cabecera": Vector2i(1024, 128), "titulo_pergamino": Vector2i(630, 96),
-		"boton_dorado": Vector2i(480, 96), "boton_bronce": Vector2i(320, 76),
-		"boton_icono": Vector2i(80, 80), "boton_bloquear": Vector2i(144, 36),
-		"candado": Vector2i(48, 48), "precio": Vector2i(196, 60), "panel_stats": Vector2i(480, 480),
-		"pestana_activa": Vector2i(216, 52), "pestana_inactiva": Vector2i(216, 52),
-		"panel_inventario": Vector2i(560, 140), "ranura": Vector2i(72, 72),
-		"tira_clases": Vector2i(480, 58), "chip_clase": Vector2i(120, 32)}
-	var frames := ["carta_comun", "carta_raro", "carta_epico", "carta_legendario"]
+	var sizes := {"header": Vector2i(1024, 128), "scroll_title": Vector2i(630, 96),
+		"gold_button": Vector2i(480, 96), "bronze_button": Vector2i(320, 76),
+		"icon_button": Vector2i(80, 80), "lock_button": Vector2i(144, 36),
+		"padlock": Vector2i(48, 48), "price": Vector2i(196, 60), "stats_panel": Vector2i(480, 480),
+		"active_tab": Vector2i(216, 52), "inactive_tab": Vector2i(216, 52),
+		"inventory_panel": Vector2i(560, 140), "slot": Vector2i(72, 72),
+		"class_strip": Vector2i(480, 58), "class_chip": Vector2i(120, 32)}
+	var frames := ["common_card", "rare_card", "epic_card", "legendary_card"]
 	for stem in frames:
 		sizes[stem] = Vector2i(330, 500)
 	var bad := PackedStringArray()
@@ -1645,8 +1645,8 @@ func audit_text(m, caption: String) -> void:
 
 
 func test_results(m) -> void:
-	const DEFEAT := "screens/resultado_derrota"
-	const VICTORY := "screens/resultado_victoria"
+	const DEFEAT := "screens/defeat_result"
+	const VICTORY := "screens/victory_result"
 	var skull: Texture2D = m.market_texture(DEFEAT)
 	var trophy: Texture2D = m.market_texture(VICTORY)
 	check(skull != null and trophy != null and skull.get_size() == Vector2(256, 256)
@@ -1887,7 +1887,7 @@ func test_market_screens(m) -> void:
 	var folder := "res://assets/ui/screens/"
 	var sizes_ok := true
 	for i in range(1, 7):
-		var path := folder + "ayuda_%d.png" % i
+		var path := folder + "help_%d.png" % i
 		var image := Image.load_from_file(path) if FileAccess.file_exists(path) else null
 		sizes_ok = sizes_ok and image != null and image.get_size() == Vector2i(128, 128)
 	check(sizes_ok, "screen art exports six 128px help icons")
@@ -1905,7 +1905,7 @@ func test_market_screens(m) -> void:
 		var ordered := rows.size() == 6
 		for i in rows.size():
 			ordered = ordered and rows[i].get_node("Icon").texture.get_image().get_size() == Vector2i(128, 128) \
-				and rows[i].get_node("Icon").texture.get_image().get_pixel(64, 64).is_equal_approx(Image.load_from_file(folder + "ayuda_%d.png" % (i + 1)).get_pixel(64, 64)) \
+				and rows[i].get_node("Icon").texture.get_image().get_pixel(64, 64).is_equal_approx(Image.load_from_file(folder + "help_%d.png" % (i + 1)).get_pixel(64, 64)) \
 				and rows[i].get_node("Number").text == str(i + 1) and rows[i].get_node("Lesson").text == lessons[i]
 		check(ordered and m.ui.find_child("CloseHelp", true, false).has_focus(), "help displays six numbered lessons with ordered icons and focused back")
 		m.new_run("pastor")
@@ -1925,7 +1925,7 @@ func test_market_screens(m) -> void:
 		check(not m.paused and m.state == "wave", "pause options returns to a working continue button")
 	root.size = original_size
 	var restored: Dictionary = m.market_textures.duplicate()
-	m.market_textures["screens/ayuda_6"] = null
+	m.market_textures["screens/help_6"] = null
 	m.load_shop_art("res://unavailable")
 	m.show_menu()
 	m.show_how_to()
@@ -2036,15 +2036,15 @@ func test_menu_rotation() -> void:
 	m.set_process(false)
 	m.show_menu()
 	var focus := root.gui_get_focus_owner()
-	var pastor := Image.load_from_file("res://assets/ui/pastor_card.png").get_size()
+	var pastor := Image.load_from_file("res://assets/ui/cards/pastor_card.png").get_size()
 	for i in 6:
 		var hero: Dictionary = Data.CHARACTERS[i % 5]
 		var card: Node = m.ui.find_child("MenuHero", true, false)
 		var art := card.get_node("HeroArt") as TextureRect
 		check(card.get_node("HeroTitle").text == titles[i % 5] and card.get_node("HeroNumber").text == str(i % 5 + 1),
 			"menu hero %d shows the expected number and title" % i)
-		var path := "res://assets/ui/%s_card.png" % hero.id
-		check(FileAccess.file_exists(path) and art.texture != null and art.texture == m.market_texture(hero.id + "_card")
+		var path := "res://assets/ui/cards/%s_card.png" % hero.id
+		check(FileAccess.file_exists(path) and art.texture != null and art.texture == m.market_texture("cards/" + hero.id + "_card")
 			and art.texture.get_size() == Vector2(pastor), "menu uses the matching, same-size card illustration")
 		if i == 5:
 			break
@@ -2077,8 +2077,8 @@ func test_menu_rotation() -> void:
 		m.advance_menu_card(0.2)
 		check(m.ui.find_child("MenuHeroOutgoing", true, false) == null and incoming.modulate.a == 1.0
 			and root.gui_get_focus_owner() == focus, "fade finishes without disturbing keyboard focus")
-	m.market_textures["pastor_card"] = null
-	m.market_textures["pastor_portrait"] = null
+	m.market_textures["cards/pastor_card"] = null
+	m.market_textures["cards/pastor_portrait"] = null
 	m.show_menu()
 	check(m.ui.find_child("HeroArt", true, false).texture == m.tex["pastor"], "missing card and portrait use existing hero art")
 	m.free()
@@ -2091,12 +2091,12 @@ func test_hero_cards(m) -> void:
 	m.show_menu()
 	for i in Data.CHARACTERS.size():
 		var id: String = Data.CHARACTERS[i].id
-		var path := "res://assets/ui/%s_card.png" % id
+		var path := "res://assets/ui/cards/%s_card.png" % id
 		var image := Image.load_from_file(path) if FileAccess.file_exists(path) else null
 		files_ok = files_ok and image != null and image.get_size() == Vector2i(520, 780) \
 			and image.detect_alpha() == Image.ALPHA_BLEND and image.get_used_rect().end.y == 768
 		var art: TextureRect = m.ui.find_child("MenuHero", true, false).get_node("HeroArt")
-		mapping_ok = mapping_ok and art.texture != null and art.texture == m.market_texture(id + "_card")
+		mapping_ok = mapping_ok and art.texture != null and art.texture == m.market_texture("cards/" + id + "_card")
 		geometry_ok = hero_art_fits(art, m.ui.find_child("LoteriaFrame", true, false),
 			art.get_parent().get_node("HeroNumber"), art.get_parent().get_node("HeroTitle")) and geometry_ok
 		m.advance_menu_card(Data.MENU_CARD_PERIOD + 0.4)
@@ -2105,7 +2105,7 @@ func test_hero_cards(m) -> void:
 		var face: Control = m.ui.find_child("CharacterGrid", true, false).get_node("%s/Face" % hero.id)
 		var art := face.get_node("Portrait") as TextureRect
 		mapping_ok = mapping_ok and art.texture != null \
-			and art.texture == m.market_texture(hero.id + "_card")
+			and art.texture == m.market_texture("cards/" + hero.id + "_card")
 		geometry_ok = hero_art_fits(art, face.get_node("Loteria"), face.get_node("Number"),
 			face.get_children().back()) and geometry_ok
 	check(files_ok, "five 520×780 hero cards have alpha and the same baseline")
@@ -2113,15 +2113,15 @@ func test_hero_cards(m) -> void:
 	check(geometry_ok, "hero art fits inside the frame and clears badges and ribbons at 1080p and 720p")
 	var saved: Dictionary = m.market_textures.duplicate()
 	var fallback_ok := true
-	var portrait: Texture2D = m.market_texture("pastor_portrait")
-	m.market_textures["pastor_card"] = null
+	var portrait: Texture2D = m.market_texture("cards/pastor_portrait")
+	m.market_textures["cards/pastor_card"] = null
 	for expected in [portrait, m.tex["pastor"]]:
 		m.show_menu()
 		var menu: TextureRect = m.ui.find_child("MenuHero", true, false).get_node("HeroArt")
 		m.show_character_select()
 		var select: TextureRect = m.ui.find_child("CharacterGrid", true, false).get_node_or_null("pastor/Face/Portrait")
 		fallback_ok = fallback_ok and expected != null and menu.texture == expected and select != null and select.texture == expected
-		m.market_textures["pastor_portrait"] = null
+		m.market_textures["cards/pastor_portrait"] = null
 	m.market_textures = saved
 	check(fallback_ok, "both screens fall back from a missing card to the portrait, then to hero art")
 
@@ -2162,8 +2162,9 @@ func test_menu_skin(m) -> void:
 	check(play != null and play.find_valid_focus_neighbor(SIDE_BOTTOM) == m.ui.find_child("HowTo", true, false),
 		"down from JUGAR moves to CÓMO JUGAR")
 	for asset in ["panel", "button_normal", "button_focused", "button_pressed", "button_disabled",
-			"banderin_de_papel", "marco_loteria", "title_plaque", "pastor_portrait"]:
-		var path := "res://assets/ui/%s.png" % asset
+			"papel_picado_banner", "lottery_frame", "title_plaque", "cards/pastor_portrait"]:
+		var relative: String = asset if "/" in asset else "skin/" + asset
+		var path := "res://assets/ui/%s.png" % relative
 		check(FileAccess.file_exists(path) and not Image.load_from_file(path).is_empty(), "skin texture loads: " + asset)
 	for mode in ["normal", "focus", "pressed", "disabled"]:
 		var style := play.get_theme_stylebox(mode) as StyleBoxTexture if play != null else null
@@ -2308,7 +2309,7 @@ func test_polish(m) -> void:
 	var available := ["music.mp3", "music.wav", "music.ogg"]
 	var exists := func(path: String) -> bool: return path.get_file() in available
 	for ext in ["ogg", "mp3", "wav"]:
-		check(m.choose_music_path("music", exists) == "res://assets/audio/music." + ext, "music preference selects " + ext)
+		check(m.choose_music_path("music", exists) == "res://assets/audio/music/music." + ext, "music preference selects " + ext)
 		available.erase("music." + ext)
 	check(m.choose_music_path("music_menu", exists).is_empty(), "missing optional track resolves to no path")
 	for stream in [AudioStreamOggVorbis.new(), AudioStreamMP3.new(), AudioStreamWAV.new()]:
@@ -2810,7 +2811,7 @@ func test_selection_audio(m) -> void:
 		m.sfx_last_ms.erase(cue)
 		m.play_sfx(cue)
 		m.play_sfx(cue)
-		check(m.sfx.get(cue) is AudioStreamWAV and FileAccess.file_exists("res://assets/audio/%s.wav" % cue)
+		check(m.sfx.get(cue) is AudioStreamWAV and FileAccess.file_exists("res://assets/audio/sfx/%s.wav" % cue)
 			and m.sfx_counts.get(cue, 0) == count + 1 and m.SFX_MIN_GAP_MS.get(cue) == (40 if cue == "cursor" else 120)
 			and m.sfx_pool[0].volume_db == m.SFX_BASE_DB + (-2.0 if cue == "confirm" else -4.0),
 			"S33: %s placeholder loads at the expected volume and is rate limited" % cue)
@@ -2921,8 +2922,8 @@ func test_media(m) -> void:
 	m.scan_ground()
 	m.choose_ground()
 	var slot_ok: bool = m.ground_index == -1 and m.arena_ground != m.arena_procedural and m.arena_ground.get_size() == Vector2(4, 4)
-	write_png(arena.path_join("ground_var1.png"), 8, Color.SADDLE_BROWN)
-	write_png(arena.path_join("ground_var2.png"), 6, Color.DARK_OLIVE_GREEN)
+	write_png(arena.path_join("ground_1.png"), 8, Color.SADDLE_BROWN)
+	write_png(arena.path_join("ground_2.png"), 6, Color.DARK_OLIVE_GREEN)
 	m.scan_ground()
 	m.choose_ground()
 	var first: int = m.ground_index
@@ -3080,7 +3081,7 @@ func test_art_rules(m) -> void:
 	for i in offers.size():
 		var art := m.ui.find_child("UpgradeIcon%d" % i, true, false) as TextureRect
 		upgrades_ok = upgrades_ok and art != null and art.texture != null \
-			and art.texture.resource_path == "res://assets/upgrades/%s.png" % offers[i]["id"] \
+			and art.texture.resource_path == "res://assets/icons/upgrades/%s.png" % offers[i]["id"] \
 			and art.texture.get_size() == Vector2(256, 256)
 		var button: Node = m.ui.find_child("ChooseUpgrade%d" % i, true, false)
 		var key: String = offers[i]["mods"].keys()[0]
@@ -3166,7 +3167,7 @@ func test_levelup_cards(m) -> void:
 	var palette := [Color("dee4e1"), Color("8bc4ff"), Color("d2a9ff"), Color("ff7770")]
 	for i in 4:
 		var button := m.ui.find_child("ChooseUpgrade%d" % i, true, false) as Button
-		var path := "res://assets/ui/card_frame_%d.png" % (i + 1)
+		var path := "res://assets/ui/cards/card_frame_%d.png" % (i + 1)
 		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
 		frames_ok = frames_ok and texture != null and texture.get_size() == Vector2(360, 540)
 		var frame := button.get_theme_stylebox("normal") as StyleBoxTexture if button else null
@@ -3199,7 +3200,7 @@ func test_levelup_cards(m) -> void:
 		and "[color=#ff9d98]-2" in negative.text, "effects preview totals and only tint the signed deltas")
 	var icon := m.ui.find_child("UpgradeIcon0", true, false) as TextureRect
 	var fallback := m.ui.find_child("UpgradeIcon3", true, false) as Label
-	check(icon != null and icon.texture != null and icon.texture.resource_path == "res://assets/upgrades/caldo.png"
+	check(icon != null and icon.texture != null and icon.texture.resource_path == "res://assets/icons/upgrades/caldo.png"
 		and fallback != null and fallback.text == fixture[3]["emoji"] and fallback.size == icon.size, "PNG and emoji share the level-up icon slot")
 
 	var title := m.ui.find_child("UpgradeTitle", true, false) as Label
@@ -3639,10 +3640,10 @@ func test_selection_skin(m) -> void:
 	check(bounds_ok, "all three card groups and footer buttons fit both viewport sizes without overlap")
 	var art: Dictionary = m.market_textures.duplicate()
 	var churro: Texture2D = m.tex["churro"]
-	m.market_textures["churro_card"] = null
-	m.market_textures["churro_portrait"] = null
+	m.market_textures["cards/churro_card"] = null
+	m.market_textures["cards/churro_portrait"] = null
 	m.tex["churro"] = null
-	m.market_textures["shop/carta_comun"] = null
+	m.market_textures["shop/common_card"] = null
 	m.market_textures["screens/picante_6"] = null
 	m.show_menu()
 	m.ui.find_child("Play", true, false).pressed.emit()
@@ -3777,7 +3778,7 @@ func test_s34_ribbons(m) -> void:
 	m.show_menu()
 	var sample := Control.new()
 	root.add_child(sample)
-	var stem := "hud/liston_ronda"
+	var stem := "hud/round_ribbon"
 	var original: Texture2D = m.market_texture(stem)
 	m.market_textures[stem] = null
 	var no_texture: Label = m.screen_ribbon(sample, "PAUSA", Rect2(0, 0, 610, 222), 104, true)
@@ -3856,7 +3857,7 @@ func test_s34_weapon_icons(m) -> void:
 	var original_size := root.size
 	var all_icons := true
 	for id in Data.WEAPONS:
-		var path := "res://assets/icons/hires/%s.png" % id
+		var path := "res://assets/icons/weapons_hires/%s.png" % id
 		var im := Image.new()
 		# Use raw PNGs for the source dimensions and alpha, not the imported cache.
 		all_icons = (FileAccess.file_exists(path) and im.load(path) == OK and im.get_size() == Vector2i(256, 256)
@@ -4394,11 +4395,11 @@ func test_effects(m) -> void:
 		check(false, "healing salsa weapon exists")
 
 func test_textured_hud(m) -> void:
-	const SIZES := {"panel_vida": Vector2i(480, 200), "barra_marco": Vector2i(640, 64),
-		"corazon": Vector2i(96, 96), "moneda": Vector2i(96, 96), "chapa_nivel": Vector2i(144, 48),
-		"panel_ronda": Vector2i(300, 180), "liston_ronda": Vector2i(248, 80),
-		"cadena_panel": Vector2i(56, 336), "nodo_vacio": Vector2i(96, 96),
-		"nodo_lleno": Vector2i(96, 96), "calavera_final": Vector2i(96, 96)}
+	const SIZES := {"health_panel": Vector2i(480, 200), "bar_frame": Vector2i(640, 64),
+		"heart": Vector2i(96, 96), "coin": Vector2i(96, 96), "level_badge": Vector2i(144, 48),
+		"round_panel": Vector2i(300, 180), "round_ribbon": Vector2i(248, 80),
+		"chain_panel": Vector2i(56, 336), "empty_node": Vector2i(96, 96),
+		"filled_node": Vector2i(96, 96), "end_skull": Vector2i(96, 96)}
 	var assets_fit := true
 	for stem in SIZES:
 		var path := "res://assets/ui/hud/%s.png" % stem
@@ -4409,17 +4410,17 @@ func test_textured_hud(m) -> void:
 	var slices: Dictionary = data.get("HUD_MARGINS", {})
 	var areas: Dictionary = data.get("HUD_AREAS", {})
 	var slices_fit := slices.size() == 4
-	for stem in ["panel_vida", "barra_marco", "panel_ronda", "cadena_panel"]:
+	for stem in ["health_panel", "bar_frame", "round_panel", "chain_panel"]:
 		var size: Vector2i = SIZES[stem]
 		var margin: Vector4i = slices.get(stem, Vector4i.ZERO)
 		slices_fit = slices_fit and margin.x > 0 and margin.y > 0 and margin.z > 0 and margin.w > 0 \
 			and margin.x + margin.z < size.x and margin.y + margin.w < size.y
 	var areas_fit := true
-	for stem in ["barra_marco", "chapa_nivel", "liston_ronda", "panel_ronda"]:
+	for stem in ["bar_frame", "level_badge", "round_ribbon", "round_panel"]:
 		var area: Rect2 = areas.get(stem, Rect2())
 		areas_fit = areas_fit and area.has_area() and Rect2(Vector2.ZERO, Vector2(SIZES[stem])).encloses(area)
-	var trough: Rect2 = areas.get("barra_marco", Rect2())
-	var rim: Vector4i = slices.get("barra_marco", Vector4i.ZERO)
+	var trough: Rect2 = areas.get("bar_frame", Rect2())
+	var rim: Vector4i = slices.get("bar_frame", Vector4i.ZERO)
 	check(slices_fit and areas_fit and trough.position.x <= rim.x and trough.position.y <= rim.y
 		and trough.end.x >= 640 - rim.z and trough.end.y >= 64 - rim.w,
 		"HUD measured slice margins, trough, star slot and text areas fit the art")
@@ -4821,7 +4822,7 @@ func test_weapon_tiers(m) -> void:
 		var tag := card.find_child("WeaponTierTag", true, false) as Label
 		var frame := card.get_theme_stylebox("normal") as StyleBoxTexture
 		check(tag != null and tag.text == "A distancia · Nivel II" and frame != null
-			and frame.texture.resource_path.ends_with("/carta_raro.png")
+			and frame.texture.resource_path.ends_with("/rare_card.png")
 			and card.find_child("TierBadge", true, false).text == "II", ch["id"] + ": shop tier tag, frame and icon badge")
 
 	m.new_run("pastor", "cuchillo")

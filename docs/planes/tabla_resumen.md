@@ -1,6 +1,6 @@
 # Resumen de equivalencias
 
-Propuesta para revisión. No se movió ni borró ningún archivo.
+Registro histórico de la propuesta previa a la mudanza. Los conteos de ejecución figuran al final.
 
 ## Conteo por tipo
 
@@ -155,3 +155,19 @@ Conteo léxico de prefijos, literales partidos y nombres antiguos entre comillas
 - `tools/prepare_stat_icons.py` → `tools/icons/export_stat_icons.py`: Lee assets/icons/iconos_stats.png → source_art/icons/stat_icons_sheet.png; conserva assets/icons/stats como salida; recalcular la raíz.
 - `tools/prepare_ui.py` → `tools/ui/prepare_ui.py`: Lee referencias/ui (incl. piezas), assets/sprites (retratos/cartas) y assets/icons (hojas de mejoras) → source_art/ui, source_art/sprites/heroes y source_art/icons; actualizar nombres y salidas de assets/ui y assets/icons/upgrades; recalcular la raíz.
 - `tools/run_smoke.sh` → `tools/run_smoke.sh`: La ubicación y res://tests/smoke.gd no cambian; no requiere actualizar rutas propias.
+
+## Estado: ejecutado
+
+- Fecha: 2026-12-01.
+- Archivos movidos: **938** (937 `move` y 1 `delete-candidate` que se conservó y se movió).
+- Archivos conservados en su ruta: **60** (`keep`).
+- Archivos eliminados: **0**. Se retiraron únicamente las carpetas antiguas que quedaron vacías.
+
+### Capturas obsoletas eliminadas (18)
+
+Se eliminaron del repositorio (siguen en el historial de git) las capturas que ningún modo de `tests/shot.gd` genera y que ningún documento cita: `bosses_art`, `items_icons`, `new_assets`, `prev_elote`, `prev_pastor`, `runner_strip`, `ui_badge_detail`, `walk_fallback_sources`, `walk_rb`, `walk_rb2`, `weapon_icons_1`, `weapon_icons_2`, y las de la pantalla de créditos, que ya no existe: `credits`, `ui_credits_720`, `ui_credits_1080`, `ui_credits_1260`, `overflow_credits_720` y `overflow_credits_1080`.
+
+### Verificación del movimiento
+
+- Importación desde cero (caché `.godot/` borrada) sin errores; las 1.403 pruebas pasan.
+- Las capturas de las pantallas actuales (menú, selección de personaje, arma y picante, opciones, derrota) son idénticas píxel a píxel a las de antes del movimiento; las de victoria, pausa y varias de la tienda difieren menos de 0,5 % de píxeles (animación). Las demás diferencias son de capturas antiguas que el modo por defecto volvió a generar con el diseño actual.

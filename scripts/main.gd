@@ -23,7 +23,7 @@ var sfx := {}                # name -> AudioStreamWAV
 var sfx_pool: Array = []     # reusable players so overlapping sounds don't cut each other
 var music_player: AudioStreamPlayer        # current track
 var music_fade_player: AudioStreamPlayer   # previous track while it fades out
-var music_dir := "res://assets/audio"     # tests point this at a temp folder
+var music_dir := "res://assets/audio/music"     # tests point this at a temp folder
 var music_catalog := {}      # stem -> Array of discovered track paths (nothing loaded)
 var music_cache := {}        # path -> AudioStream; only the current and previous track
 var music_path := ""         # path of the current track
@@ -78,10 +78,10 @@ var upgrade_rng := RandomNumberGenerator.new()
 var combat_rng := RandomNumberGenerator.new()
 var item_icons := {}
 var stats_tab := 0
-const WEAPON_ICON_HIRES_DIR := "res://assets/icons/hires/"
+const WEAPON_ICON_HIRES_DIR := "res://assets/icons/weapons_hires/"
 var weapon_icons := {}       # weapon id -> optional Texture2D
 var weapon_icons_hires := {}
-var tex := {}                # name -> Texture2D (assets/art)
+var tex := {}                # name -> Texture2D (assets/sprites by category)
 var anim_t := 0.0            # global animation clock
 const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss", "cursor", "confirm", "back"]
 var run := {}                # current run data
@@ -92,7 +92,7 @@ var world_draw_base := Transform2D.IDENTITY
 var font: Font
 var arena_ground: Texture2D
 var arena_procedural: Texture2D
-var arena_dir := "res://assets/arena"     # tests point this at a temp folder
+var arena_dir := "res://assets/backgrounds"     # tests point this at a temp folder
 var ground_variants: Array[String] = []
 var ground_cache := {}       # path -> Texture2D, loaded on first use
 var ground_index := -1       # variant on the floor; -1 = ground.png or procedural
@@ -107,8 +107,8 @@ var arena_stones: Array[Rect2] = []
 const HUD_GOLD := Color("f1c878")
 const HUD_MUTED := Color("a2b4aa")
 const HUD_FOLDER := "res://assets/ui/hud"
-const HUD_PIECES := [&"panel_vida", &"barra_marco", &"corazon", &"moneda", &"chapa_nivel",
-	&"panel_ronda", &"liston_ronda", &"cadena_panel", &"nodo_vacio", &"nodo_lleno", &"calavera_final"]
+const HUD_PIECES := [&"health_panel", &"bar_frame", &"heart", &"coin", &"level_badge",
+	&"round_panel", &"round_ribbon", &"chain_panel", &"empty_node", &"filled_node", &"end_skull"]
 var hud_art := {}
 var hud_slices := {}
 var hud_bold: FontVariation
@@ -142,13 +142,13 @@ var stat_icon_dir := "res://assets/icons/stats"
 func _ready() -> void:
 	font = ThemeDB.fallback_font
 	ui_theme = Theme.new()
-	var body_font := optional_font("res://assets/fonts/Nunito.ttf")
+	var body_font := optional_font("res://assets/fonts/nunito.ttf")
 	var readable_body := FontVariation.new()
 	readable_body.base_font = body_font
 	var weight := TextServerManager.get_primary_interface().name_to_tag("wght")
 	readable_body.variation_opentype = {weight: 550}
 	ui_theme.default_font = readable_body
-	display_font = optional_font("res://assets/fonts/Bangers-Regular.ttf")
+	display_font = optional_font("res://assets/fonts/bangers_regular.ttf")
 	hud_bold = FontVariation.new()
 	hud_bold.base_font = body_font
 	hud_bold.variation_opentype = {weight: 900}
@@ -186,7 +186,7 @@ func fx_sheet_cell(filename: String, size: Vector2i) -> int:
 	return size.y if size.x / size.y == suffix.get_string(1).to_int() else 0
 
 
-func load_fx_art(folder := "res://assets/fx_game") -> void:
+func load_fx_art(folder := "res://assets/fx") -> void:
 	fx_art.clear()
 	for key in FX_FILES:
 		var filename: String = FX_FILES[key]
@@ -230,18 +230,18 @@ func load_art() -> void:
 			names.append("%s_attack%d" % [id, i])
 	for kind in Data.PROPS:
 		names.append("prop_" + kind)
-	names.append_array(["proj_note", "proj_star"])
+	names.append_array(Data.PROJECTILE_SPRITE_IDS)
 	for n: String in names:
-		var path := "res://assets/art/%s.png" % n
+		var family := n.get_slice("_walk", 0).get_slice("_attack", 0)
+		var path := "res://assets/sprites/%s/%s.png" % [Data.sprite_folder(family), n]
 		if ResourceLoader.exists(path):
 			var texture: Texture2D = load(path)
 			tex[n] = texture
-			var family := n.get_slice("_walk", 0).get_slice("_attack", 0)
 			if Data.ENEMIES.has(family) or Data.BOSSES.has(family) or n.begins_with("prop_"):
 				cache_flash_texture(texture)
 
 	for id in Data.WEAPONS:
-		var fallback := "res://assets/icons/%s.png" % id
+		var fallback := "res://assets/icons/weapons/%s.png" % id
 		var path: String = Data.WEAPONS[id].get("icon", fallback)
 		if path != "" and ResourceLoader.exists(path, "Texture2D"):
 			weapon_icons[id] = load(path)
@@ -251,10 +251,10 @@ func load_art() -> void:
 		if ResourceLoader.exists(hires, "Texture2D"):
 			weapon_icons_hires[id] = load(hires)
 
-	if ResourceLoader.exists("res://assets/items/tamal.png", "Texture2D"):
-		tamal_icon = load("res://assets/items/tamal.png")
+	if ResourceLoader.exists("res://assets/icons/items/tamal.png", "Texture2D"):
+		tamal_icon = load("res://assets/icons/items/tamal.png")
 	for item in Data.ITEMS:
-		var path: String = item.get("icon", "res://assets/items/%s.png" % item["id"])
+		var path: String = item.get("icon", "res://assets/icons/items/%s.png" % item["id"])
 		if ResourceLoader.exists(path, "Texture2D"):
 			item_icons[item["id"]] = load(path)
 
@@ -266,7 +266,7 @@ func setup_audio() -> void:
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
 			AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
 	for n in SFX_NAMES:
-		var path := "res://assets/audio/%s.wav" % n
+		var path := "res://assets/audio/sfx/%s.wav" % n
 		if ResourceLoader.exists(path):
 			sfx[n] = load(path)
 	var sfx_bus := AudioServer.get_bus_index("SFX")
@@ -2316,7 +2316,8 @@ var menu_card_fading := false
 
 func market_texture(stem: String) -> Texture2D:
 	if not market_textures.has(stem):
-		var path := "res://assets/ui/%s.png" % stem
+		var relative := stem if "/" in stem else "skin/" + stem
+		var path := "res://assets/ui/%s.png" % relative
 		var texture: Texture2D
 		if ResourceLoader.exists(path, "Texture2D"):
 			texture = load(path)
@@ -2411,7 +2412,7 @@ func market_root() -> Control:
 	page.theme.default_font = bold
 	page.theme.default_font_size = 30
 	market_background(page)
-	var paper := market_art(page, "PapelPicado", market_texture("banderin_de_papel"), Rect2(0, 0, 1920, 120))
+	var paper := market_art(page, "PapelPicado", market_texture("papel_picado_banner"), Rect2(0, 0, 1920, 120))
 	paper.stretch_mode = TextureRect.STRETCH_TILE
 	return page
 
@@ -2543,7 +2544,7 @@ func market_number(parent: Control, digit: String, badge: Rect2, points: int, co
 
 func hero_card_texture(id: String) -> Texture2D:
 	for suffix in ["_card", "_portrait"]:
-		var art := market_texture(id + suffix)
+		var art := market_texture("cards/" + id + suffix)
 		if art != null:
 			return art
 	return tex.get(id)
@@ -2568,7 +2569,7 @@ func make_menu_hero(index: int, id: String) -> Control:
 	var art := market_art(layer, "HeroArt", hero_card_texture(hero.id), area)
 	if art.texture == null:
 		market_label(layer, hero.emoji, area, 150)
-	var framed := market_texture("marco_loteria") != null
+	var framed := market_texture("lottery_frame") != null
 	var badge := Rect2(189, 176, 112, 76)
 	var number := market_number(layer, str(index + 1), frame_badge(card, badge) if framed else badge, 50,
 		MARKET_INK if framed else MARKET_CREAM)
@@ -2635,7 +2636,7 @@ func show_menu() -> void:
 		menu_card_back = make_menu_hero(posmod(menu_card_index - 1, Data.CHARACTERS.size()), "MenuHeroOutgoing")
 	menu_card_front = make_menu_hero(menu_card_index, "MenuHero")
 	refresh_menu_fade()
-	market_art(page, "LoteriaFrame", market_texture("marco_loteria"), MENU_CARD_RECT).z_index = 1
+	market_art(page, "LoteriaFrame", market_texture("lottery_frame"), MENU_CARD_RECT).z_index = 1
 	var title := market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(910, 121, 900, 312))
 	if title.texture == null:
 		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
@@ -2930,7 +2931,7 @@ func ribbon_paint_font(font: Font) -> Font:
 
 
 func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, red := false) -> Label:
-	var art := market_art(parent, "Ribbon", market_texture("hud/liston_ronda"), area)
+	var art := market_art(parent, "Ribbon", market_texture("hud/round_ribbon"), area)
 	art.stretch_mode = TextureRect.STRETCH_SCALE
 	if red:
 		# Recolor the blue fabric without tinting the gold trim or the black outline.
@@ -2959,7 +2960,7 @@ func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, r
 
 
 func curve_card_title(label: Label, frame: Rect2) -> void:
-	var texture := market_texture("marco_loteria")
+	var texture := market_texture("lottery_frame")
 	if texture == null or display_font == null or display_font == ThemeDB.fallback_font:
 		return
 	label.add_theme_font_override("font", display_font)
@@ -2982,7 +2983,7 @@ func screen_parchment(page: Control, area: Rect2) -> Panel:
 	var border := frame.get_theme_stylebox("panel") as StyleBoxTexture
 	border.draw_center = false
 	var paper := AtlasTexture.new()
-	paper.atlas = market_texture("shop/titulo_pergamino")
+	paper.atlas = market_texture("shop/scroll_title")
 	paper.region = Rect2(66, 4, 498, 86)
 	paper.filter_clip = true
 	market_place(page, frame, area)
@@ -2994,7 +2995,7 @@ func screen_parchment(page: Control, area: Rect2) -> Panel:
 func screen_back(page: Control, id: String) -> void:
 	var back := make_button(id, "Atrás", show_menu)
 	if not shop_art.is_empty():
-		shop_button_skin(back, "boton_dorado", 41, MARKET_INK)
+		shop_button_skin(back, "gold_button", 41, MARKET_INK)
 		screen_gold_focus(back)
 	market_place(page, back, Rect2(790, 956, 340, 96))
 	back.grab_focus()
@@ -3009,8 +3010,8 @@ func screen_gold_focus(button: Button) -> void:
 
 
 func screen_has_frame() -> bool:
-	return market_texture("panel") != null and market_texture("hud/liston_ronda") != null \
-		and market_texture("shop/titulo_pergamino") != null
+	return market_texture("panel") != null and market_texture("hud/round_ribbon") != null \
+		and market_texture("shop/scroll_title") != null
 
 
 func show_how_to() -> void:
@@ -3018,7 +3019,7 @@ func show_how_to() -> void:
 	sync_music()
 	var icons: Array[Texture2D] = []
 	for i in range(1, 7):
-		icons.append(market_texture("screens/ayuda_%d" % i))
+		icons.append(market_texture("screens/help_%d" % i))
 	if screen_has_frame() and not icons.has(null):
 		var page := market_root()
 		var panel := screen_parchment(page, Rect2(346, 218, 1228, 724))
@@ -3134,7 +3135,7 @@ func move_selection_cursor(grid: GridContainer, id: String) -> void:
 
 
 func selection_has_art(stems: Array) -> bool:
-	for stem in stems + ["shop/panel_stats", "banderin_de_papel", "hud/liston_ronda", "shop/boton_dorado"]:
+	for stem in stems + ["shop/stats_panel", "papel_picado_banner", "hud/round_ribbon", "shop/gold_button"]:
 		if market_texture(stem) == null:
 			return false
 	return true
@@ -3152,7 +3153,7 @@ func selection_button(page: Control, id: String, caption: String, action: Callab
 		area: Rect2, gold := false) -> Button:
 	var button := make_button(id, caption, action)
 	if gold:
-		shop_button_skin(button, "boton_dorado", 42, MARKET_INK)
+		shop_button_skin(button, "gold_button", 42, MARKET_INK)
 		screen_gold_focus(button)
 	market_place(page, button, area)
 	return button
@@ -3205,7 +3206,7 @@ func selection_card(grid: GridContainer, id: String, extent: Vector2, action: Ca
 
 
 func selection_detail(page: Control, id: String, area: Rect2) -> VBoxContainer:
-	var panel := shop_panel(page, "panel_stats", area)
+	var panel := shop_panel(page, "stats_panel", area)
 	var body := VBoxContainer.new()
 	body.name = id
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3247,9 +3248,9 @@ func show_market_character_select() -> void:
 		var face := tile.get_node("Face") as Control
 		market_place(face, make_panel(), Rect2(10, 8, 288, 405))
 		market_art(face, "Portrait", hero_card_texture(id), hero_card_area(Rect2(Vector2.ZERO, extent)))
-		market_art(face, "Loteria", market_texture("marco_loteria"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Loteria", market_texture("lottery_frame"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
 		var badge := Rect2(14, 12, 57, 55)
-		if market_texture("marco_loteria") != null:
+		if market_texture("lottery_frame") != null:
 			badge = frame_badge(Rect2(Vector2.ZERO, extent), badge)
 		market_number(face, str(i + 1), badge, 37, MARKET_INK).name = "Number"
 		var title := market_label(face, c["card_title"], Rect2(51, 368, 206, 30), 24, MARKET_INK)
@@ -3298,7 +3299,7 @@ func show_market_character_preview(preview: VBoxContainer, c: Dictionary) -> voi
 
 func show_character_select() -> void:
 	state = "select_character"
-	if selection_has_art(["marco_loteria"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
+	if selection_has_art(["lottery_frame"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
 		show_market_character_select()
 		return
 	var vb := selection_layout(1, "Elige tu personaje", show_menu)
@@ -3417,7 +3418,7 @@ func show_weapon_select() -> void:
 	state = "select_weapon"
 	if selected_weapon not in c["weapons"]:
 		selected_weapon = c["weapon"]
-	if selection_has_art(["shop/carta_comun", "shop/chip_clase", "shop/panel_stats"]):
+	if selection_has_art(["shop/common_card", "shop/class_chip", "shop/stats_panel"]):
 		show_market_weapon_select(c)
 		return
 	var vb := selection_layout(2, "Elige tu arma inicial", show_character_select)
@@ -3449,7 +3450,7 @@ func show_market_weapon_select(c: Dictionary) -> void:
 	var preview := selection_detail(page, "WeaponPreview", Rect2(1344, 271, 511, 669))
 	preview.set_meta("market_selection", true)
 	var extent := Vector2(298, 318)
-	var common := market_texture("shop/carta_comun")
+	var common := market_texture("shop/common_card")
 	var strip := AtlasTexture.new()
 	strip.atlas = common
 	strip.region = Rect2(0, 0, 330, 235)
@@ -3470,7 +3471,7 @@ func show_market_weapon_select(c: Dictionary) -> void:
 		var title := market_label(face, w["name"].to_upper(), Rect2(15, 244, 268, 38), 26, MARKET_INK)
 		selection_fit(title, 264, 26)
 		title.size = Vector2(268, 38)
-		shop_panel(face, "chip_clase", Rect2(55, 285, 188, 29))
+		shop_panel(face, "class_chip", Rect2(55, 285, 188, 29))
 		market_label(face, weapon_select_type(w), Rect2(55, 285, 188, 29), 18)
 	choose_weapon(selected_weapon, grid, preview)
 	wire_selection_cursor(grid, selected_weapon)
@@ -3497,7 +3498,7 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 	portrait.custom_minimum_size = Vector2(248, 235)
 	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	preview.add_child(portrait)
-	shop_panel(portrait, "ranura", Rect2(0, 0, 248, 232))
+	shop_panel(portrait, "slot", Rect2(0, 0, 248, 232))
 	selection_icon(portrait, large_weapon_icon(w["id"]), w["emoji"], Rect2(18, 13, 212, 204))
 	var kind: Dictionary = Data.WEAPON_CLASSES[w["class"]]
 	var lines := [["dmg", "", "Daño: %s" % w["dmg"], MARKET_CREAM],
@@ -3568,7 +3569,7 @@ func show_danger_select() -> void:
 		show_weapon_select()
 		return
 	state = "select_danger"
-	var stems := ["card_frame_1"]
+	var stems := ["cards/card_frame_1"]
 	for i in Data.DANGER.size():
 		stems.append("screens/picante_%d" % (i + 1))
 	if selection_has_art(stems):
@@ -3628,7 +3629,7 @@ func show_market_danger_select() -> void:
 		heat.fill_from = Vector2(0.5, 0.5)
 		heat.fill_to = Vector2(1.0, 1.0)
 		market_art(face, "Heat", heat, Rect2(53, 41, 167, 167)).stretch_mode = TextureRect.STRETCH_SCALE
-		market_art(face, "Loteria", market_texture("card_frame_1"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Loteria", market_texture("cards/card_frame_1"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
 		market_art(face, "Emblem", market_texture("screens/picante_%d" % (i + 1)), Rect2(63, 53, 147, 147))
 		var badge := Panel.new()
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3743,7 +3744,7 @@ func reroll_upgrade() -> bool:
 
 const UPGRADE_CARD_SIZE := Vector2(312, 468)
 const UPGRADE_CARD_GAP := 32.0
-var card_frame_dir := "res://assets/ui"
+var card_frame_dir := "res://assets/ui/cards"
 
 
 func upgrade_plate(parent: Control, rect: Rect2, fill: Color, edge: Color, width := 3) -> void:
@@ -3906,7 +3907,7 @@ func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed:
 		effects = Rect2(panel.position + Vector2(0, 32), panel.size - Vector2(0, 32))
 	else:
 		var frame_area := Rect2(8, 8, 294, 452)
-		var frame := market_art(button, "LoteriaFrame", market_texture("marco_loteria"), frame_area)
+		var frame := market_art(button, "LoteriaFrame", market_texture("lottery_frame"), frame_area)
 		frame.stretch_mode = TextureRect.STRETCH_SCALE
 		if frame.texture != null:
 			badge = frame_badge(frame_area, badge)
@@ -3914,7 +3915,7 @@ func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed:
 		ribbon = ribbon.grow(-6)
 	market_number(button, str(index + 1), badge, 27 if framed else 41,
 		MARKET_GOLD if framed else MARKET_INK).name = "UpgradeBadge%d" % index
-	var path := "res://assets/upgrades/%s.png" % card["id"]
+	var path := "res://assets/icons/upgrades/%s.png" % card["id"]
 	var icon_id := "UpgradeIcon%d" % index
 	if ResourceLoader.exists(path, "Texture2D"):
 		market_art(button, icon_id, load(path), slot)
@@ -3977,13 +3978,13 @@ func show_levelup() -> void:
 
 
 const SHOP_FOLDER := "res://assets/ui/shop"
-const SHOP_FRAMES := ["carta_comun", "carta_raro", "carta_epico", "carta_legendario"]
+const SHOP_FRAMES := ["common_card", "rare_card", "epic_card", "legendary_card"]
 var shop_art := {}
 
 
 func load_shop_art(folder := SHOP_FOLDER) -> void:
 	shop_art.clear()
-	var pieces := Data.SHOP_MARGINS.keys() + SHOP_FRAMES + ["titulo_pergamino", "boton_icono", "candado", "ranura"]
+	var pieces := Data.SHOP_MARGINS.keys() + SHOP_FRAMES + ["scroll_title", "icon_button", "padlock", "slot"]
 	for stem in pieces:
 		var path := folder.path_join(stem + ".png")
 		if not ResourceLoader.exists(path, "Texture2D"):
@@ -4033,10 +4034,10 @@ func show_textured_shop() -> void:
 	paper.stretch_mode = TextureRect.STRETCH_SCALE
 	paper.position = Vector2(66, 116)
 	paper.size = Vector2(1788, 90)
-	shop_panel(page, "cabecera", Rect2(48, 34, 1824, 133))
-	market_art(page, "ShopTitlePlate", shop_art["titulo_pergamino"], Rect2(76, 50, 636, 100))
+	shop_panel(page, "header", Rect2(48, 34, 1824, 133))
+	market_art(page, "ShopTitlePlate", shop_art["scroll_title"], Rect2(76, 50, 636, 100))
 	market_label(page, "TIENDA (RONDA %d)" % run["wave"], Rect2(134, 57, 520, 86), 54, MARKET_INK, true)
-	market_art(page, "ShopCoin", market_texture("hud/moneda"), Rect2(1115, 52, 50, 50))
+	market_art(page, "ShopCoin", market_texture("hud/coin"), Rect2(1115, 52, 50, 50))
 	var wallet_text := "%d monedas  ·  PS %d/%d" % [run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())]
 	var wallet := market_label(page, wallet_text, Rect2(1174, 49, 336, 55),
 		fit_font_size(wallet_text, 336, 27, 14, page.get_theme_font("font")), MARKET_GOLD)
@@ -4046,7 +4047,7 @@ func show_textured_shop() -> void:
 	if run["coin_reserve"] > 0:
 		market_label(page, "Reserva: %d" % run["coin_reserve"], Rect2(1290, 103, 182, 42), 19, MARKET_GOLD).name = "CoinReserve"
 	var repeat := pregame_button(page, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
-	shop_button_skin(repeat, "boton_bronce", 29, MARKET_INK)
+	shop_button_skin(repeat, "bronze_button", 29, MARKET_INK)
 	repeat.position = Vector2(1516, 62)
 	repeat.size = Vector2(324, 76)
 
@@ -4065,16 +4066,16 @@ func show_textured_shop() -> void:
 	market_place(page, inventory, Rect2(62, 888, 1240, 157))
 	shop_inventory(inventory, true)
 
-	var stats := shop_panel(page, "panel_stats", Rect2(1334, 220, 530, 570))
+	var stats := shop_panel(page, "stats_panel", Rect2(1334, 220, 530, 570))
 	var contents := VBoxContainer.new()
 	market_place(stats, contents, Rect2(33, 28, 464, 510))
 	build_stats(contents, 464, true)
-	var classes := shop_panel(page, "tira_clases", Rect2(1334, 796, 530, 150))
+	var classes := shop_panel(page, "class_strip", Rect2(1334, 796, 530, 150))
 	var class_body := VBoxContainer.new()
 	market_place(classes, class_body, Rect2(24, 7, 482, 122))
 	add_class_summary(class_body, false, true)
 	var next := pregame_button(page, "NextWave", "Ir (Ronda %d)" % (run["wave"] + 1), func(): play_sfx("click"); start_wave(), true)
-	shop_button_skin(next, "boton_dorado", 32, MARKET_INK)
+	shop_button_skin(next, "gold_button", 32, MARKET_INK)
 	next.position = Vector2(1334, 953)
 	next.size = Vector2(530, 92)
 
@@ -4266,9 +4267,9 @@ func shop_card(parent: Control, i: int, textured := false) -> void:
 	lock_button.set_pressed_no_signal(locked)
 	lock_button.disabled = offer["sold"]
 	if textured:
-		shop_button_skin(lock_button, "boton_bloquear", 20, MARKET_CREAM, locked)
+		shop_button_skin(lock_button, "lock_button", 20, MARKET_CREAM, locked)
 		lock_button.text = "Bloqueado" if locked else "Bloquear"
-		lock_button.icon = shop_art["candado"]
+		lock_button.icon = shop_art["padlock"]
 		lock_button.add_theme_constant_override("icon_max_width", 26)
 		lock_button.add_theme_color_override("icon_normal_color", Color.WHITE if locked else Color(0.8, 0.8, 0.8))
 		lock_button.size = Vector2(156, 42)
@@ -4283,7 +4284,7 @@ func shop_card_ink(body: VBoxContainer, title: Label, stats: VBoxContainer) -> v
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var tint: Color = line.get_theme_color("font_color")
 		if line.name in [&"WeaponClassTag", &"ShopItemTag"]:
-			line.add_theme_stylebox_override("normal", shop_style("chip_clase", Color.WHITE, 2))
+			line.add_theme_stylebox_override("normal", shop_style("class_chip", Color.WHITE, 2))
 		else:
 			line.add_theme_color_override("font_color", Color("245d31") if tint == STAT_POSITIVE else (
 				Color("8d3024") if tint == STAT_NEGATIVE else MARKET_INK))
@@ -4307,7 +4308,7 @@ func add_shop_price(card: Button, offer: Dictionary, i: int) -> void:
 	var price := PanelContainer.new()
 	price.name = "Price%d" % i
 	price.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	price.add_theme_stylebox_override("panel", shop_style("precio"))
+	price.add_theme_stylebox_override("panel", shop_style("price"))
 	var available: bool = run["coins"] >= offer["price"] and not offer["sold"]
 	if not available:
 		price.self_modulate = Color(0.65, 0.65, 0.65)
@@ -4317,7 +4318,7 @@ func add_shop_price(card: Button, offer: Dictionary, i: int) -> void:
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	price.add_child(inner)
 	if not offer["sold"]:
-		market_art(inner, "Coin", market_texture("hud/moneda"), Rect2(38, 10, 38, 38))
+		market_art(inner, "Coin", market_texture("hud/coin"), Rect2(38, 10, 38, 38))
 	var caption := "VENDIDO" if offer["sold"] else str(offer["price"])
 	var amount := market_label(inner, caption, Rect2(0 if offer["sold"] else 66, 0,
 		196 if offer["sold"] else 88, 57), 29, MARKET_INK if available else Color("4d1310"))
@@ -4394,7 +4395,7 @@ func add_class_summary(parent: Control, active_only: bool, textured := false) ->
 		if textured:
 			host = PanelContainer.new()
 			host.custom_minimum_size = Vector2(236, 32)
-			host.add_theme_stylebox_override("panel", shop_style("chip_clase", Color.WHITE, 1))
+			host.add_theme_stylebox_override("panel", shop_style("class_chip", Color.WHITE, 1))
 			chips.add_child(host)
 		var line := shop_line(host, caption, 14 if textured else 13, weapon_class["color"] if bonus > 0.0 else HUD_MUTED)
 		line.name = prefix + id
@@ -4456,7 +4457,7 @@ func shop_inventory(parent: Control, textured := false) -> void:
 		grid.columns = 2 if is_weapon and not textured else (Data.MAX_WEAPONS if is_weapon else 7)
 		if textured:
 			heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			panel.add_theme_stylebox_override("panel", shop_style("panel_inventario", Color.WHITE, 17))
+			panel.add_theme_stylebox_override("panel", shop_style("inventory_panel", Color.WHITE, 17))
 			grid.add_theme_constant_override("h_separation", 7)
 			grid.name = "ShopWeaponSlots" if is_weapon else "ShopItemSlots"
 			var scroll := ScrollContainer.new()
@@ -4512,7 +4513,7 @@ func shop_inventory(parent: Control, textured := false) -> void:
 
 
 func add_slot_art(tile: Control, extent: Vector2) -> void:
-	market_art(tile, "SlotArt", shop_art["ranura"], Rect2(Vector2.ONE * 3, extent - Vector2.ONE * 6))
+	market_art(tile, "SlotArt", shop_art["slot"], Rect2(Vector2.ONE * 3, extent - Vector2.ONE * 6))
 
 
 func open_weapon_popup(i: int) -> void:
@@ -4645,9 +4646,9 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if textured:
 		tabs.tab_alignment = TabBar.ALIGNMENT_CENTER
-		tabs.add_theme_stylebox_override("tab_selected", shop_style("pestana_activa", Color.WHITE, 25))
-		tabs.add_theme_stylebox_override("tab_unselected", shop_style("pestana_inactiva", Color.WHITE, 25))
-		tabs.add_theme_stylebox_override("tab_hovered", shop_style("pestana_inactiva", Color(1.2, 1.2, 1.2), 25))
+		tabs.add_theme_stylebox_override("tab_selected", shop_style("active_tab", Color.WHITE, 25))
+		tabs.add_theme_stylebox_override("tab_unselected", shop_style("inactive_tab", Color.WHITE, 25))
+		tabs.add_theme_stylebox_override("tab_hovered", shop_style("inactive_tab", Color(1.2, 1.2, 1.2), 25))
 		tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		tabs.add_theme_color_override("font_selected_color", MARKET_INK)
 		tabs.add_theme_color_override("font_unselected_color", MARKET_CREAM)
@@ -4684,7 +4685,7 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 	tabs.tab_changed.connect(func(index: int): stats_tab = index)
 
 
-const RESULT_EMBLEMS := ["screens/resultado_derrota", "screens/resultado_victoria"]
+const RESULT_EMBLEMS := ["screens/defeat_result", "screens/victory_result"]
 
 
 class ResultConfetti extends Control:
@@ -4718,8 +4719,8 @@ class ResultConfetti extends Control:
 func show_over() -> void:
 	var skull := market_texture(RESULT_EMBLEMS[0])
 	var trophy := market_texture(RESULT_EMBLEMS[1])
-	if skull == null or trophy == null or market_texture("panel") == null or market_texture("marco_loteria") == null \
-			or market_texture("hud/liston_ronda") == null or market_texture("shop/titulo_pergamino") == null \
+	if skull == null or trophy == null or market_texture("panel") == null or market_texture("lottery_frame") == null \
+			or market_texture("hud/round_ribbon") == null or market_texture("shop/scroll_title") == null \
 			or shop_art.is_empty():
 		show_flat_result()
 		return
@@ -4763,7 +4764,7 @@ func show_over() -> void:
 	var primary := make_button("ResultPrimary", "JUGAR DE NUEVO" if won else "REINTENTAR", retry)
 	var face := page.get_theme_font("font")
 	# Leave room for the stars and tapered end caps baked into the button skins.
-	shop_button_skin(primary, "boton_dorado", fit_font_size(primary.text, 215, 38, 18, face), MARKET_INK)
+	shop_button_skin(primary, "gold_button", fit_font_size(primary.text, 215, 38, 18, face), MARKET_INK)
 	screen_gold_focus(primary)
 	market_place(page, primary, Rect2(938, 925, 365, 90))
 	primary.set_meta("text_area", Vector2(219, 90))
@@ -4799,7 +4800,7 @@ func build_result_card(page: Control, emblem: Texture2D) -> void:
 	art.modulate = tint
 	if art.texture == null:
 		market_label(page, hero.emoji, hero_card_area(card), 150)
-	var border := market_art(page, "LoteriaFrame", market_texture("marco_loteria"), card)
+	var border := market_art(page, "LoteriaFrame", market_texture("lottery_frame"), card)
 	border.modulate = Color(1.23, 1.13, 0.88) if won else tint
 	var plate := Rect2(card.position + Vector2(0.18, 0.884) * card.size, Vector2(0.64, 0.073) * card.size)
 	var title := market_label(page, hero.card_title, plate,
@@ -4824,9 +4825,9 @@ func build_result_summary(page: Control) -> void:
 	market_place(panel, rows, Rect2(60, 79, 752, 394))
 	var danger: int = run["danger"]
 	var entries := [
-		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [Data.WAVES if won else run["wave"], Data.WAVES], market_texture("hud/calavera_final")],
+		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [Data.WAVES if won else run["wave"], Data.WAVES], market_texture("hud/end_skull")],
 		["ZOMBIS ELIMINADOS", str(run["kills"]), stat_icon("dmg")],
-		["MONEDAS GANADAS", str(run["coins_earned"]), market_texture("hud/moneda")],
+		["MONEDAS GANADAS", str(run["coins_earned"]), market_texture("hud/coin")],
 		["NIVEL FINAL", str(run["level"]), stat_icon("xp_gain")],
 		["PICANTE", "%d · %s" % [danger, Data.DANGER[danger].name.to_upper()], market_texture("screens/picante_%d" % (danger + 1))],
 		["MEJOR PUNTUACIÓN", str(best), market_texture(RESULT_EMBLEMS[1])],
@@ -5027,11 +5028,11 @@ func show_market_pause(bg: Control) -> void:
 		var button := make_button(item[0], item[1], item[2])
 		actions.add_child(button)
 		if item[0] == "Continue":
-			shop_button_skin(button, "boton_dorado", 38, MARKET_INK)
+			shop_button_skin(button, "gold_button", 38, MARKET_INK)
 			screen_gold_focus(button)
 			button.grab_focus()
 		button.custom_minimum_size.y = 82
-	var speed_panel := shop_panel(body, "tira_clases", Rect2(77, 576, 434, 130))
+	var speed_panel := shop_panel(body, "class_strip", Rect2(77, 576, 434, 130))
 	screen_ribbon(speed_panel, "VELOCIDAD DE JUEGO", Rect2(31, -21, 372, 60), 23)
 	var speeds := HBoxContainer.new()
 	speeds.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -5039,7 +5040,7 @@ func show_market_pause(bg: Control) -> void:
 	market_place(speed_panel, speeds, Rect2(0, 43, 434, 60))
 	build_speed_buttons(speeds, true)
 
-	var weapons := shop_panel(body, "panel_inventario", Rect2(551, 125, 515, 426))
+	var weapons := shop_panel(body, "inventory_panel", Rect2(551, 125, 515, 426))
 	screen_ribbon(weapons, "ARMAS (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS],
 		Rect2(109, -24, 297, 65), 29).name = "WeaponHeading"
 	for i: int in run["weapons"].size():
@@ -5048,7 +5049,7 @@ func show_market_pause(bg: Control) -> void:
 		var pitch := mini(90, 371 / maxi(1, run["weapons"].size()))
 		var y := 42 + i * pitch
 		var tall := pitch - 8
-		var name_plate := market_art(weapons, "WeaponPlate", shop_art["titulo_pergamino"], Rect2(65, y, 424, tall))
+		var name_plate := market_art(weapons, "WeaponPlate", shop_art["scroll_title"], Rect2(65, y, 424, tall))
 		name_plate.stretch_mode = TextureRect.STRETCH_SCALE
 		var tier: int = slot.get("tier", 1) - 1
 		var tile := Panel.new()
@@ -5061,15 +5062,15 @@ func show_market_pause(bg: Control) -> void:
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		market_label(weapons, Data.WEAPON_TIERS[tier], Rect2(421, y, 46, tall), 23, MARKET_INK).name = "TierBadge"
-	var class_panel := shop_panel(body, "tira_clases", Rect2(551, 576, 515, 130))
+	var class_panel := shop_panel(body, "class_strip", Rect2(551, 576, 515, 130))
 	var classes := VBoxContainer.new()
 	market_place(class_panel, classes, Rect2(16, 23, 483, 105))
 	add_class_summary(classes, true, true)
-	var stats := shop_panel(body, "panel_stats", Rect2(1107, 111, 477, 595))
+	var stats := shop_panel(body, "stats_panel", Rect2(1107, 111, 477, 595))
 	var stat_host := VBoxContainer.new()
 	market_place(stats, stat_host, Rect2(30, 20, 417, 551))
 	build_stats(stat_host, 417, true)
-	market_art(page, "PauseFooter", shop_art["titulo_pergamino"], Rect2(701, 956, 518, 84)).stretch_mode = TextureRect.STRETCH_SCALE
+	market_art(page, "PauseFooter", shop_art["scroll_title"], Rect2(701, 956, 518, 84)).stretch_mode = TextureRect.STRETCH_SCALE
 	market_label(page, "P / ESC PARA CONTINUAR", Rect2(733, 956, 454, 84), 28, MARKET_INK)
 
 
@@ -5281,7 +5282,7 @@ func scan_ground() -> void:
 	ground_variants = []
 	ground_index = -1
 	for i in range(1, 9):
-		var path := "%s/ground_var%d.png" % [arena_dir, i]
+		var path := "%s/ground_%d.png" % [arena_dir, i]
 		if texture_file_exists(path):
 			ground_variants.append(path)
 
@@ -5307,7 +5308,7 @@ func load_ground(path: String) -> Texture2D:
 	return ground_cache[path]
 
 
-# Without variants: assets/arena/ground.png, then the procedural dirt.
+# Without variants: assets/backgrounds/ground.png, then the procedural dirt.
 func fallback_ground() -> Texture2D:
 	var slot := arena_dir + "/ground.png"
 	if texture_file_exists(slot):
@@ -5540,12 +5541,12 @@ func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font
 
 func draw_framed_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> Rect2:
 	# Scale the source caps uniformly, then stretch only the middle via the cached slice.
-	var frame: Texture2D = hud_art[&"barra_marco"]
+	var frame: Texture2D = hud_art[&"bar_frame"]
 	var scale := rect.size.y / frame.get_height()
 	draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE * scale, 0.0, rect.position))
-	draw_style_box(hud_slices[&"barra_marco"], Rect2(Vector2.ZERO, rect.size / scale))
+	draw_style_box(hud_slices[&"bar_frame"], Rect2(Vector2.ZERO, rect.size / scale))
 	draw_set_transform_matrix(Transform2D.IDENTITY)
-	var source: Rect2 = Data.HUD_AREAS["barra_marco"]
+	var source: Rect2 = Data.HUD_AREAS["bar_frame"]
 	var inset := source.position * scale
 	var right := (frame.get_width() - source.end.x) * scale
 	var trough := Rect2(rect.position + inset, Vector2(rect.size.x - inset.x - right, source.size.y * scale))
@@ -5567,8 +5568,8 @@ func draw_textured_hud() -> void:
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	var vitals := hud_bounds(&"vitals", viewport, player_at)
 	var origin := vitals.position
-	draw_style_box(hud_slices[&"panel_vida"], vitals)
-	draw_texture_rect(hud_art[&"corazon"], Rect2(origin + Vector2(25, 22), Vector2(42, 42)), false)
+	draw_style_box(hud_slices[&"health_panel"], vitals)
+	draw_texture_rect(hud_art[&"heart"], Rect2(origin + Vector2(25, 22), Vector2(42, 42)), false)
 	var maximum := max_hp()
 	var hp := clampf(run["p"]["hp"], 0.0, maximum)
 	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
@@ -5582,8 +5583,8 @@ func draw_textured_hud() -> void:
 	var plate := Rect2(origin + Vector2(24, 77), Vector2(144, 48))
 	var experience := draw_framed_hud_bar(Rect2(origin + Vector2(164, 83), Vector2(292, 36)),
 		xp, target, Color("278a80"))
-	draw_texture_rect(hud_art[&"chapa_nivel"], plate, false)
-	var level_start: float = Data.HUD_AREAS["chapa_nivel"].end.x + 5.0
+	draw_texture_rect(hud_art[&"level_badge"], plate, false)
+	var level_start: float = Data.HUD_AREAS["level_badge"].end.x + 5.0
 	hud_text(Rect2(plate.position + Vector2(level_start, 0), Vector2(plate.size.x - level_start - 8, plate.size.y)),
 		"LV. %d" % level, 23, MARKET_CREAM, hud_bold)
 	experience.position.x += 12.0
@@ -5591,7 +5592,7 @@ func draw_textured_hud() -> void:
 	hud_text(experience, "%d/%d XP" % [floori(xp), target], 16, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_CENTER, false)
 
 	draw_line(origin + Vector2(29, 133), origin + Vector2(451, 133), Color(HUD_GOLD, 0.34), 1.0)
-	draw_texture_rect(hud_art[&"moneda"], Rect2(origin + Vector2(27, 143), Vector2(35, 35)), false)
+	draw_texture_rect(hud_art[&"coin"], Rect2(origin + Vector2(27, 143), Vector2(35, 35)), false)
 	var coins := str(run["coins"])
 	var coin_width := minf(128.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x)
 	hud_text(Rect2(origin + Vector2(69, 143), Vector2(coin_width, 35)), coins, 29, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
@@ -5605,12 +5606,12 @@ func draw_textured_hud() -> void:
 	var round_group := hud_bounds(&"round", viewport, player_at, not boss.is_empty())
 	var panel := Rect2(round_group.position + Vector2(0, 10), Vector2(300, 180))
 	var ribbon := Rect2(round_group.position + Vector2(26, 0), Vector2(248, 80))
-	draw_style_box(hud_slices[&"panel_ronda"], panel)
-	draw_texture_rect(hud_art[&"liston_ronda"], ribbon, false)
-	var ribbon_text: Rect2 = Data.HUD_AREAS["liston_ronda"]
+	draw_style_box(hud_slices[&"round_panel"], panel)
+	draw_texture_rect(hud_art[&"round_ribbon"], ribbon, false)
+	var ribbon_text: Rect2 = Data.HUD_AREAS["round_ribbon"]
 	ribbon_text.position += ribbon.position
 	hud_text(ribbon_text, hud_ribbon_text(wave), 33, MARKET_CREAM, display_font)
-	var clock: Rect2 = Data.HUD_AREAS["panel_ronda"]
+	var clock: Rect2 = Data.HUD_AREAS["round_panel"]
 	clock.position += panel.position
 	clock.size.y -= 21.0
 	var countdown := hud_countdown_text(run["time_left"])
@@ -5627,11 +5628,11 @@ func draw_textured_hud() -> void:
 			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
 
 	var rail := hud_bounds(&"rail", viewport, player_at)
-	draw_style_box(hud_slices[&"cadena_panel"], rail)
+	draw_style_box(hud_slices[&"chain_panel"], rail)
 	var at := rail.position + Vector2(28, 20)
 	for i in range(1, Data.WAVES + 1):
 		var progress := hud_progress_state(i, wave)
-		var node: Texture2D = hud_art[&"nodo_vacio" if progress == 0 else &"nodo_lleno"]
+		var node: Texture2D = hud_art[&"empty_node" if progress == 0 else &"filled_node"]
 		# Rebalance each short tile for legibility: more room for the medallion,
 		# less for the links, which still meet the next tile edge-to-edge.
 		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6), Vector2(12, 12)), Rect2(22, 23, 52, 50))
@@ -5641,7 +5642,7 @@ func draw_textured_hud() -> void:
 			var pulse := 0.45 + sin(Time.get_ticks_msec() * 0.006) * 0.23
 			draw_circle(at, 6.4, Color(HUD_GOLD, pulse), false, 1.1, true)
 		at.y += 16.0
-	draw_texture_rect(hud_art[&"calavera_final"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
+	draw_texture_rect(hud_art[&"end_skull"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
 	hud_text(Rect2(at + Vector2(-21, 15), Vector2(42, 13)), "FINAL", 12, HUD_GOLD, hud_bold)
 
 

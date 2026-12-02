@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Plan the tracked-file restructure without moving files or updating references."""
+"""Historical planner for the executed restructure; do not rerun on the moved tree.
+
+The recorded plan was executed on 2026-12-01. This planner writes the original
+move table and summary; it does not move files or update references.
+"""
 
 import csv
 import hashlib
