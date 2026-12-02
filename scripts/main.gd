@@ -2800,7 +2800,7 @@ func market_control_icon(body: String, width: int, height: int) -> Texture2D:
 	return ImageTexture.create_from_image(image)
 
 
-const OPTION_TABS := {"controls": "Controles", "sound": "Sonido", "video": "Video", "gameplay": "Jugabilidad"}
+const OPTION_TABS := {"sound": "Sonido", "video": "Video", "controls": "Controles", "gameplay": "Jugabilidad"}
 const CONTROL_CAPTIONS := {&"move_up": "Arriba", &"move_down": "Abajo",
 	&"move_left": "Izquierda", &"move_right": "Derecha", &"pause": "Pausa"}
 var binding_action := &""
