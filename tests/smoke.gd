@@ -1957,6 +1957,29 @@ static func overflow_upgrades(m, index: int) -> void:
 	bonus[key] = previous
 
 
+func check_stat_margins(m, tab: int, caption: String) -> void:
+	var tabs := m.ui.find_child("StatsTabs", true, false) as TabContainer
+	var bar := tabs.get_tab_bar()
+	var font := bar.get_theme_font("font")
+	var points := bar.get_theme_font_size("font_size")
+	var roomy := true
+	for i in tabs.get_tab_count():
+		var width := font.get_string_size(tabs.get_tab_title(i), HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+		roomy = roomy and bar.get_tab_rect(i).size.x >= width + 64
+	check(roomy, caption + ": both stat tab captions have room inside the art")
+	var values := tabs.find_children("StatValue_*", "Label", true, false)
+	var right := (tabs.get_global_transform() * tabs.size).x
+	var gutter := tabs.get_global_transform().x.length() * 20
+	var padded := true
+	var visible_count := 0
+	for value: Label in values:
+		if value.is_visible_in_tree():
+			visible_count += 1
+			padded = padded and right - (value.get_global_transform() * value.size).x >= gutter - 0.5
+	check(padded and tabs.current_tab == tab and visible_count == [8, 9][tab],
+		caption + ": every visible stat value has a right gutter")
+
+
 func test_text_overflow(m) -> void:
 	var original_size := root.size
 	var original_best: int = m.best
@@ -1996,6 +2019,8 @@ func test_text_overflow(m) -> void:
 			m.stats_tab = tab
 			m.show_pause()
 			await audit_text(m, "pause tab %d" % tab)
+			check_stat_margins(m, tab, "pause tab %d at %s" % [tab, target])
+			m.close_pause()
 		for i in Data.UPGRADES.size():
 			overflow_upgrades(m, i)
 			await audit_text(m, "level-up %s I–IV" % Data.UPGRADES[i].id)
@@ -2004,6 +2029,8 @@ func test_text_overflow(m) -> void:
 			m.stats_tab = i % 2
 			overflow_offers(m, weapons, i)
 			await audit_text(m, "shop offers %d tab %d" % [i, m.stats_tab])
+			if i < 2:
+				check_stat_margins(m, i % 2, "shop tab %d at %s" % [i % 2, target])
 		var items: Control = m.ui.find_child("ShopItemSlots", true, false)
 		var scroll := items.get_parent().get_parent() as ScrollContainer
 		scroll.scroll_vertical = 200
@@ -2074,7 +2101,7 @@ func test_market_screens(m) -> void:
 		sizes_ok = sizes_ok and image != null and image.get_size() == Vector2i(128, 128)
 	check(sizes_ok, "screen art exports six 128px help icons")
 	var original_size := root.size
-	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(2240, 1260)]:
 		root.size = target
 		m.show_menu()
 		m.ui.find_child("HowTo", true, false).pressed.emit()
@@ -2090,17 +2117,32 @@ func test_market_screens(m) -> void:
 				and rows[i].get_node("Icon").texture.get_image().get_pixel(64, 64).is_equal_approx(Image.load_from_file(folder + "help_%d.png" % (i + 1)).get_pixel(64, 64)) \
 				and rows[i].get_node("Number").text == str(i + 1) and rows[i].get_node("Lesson").text == lessons[i]
 		check(ordered and m.ui.find_child("CloseHelp", true, false).has_focus(), "help displays six numbered lessons with ordered icons and focused back")
-		m.new_run("pastor")
+		m.new_run("burrito", "", 2)
 		m.set_run_paused(true)
 		await check_screen_layout(m, "pause at %s" % target)
+		await audit_text(m, "Burrito Tanque pause at %s" % target)
 		var pause: PanelContainer = m.ui.find_child("PausePanel", true, false)
 		var resume: Button = pause.find_child("Continue", true, false)
 		check(pause.get_theme_stylebox("panel") is StyleBoxTexture and resume.has_focus()
 			and pause.find_child("StatsTabs", true, false).get_tab_title(1) == "Secundaria"
 			and pause.find_child("WeaponHeading", true, false).text == "ARMAS (1/6)", "pause has a framed loadout, stat tabs and focused continue")
+		var summary := pause.find_child("RunSummary", true, false) as Label
+		var ribbon := pause.get_parent().get_node("Ribbon") as TextureRect
+		check(summary.text.contains("Burrito Tanque") and summary.text.contains("Serrano")
+			and summary.get_global_rect().position.y >= ribbon.get_global_rect().end.y + 8,
+			"pause subtitle clears the ribbon tails at %s" % target)
+		var gold := resume.get_theme_stylebox("pressed") as StyleBoxTexture
+		var initial := (pause.find_child("Speed1", true, false) as Button).size
 		for item in [["Speed1_5", 1.5], ["Speed2", 2.0], ["Speed1", 1.0]]:
-			pause.find_child(item[0], true, false).pressed.emit()
-			check(Engine.time_scale == item[1] and pause.find_child(item[0], true, false).button_pressed, "pause selects %sx" % item[1])
+			var speed := pause.find_child(item[0], true, false) as Button
+			speed.pressed.emit()
+			await process_frame
+			check(Engine.time_scale == item[1] and speed.button_pressed, "pause selects %sx" % item[1])
+			var pressed := speed.get_theme_stylebox("pressed") as StyleBoxTexture
+			var hover_pressed := speed.get_theme_stylebox("hover_pressed") as StyleBoxTexture
+			check(pressed != null and hover_pressed != null and pressed.texture == gold.texture
+				and hover_pressed.texture == gold.texture and speed.size == initial,
+				"pause %sx uses the gold skin without resizing at %s" % [item[1], target])
 		pause.find_child("PauseOptions", true, false).pressed.emit()
 		m.ui.find_child("CloseOptions", true, false).pressed.emit()
 		m.ui.find_child("Continue", true, false).pressed.emit()
@@ -2372,6 +2414,14 @@ func test_frontend(m) -> void:
 			var id := String(bar.name).trim_prefix("Kills_")
 			bars_match = bars_match and bar.value == before["kills_by_enemy"][id] and bar.max_value >= 1
 		check(bars_match, "T29: kill bars read enemy counts and handle an empty snapshot")
+		var portraits: Array[Node] = m.ui.find_children("EnemyIcon_*", "TextureRect", true, false)
+		var standalone := portraits.size() == bars.size()
+		for bar: ProgressBar in bars:
+			var id := String(bar.name).trim_prefix("Kills_")
+			var portrait := bar.get_parent().get_node_or_null("EnemyIcon_" + id) as TextureRect
+			standalone = standalone and portrait != null and portrait.texture != null \
+				and portrait.size == Vector2(68, 68) and portrait.position.x + portrait.size.x < bar.position.x
+		check(standalone, "T29: each kill row displays a standalone portrait without a backing tile")
 		s34_escape()
 		check(m.state == "stats_summary", "T29: detail Escape returns to summary")
 		s34_escape()

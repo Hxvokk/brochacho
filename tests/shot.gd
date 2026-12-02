@@ -7,6 +7,7 @@ var failures := 0
 # --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --frontend captures and audits the nine T29 screens at 720p and 1080p.
+# --t29-polish refreshes the pause, shared shop stats and kill detail captures.
 # --ui captures menu, options, help, pause and the three selection screens at both sizes.
 # BROCHACHO_OPTIONS_CAPTURES_ONLY=1 limits --ui to Options and its open FPS dropdown.
 # --props-telegraph captures the green warnings alongside one revealed prop.
@@ -54,7 +55,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
-	if "--frontend" in args:
+	if "--frontend" in args or "--t29-polish" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -66,6 +67,9 @@ func _initialize() -> void:
 	await process_frame
 	if "--frontend" in args:
 		await snap_frontend(m)
+	elif "--t29-polish" in args:
+		await snap_frontend(m, true)
+		await snap_t29_pause_and_shop(m)
 	elif "--results" in args:
 		await snap_results(m)
 		await check_result_badges(m)
@@ -328,7 +332,7 @@ func check_badge_ink(target: Vector2i, digit: int, design_center := Vector2(245.
 		push_error("Badge %d at %dp exceeds the 1.5 px tolerance" % [digit, target.y])
 
 
-func snap_frontend(m) -> void:
+func snap_frontend(m, details_only := false) -> void:
 	m.set_process(false)
 	m.best = 0
 	var sample_kills := [6120, 2840, 1150, 780, 540, 410, 310, 260, 180, 120, 95, 35]
@@ -344,6 +348,10 @@ func snap_frontend(m) -> void:
 	m.settings.merge({"Master": 85, "Music": 70, "SFX": 90, "resolution": 2, "fps_limit": 60}, true)
 	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
 		root.size = target
+		if details_only:
+			m.show_stats_details()
+			await snap_frontend_page(m, "stats_details", target)
+			continue
 		m.show_intro()
 		await snap_frontend_page(m, "intro_splash", target)
 		m.show_menu()
@@ -362,6 +370,24 @@ func snap_frontend(m) -> void:
 			if tab == "controls":
 				m.ui.find_child("Key_pause", true, false).pressed.emit()
 			await snap_frontend_page(m, "options_" + tab, target)
+
+
+func snap_t29_pause_and_shop(m) -> void:
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		m.new_run("burrito", "", 2)
+		m.stats_tab = 0
+		m.set_run_paused(true)
+		m.ui.find_child("Speed1_5", true, false).pressed.emit()
+		await snap_frontend_page(m, "ui_pause", target)
+		m.ui.find_child("Speed1", true, false).pressed.emit()
+		m.set_run_paused(false)
+		if target.y != 1260:
+			var weapons := OverflowFixtures.overflow_run(m)
+			m.state = "shop"
+			m.stats_tab = 1
+			OverflowFixtures.overflow_offers(m, weapons, 0)
+			await snap_frontend_page(m, "overflow_shop", target)
 
 
 func snap_frontend_page(m, name: String, target: Vector2i) -> void:

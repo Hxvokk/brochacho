@@ -299,14 +299,40 @@ def prepare_frontend():
     for i, name in enumerate(("short", "standard")):
         width = sheet.width // 2
         fit(sheet.crop((i * width, 0, (i + 1) * width, sheet.height)), "mode_" + name, (420, 420))
+    prepare_enemy_portraits()
+
+
+def prepare_enemy_portraits():
     sheet = source("pieces/enemy_icons")
     width, height = sheet.width // 4, sheet.height // 3
-    names = ("zombie", "runner", "bloater", "armored", "spitter", "swarm",
-             "looter", "charger", "summoner", "boss", "mariachi", "luchador")
-    for i, name in enumerate(names):
+    # Face crops (left, top, square size), measured on a 500×500 reference cell.
+    # Keep each face legible at row size without pulling in neighboring cells.
+    crops = (
+        ("zombie", 40, 25, 430), ("runner", 75, 26, 420),
+        ("bloater", 40, 12, 422), ("armored", 50, 20, 432),
+        ("spitter", 75, 34, 420), ("swarm", 60, 56, 418),
+        ("looter", 98, 25, 400), ("charger", 55, 18, 435),
+        ("summoner", 25, 34, 430), ("boss", 35, 22, 450),
+        ("mariachi", 16, 29, 470), ("luchador", 47, 29, 430),
+    )
+    # Paint at 4× so the thin ring and both circular edges downsample cleanly.
+    extent = (512, 512)
+    outer = Image.new("L", extent)
+    inner = Image.new("L", extent)
+    ImageDraw.Draw(outer).ellipse((4, 4, 507, 507), fill=255)
+    ImageDraw.Draw(inner).ellipse((16, 16, 495, 495), fill=255)
+    gold = Image.new("RGBA", extent, "#d5ac59")
+    for i, (name, left, top, side) in enumerate(crops):
         y, x = divmod(i, 4)
-        fit(sheet.crop((x * width, y * height, (x + 1) * width, (y + 1) * height)),
-            "enemy_" + name, (128, 128))
+        crop = sheet.crop((x * width + round(left * width / 500),
+                           y * height + round(top * height / 500),
+                           x * width + round((left + side) * width / 500),
+                           y * height + round((top + side) * height / 500)))
+        portrait = Image.new("RGBA", extent, "#242421")
+        portrait.alpha_composite(crop.resize((480, 480), RESAMPLE), (16, 16))
+        badge = Image.composite(portrait, gold, inner)
+        badge.putalpha(outer)
+        save(badge, "frontend/enemy_" + name, (128, 128))
 
 
 def main():

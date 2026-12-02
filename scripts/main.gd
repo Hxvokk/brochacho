@@ -3460,9 +3460,7 @@ func show_stats_details() -> void:
 		var x := 92 if i < 6 else 839
 		var y := 93 + (i % 6) * 92
 		var icon := market_texture("frontend/enemy_" + id)
-		var tile := make_panel("button_normal")
-		market_place(paper, tile, Rect2(x, y + 1, 76, 76))
-		market_art(tile, "EnemyIcon", icon, Rect2(4, 4, 68, 68))
+		market_art(paper, "EnemyIcon_" + id, icon, Rect2(x + 4, y + 5, 68, 68))
 		var title: String = Data.ENEMIES.get(id, Data.BOSSES.get(id))["name"]
 		market_field_label(paper, title, Rect2(x + 91, y, 425, 42), 30)
 		var value := stats_count(counts[id])
@@ -5051,13 +5049,20 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if textured:
 		tabs.tab_alignment = TabBar.ALIGNMENT_CENTER
-		tabs.add_theme_stylebox_override("tab_selected", shop_style("active_tab", Color.WHITE, 25))
-		tabs.add_theme_stylebox_override("tab_unselected", shop_style("inactive_tab", Color.WHITE, 25))
-		tabs.add_theme_stylebox_override("tab_hovered", shop_style("inactive_tab", Color(1.2, 1.2, 1.2), 25))
-		tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		for state in ["tab_selected", "tab_unselected", "tab_hovered"]:
+			var stem := "active_tab" if state == "tab_selected" else "inactive_tab"
+			var tint := Color(1.2, 1.2, 1.2) if state == "tab_hovered" else Color.WHITE
+			var tab_style := shop_style(stem, tint, 25)
+			tab_style.set_content_margin(SIDE_LEFT, 34)
+			tab_style.set_content_margin(SIDE_RIGHT, 34)
+			tabs.add_theme_stylebox_override(state, tab_style)
+		var rows := StyleBoxEmpty.new()
+		rows.set_content_margin(SIDE_LEFT, 12)
+		rows.set_content_margin(SIDE_RIGHT, 22)
+		tabs.add_theme_stylebox_override("panel", rows)
 		tabs.add_theme_color_override("font_selected_color", MARKET_INK)
 		tabs.add_theme_color_override("font_unselected_color", MARKET_CREAM)
-		tabs.add_theme_font_size_override("font_size", 26)
+		tabs.add_theme_font_size_override("font_size", 23)
 	stats.add_child(tabs)
 	var groups := [
 		["level", "hp", "regen", "dmg", "melee_dmg", "ranged_dmg", "atk_speed", "crit"],
@@ -5399,9 +5404,15 @@ func build_speed_buttons(speeds: HBoxContainer, textured: bool) -> void:
 		if textured:
 			skin_button(button)
 			button.add_theme_font_size_override("font_size", 28)
-			var active := market_flat(Color("e8b95e"), Color("795c34"), 4)
+			var active := shop_style("gold_button")
+			# The full-size gold endcaps would consume this entire 121 px button.
+			# Preserve the corners but scale the artwork around the speed label.
+			active.set_texture_margin(SIDE_LEFT, 16)
+			active.set_texture_margin(SIDE_RIGHT, 16)
+			var active_hover := active.duplicate() as StyleBoxTexture
+			active_hover.modulate_color = Color(1.15, 1.12, 1.05)
 			button.add_theme_stylebox_override("pressed", active)
-			button.add_theme_stylebox_override("hover_pressed", active)
+			button.add_theme_stylebox_override("hover_pressed", active_hover)
 			button.add_theme_color_override("font_pressed_color", MARKET_INK)
 			button.add_theme_color_override("font_hover_pressed_color", MARKET_INK)
 		button.custom_minimum_size = Vector2(121, 60) if textured else Vector2(60, 36)
@@ -5425,7 +5436,7 @@ func show_market_pause(bg: Control) -> void:
 	var body := Control.new()
 	panel.add_child(body)
 	screen_ribbon(page, "PAUSA", Rect2(655, 71, 610, 222), 104, true)
-	market_label(body, pause_summary(), Rect2(41, 36, 1584, 48), 29, MARKET_GOLD).name = "RunSummary"
+	market_label(body, pause_summary(), Rect2(41, 66, 1584, 43), 29, MARKET_GOLD).name = "RunSummary"
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override("separation", 18)
 	market_place(body, actions, Rect2(78, 126, 432, 0))
