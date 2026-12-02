@@ -78,3 +78,8 @@ Es posible, pero no es una mejora más: toca casi todo.
 4. **Tanda D (opcional, la más grande):** cooperativo para 2 jugadores.
 
 Pendientes de la tanda actual (antes de arrancar): títulos curvos en las placas de nombre, nitidez del título y centrado vertical del número de la carta, y la decisión sobre las armas del Churro.
+
+## Decisión: cooperativo local fuera de alcance
+
+El modo cooperativo local de 2 jugadores (Tanda D) queda **fuera del alcance** del proyecto. Se pulen y completan el resto de apartados: estadísticas, opciones por pestañas con teclas reasignables, cinemática de inicio, selector de modo (10 y 20 rondas), modo de 20 rondas y rebalanceo, y la música.
+Consecuencia: la pestaña de controles solo necesita las teclas de un jugador (las del "JUGADOR 2" de la maqueta se omiten).
