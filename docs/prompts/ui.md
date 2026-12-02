@@ -791,3 +791,130 @@ Redraw the attached hero illustration (first image) with EXACTLY the same charac
 | Taco al Pastor | ⏳ (si hace falta) |
 | Burrito Tanque | ⏳ (si hace falta) |
 | Quesadilla Curativa | ⏳ (si hace falta) |
+
+---
+
+## 13. Diseños para las tandas B y C: menú con estadísticas, cinemática, modos, estadísticas y opciones por pestañas
+
+Son las pantallas nuevas del plan de mejoras. Mientras las diseñas, yo avanzo con el código de lo que no necesita diseño. Cada pantalla es **una maqueta** más **pocas piezas nuevas**; todo lo demás (paneles, botones, banderines, listones, tarjetas, ranuras, íconos de estadística) ya existe y se reutiliza.
+
+El cooperativo de 2 jugadores queda **sin maquetas por ahora**: cuando decidamos hacerlo te escribo esos prompts.
+
+### Carpetas y nombres de archivo
+
+| Qué | Carpeta | Archivo |
+|---|---|---|
+| Maqueta del menú nuevo (5 botones, sin créditos) | `source_art/ui/mockups/` | `main_menu_v3.png` |
+| Maqueta de la cinemática de inicio | `source_art/ui/mockups/` | `intro_splash.png` |
+| Maqueta del selector de modo | `source_art/ui/mockups/` | `mode_select.png` |
+| Maqueta de estadísticas (resumen) | `source_art/ui/mockups/` | `stats_summary.png` |
+| Maqueta de estadísticas (desglose) | `source_art/ui/mockups/` | `stats_details.png` |
+| Maquetas de opciones por pestañas | `source_art/ui/mockups/` | `options_sound.png`, `options_video.png`, `options_controls.png`, `options_gameplay.png` |
+| Pieza: logo del estudio | `source_art/ui/pieces/` | `studio_logo.png` |
+| Pieza: emblemas de modo (corto y estándar) | `source_art/ui/pieces/` | `mode_emblems.png` |
+| Pieza: íconos de enemigos para el desglose | `source_art/ui/pieces/` | `enemy_icons.png` |
+| Pieza: pestañas de opciones | `source_art/ui/pieces/` | `options_tab_active.png`, `options_tab_inactive.png` |
+| Pieza: teclas para reasignar | `source_art/ui/pieces/` | `keycap.png`, `keycap_listening.png` |
+
+### Prompt de estilo (adjunta `source_art/ui/mockups/main_menu_v1.png`, `pause.png` y `shop.png`, y pégalo primero)
+```
+I'm designing the remaining UI screens of "Brochacho", a dark top-down survival shooter with Mexican street-food heroes fighting zombies. I attached three finished mockups (main menu, pause menu, shop). Every new screen must match them exactly in style: dark teal-black night-market backdrop with string lights, gold-and-dark-teal framed panels with riveted corners, cream parchment areas, red-and-gold curved ribbon title banners, a papel picado strip along the top, bold uppercase labels, lotería-style cards. 16:9 image, 1920x1080, UI only. Use only the Spanish labels I give you. Confirm and wait for the first screen.
+```
+
+### Maquetas
+
+#### 1. Menú principal nuevo → `source_art/ui/mockups/main_menu_v3.png`
+```
+Screen 1: Main menu with five buttons stacked on the right under the BROCHACHO title plaque: "JUGAR" (focused, gold glow), "CÓMO JUGAR", "OPCIONES", "ESTADÍSTICAS", "SALIR". On the left a tall lotería-style hero card with a placeholder dark silhouette and the name ribbon "EL TACO AL PASTOR". Small plate at the bottom right: "MEJOR PUNTUACIÓN: 0". Papel picado strip along the top, string lights, dark night-market backdrop. Same style as defined.
+```
+
+#### 2. Cinemática de inicio → `source_art/ui/mockups/intro_splash.png`
+```
+Screen 2: Intro splash screen shown when the game opens. Center: a studio logo placeholder emblem above the large BROCHACHO title plaque, glowing string lights, a few drifting papel picado flags and fireflies in a dark night-market square, silhouettes of zombies far in the background. At the bottom center, a small blinking-style prompt on a ribbon: "PULSA PARA CONTINUAR". No other buttons. Cinematic, atmospheric, a vignette on the edges. Same style as defined.
+```
+
+#### 3. Selector de modo → `source_art/ui/mockups/mode_select.png`
+```
+Screen 3: Game mode selection. A red-and-gold ribbon title "ELIGE TU MODO". Two large tall cards side by side: the left card "MODO CORTO" with a lightning bolt emblem and the lines "10 RONDAS" and "PARTIDAS RÁPIDAS", the right card "MODO ESTÁNDAR" with a crown-and-skull emblem and the lines "20 RONDAS" and "EL RETO COMPLETO" (the right card slightly more imposing). The left card is selected (raised with a gold glow). Below the cards a framed panel with one line of description. Bottom buttons: "ATRÁS" on the left and a large gold "SIGUIENTE" on the right. Same style as defined.
+```
+
+#### 4. Estadísticas, resumen → `source_art/ui/mockups/stats_summary.png`
+```
+Screen 4: Lifetime statistics summary. A red-and-gold ribbon title "ESTADÍSTICAS". A large framed parchment panel with a two-column list of rows, each with a small icon, a label and a value: "ZOMBIS ELIMINADOS 12 840 ›", "TIEMPO JUGADO 05:42:10", "MAYOR TIEMPO SOBREVIVIDO 21:30", "RONDAS JUGADAS 183", "RONDAS GANADAS 41", "RONDAS PERDIDAS 142", "DAÑO INFLIGIDO 4 920 311", "DISTANCIA RECORRIDA 52 km", "DINERO OBTENIDO 98 410", "DINERO GASTADO 91 230", "REROLLS EN TIENDA 322", "REROLLS DE MEJORAS 118". The first row ("ZOMBIS ELIMINADOS") shows a small "›" arrow to indicate it opens a detail view. Bottom: "ATRÁS" button. Same style as defined.
+```
+
+#### 5. Estadísticas, desglose → `source_art/ui/mockups/stats_details.png`
+```
+Screen 5: Kill breakdown by enemy type, opened from the statistics screen. Ribbon title "ZOMBIS ELIMINADOS". A framed parchment panel with a vertical list of 12 rows, each with a small enemy icon placeholder, the enemy name and a number with a thin proportion bar: ZOMBI, CORREDOR, HINCHADO, ACORAZADO, ESCUPIDOR, ENJAMBRE, COSTALERO, EMBESTIDOR, INVOCADOR, CARNICERO, MARIACHI ZOMBI, LUCHADOR ZOMBI. A total line at the bottom: "TOTAL 12 840". Bottom: "ATRÁS" button. Same style as defined.
+```
+
+#### 6. Opciones por pestañas → cuatro maquetas
+Las cuatro comparten el marco: título «OPCIONES», una fila de 4 pestañas («SONIDO», «VIDEO», «CONTROLES», «JUGABILIDAD») sobre el panel, con la pestaña activa en crema y las demás oscuras, el botón «ATRÁS» abajo.
+
+`source_art/ui/mockups/options_sound.png`
+```
+Screen 6a: Options screen with tabs. The "SONIDO" tab is active. Content: three labeled sliders "VOLUMEN GENERAL", "MÚSICA", "EFECTOS" each with a percentage readout. Same style as defined.
+```
+`source_art/ui/mockups/options_video.png`
+```
+Screen 6b: Options screen with tabs. The "VIDEO" tab is active. Content: a toggle "PANTALLA COMPLETA (F11)", dropdowns "RESOLUCIÓN DE VENTANA" and "LÍMITE DE FPS", toggles "VSYNC" and "SACUDIDA DE PANTALLA", and a dropdown "CALIDAD DE EFECTOS". Same style as defined.
+```
+`source_art/ui/mockups/options_controls.png`
+```
+Screen 6c: Options screen with tabs. The "CONTROLES" tab is active. Content: a keybinding table with two columns of player labels "JUGADOR 1" and "JUGADOR 2" and rows "ARRIBA", "ABAJO", "IZQUIERDA", "DERECHA", "PAUSA", each with a key-cap button showing the current key (W, S, A, D, P for player 1; arrow keys and a number-pad key for player 2). One key-cap is highlighted gold with the text "PULSA UNA TECLA..." to show the listening state. A "RESTABLECER" button at the bottom right. Same style as defined.
+```
+`source_art/ui/mockups/options_gameplay.png`
+```
+Screen 6d: Options screen with tabs. The "JUGABILIDAD" tab is active. Content: a dropdown "VISTA DE LA ARENA" with the options "SEGUIR AL JUGADOR" and "MAPA COMPLETO", and a toggle "MOSTRAR NÚMEROS DE DAÑO". Same style as defined.
+```
+
+### Piezas nuevas (adjunta la maqueta que corresponda)
+
+#### 7. Logo del estudio → `source_art/ui/pieces/studio_logo.png`
+Adjunta `intro_splash.png`. Dime el nombre del estudio y lo reemplazo en el prompt; mientras tanto usa «NOMBRE DEL ESTUDIO».
+```
+Using the attached mockup as the exact style reference, create ONLY a studio logo emblem: a compact badge combining a crossed spatula and chili pepper over a circular gold-and-dark-teal seal, with a small banner below that reads "NOMBRE DEL ESTUDIO". Thick dark outline, hard cel shading, readable at 256x256. Image size 1024x1024 pixels, PNG with a fully transparent background, nothing else in the image.
+```
+
+#### 8. Emblemas de modo → `source_art/ui/pieces/mode_emblems.png`
+Adjunta `mode_select.png`.
+```
+Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 2 emblems side by side on a 1536x768 image (each cell 768x768), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, readable at 128x128: 1 a yellow-and-teal lightning bolt inside a small hourglass (SHORT MODE); 2 a golden crown over a cracked skull with two crossed spatulas (STANDARD MODE). Same style in both.
+```
+
+#### 9. Íconos de enemigos → `source_art/ui/pieces/enemy_icons.png`
+Adjunta `stats_details.png`.
+```
+Using the attached mockup as the exact style reference, create ONLY a sprite sheet of 12 enemy portrait icons arranged in a 4x3 grid on a 2048x1536 image (each cell 512x512), PNG with a fully transparent background, no text, thick dark outline, hard cel shading, each readable at 48x48. Each icon is a tight bust portrait of one zombie in a dark graphic-novel style, in reading order: 1 normal gray-green zombie with torn clothes, 2 lean fast zombie in a hoodie, 3 huge swollen zombie with stitched belly, 4 zombie wearing a cooking pot helmet and a tray shield, 5 hunched spitter zombie with a glowing green throat, 6 tiny scrawny swarm zombie with oversized head, 7 thief zombie carrying a gold-filled burlap sack, 8 brute zombie with a bull-skull helmet, 9 curandero zombie with a skull staff and green ember, 10 giant undead butcher with iron mask and cleaver, 11 undead mariachi with a sombrero and cracked guitar, 12 undead lucha libre wrestler in a red-and-blue mask.
+```
+
+#### 10. Pestañas de opciones → `source_art/ui/pieces/options_tab_active.png` y `options_tab_inactive.png`
+Adjunta `options_sound.png`.
+```
+Using the attached mockup as the exact style reference, create ONLY two separate empty tab shapes for a panel, each on its own 768x224 image: 1 an ACTIVE tab: cream parchment color, rounded top corners, flat bottom edge that joins the panel, thick dark outline, thin gold line; 2 an INACTIVE tab: dark teal with a thin gold rim, dimmer, same shape. PNG with a fully transparent background, no text, nothing else. Deliver them as two images.
+```
+
+#### 11. Teclas para reasignar → `source_art/ui/pieces/keycap.png` y `keycap_listening.png`
+Adjunta `options_controls.png`.
+```
+Using the attached mockup as the exact style reference, create ONLY two separate empty key-cap buttons, each on its own 512x256 image: 1 a normal key cap: dark teal with a thin gold rim and a subtle bevel, flat center that can stretch; 2 a LISTENING key cap: same shape but warm gold fill with a soft glow, to show it is waiting for a key press. PNG with a fully transparent background, no text, nothing else. Deliver them as two images.
+```
+
+### Lista de control
+
+| Pieza | Archivo | Hecho |
+|---|---|---|
+| Menú nuevo | `source_art/ui/mockups/main_menu_v3.png` | ⏳ |
+| Cinemática | `source_art/ui/mockups/intro_splash.png` | ⏳ |
+| Selector de modo | `source_art/ui/mockups/mode_select.png` | ⏳ |
+| Estadísticas (resumen) | `source_art/ui/mockups/stats_summary.png` | ⏳ |
+| Estadísticas (desglose) | `source_art/ui/mockups/stats_details.png` | ⏳ |
+| Opciones: sonido | `source_art/ui/mockups/options_sound.png` | ⏳ |
+| Opciones: video | `source_art/ui/mockups/options_video.png` | ⏳ |
+| Opciones: controles | `source_art/ui/mockups/options_controls.png` | ⏳ |
+| Opciones: jugabilidad | `source_art/ui/mockups/options_gameplay.png` | ⏳ |
+| Logo del estudio | `source_art/ui/pieces/studio_logo.png` | ⏳ |
+| Emblemas de modo | `source_art/ui/pieces/mode_emblems.png` | ⏳ |
+| Íconos de enemigos | `source_art/ui/pieces/enemy_icons.png` | ⏳ |
+| Pestañas | `source_art/ui/pieces/options_tab_active.png`, `options_tab_inactive.png` | ⏳ |
+| Teclas | `source_art/ui/pieces/keycap.png`, `keycap_listening.png` | ⏳ |
