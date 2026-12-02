@@ -2324,6 +2324,15 @@ func market_art(parent: Control, id: String, texture: Texture2D, rect: Rect2) ->
 	return image
 
 
+func fit_font_size(text: String, width: float, max_size: int, min_size: int, face: Font = null) -> int:
+	if face == null:
+		face = screen_ui.get_theme_font("font")
+	var points := max_size
+	while points > min_size and face.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > width + 2.0:
+		points -= 1
+	return points
+
+
 func market_label(parent: Control, caption: String, rect: Rect2, points: int, color := MARKET_CREAM,
 		comic := false) -> Label:
 	var label := Label.new()
@@ -2334,6 +2343,7 @@ func market_label(parent: Control, caption: String, rect: Rect2, points: int, co
 	label.add_theme_font_size_override("font_size", points)
 	if comic:
 		label.add_theme_font_override("font", display_font)
+	label.set_meta("text_area", rect.size)
 	market_place(parent, label, rect)
 	return label
 
@@ -2386,12 +2396,12 @@ func market_number(parent: Control, digit: String, badge: Rect2, points: int, co
 	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	market_place(parent, number, badge)
 	var key := Vector2i(digit.unicode_at(0), points)
+	var server := TextServerManager.get_primary_interface()
+	var font := display_font.get_rids()[0]
+	var glyph := server.font_get_glyph_index(font, points, key.x, 0)
+	var size_key := Vector2i(points, 0)
+	server.font_render_glyph(font, size_key, glyph)
 	if not badge_origins.has(key):
-		var server := TextServerManager.get_primary_interface()
-		var font := display_font.get_rids()[0]
-		var glyph := server.font_get_glyph_index(font, points, key.x, 0)
-		var size_key := Vector2i(points, 0)
-		server.font_render_glyph(font, size_key, glyph)
 		var centroid := server.font_get_glyph_size(font, size_key, glyph) / 2
 		var atlas_index := server.font_get_glyph_texture_idx(font, size_key, glyph)
 		if atlas_index >= 0:
@@ -2408,6 +2418,8 @@ func market_number(parent: Control, digit: String, badge: Rect2, points: int, co
 				centroid = sum / mass / Vector2(uv.size) * server.font_get_glyph_size(font, size_key, glyph)
 		badge_origins[key] = server.font_get_glyph_offset(font, size_key, glyph) + centroid
 	var baseline: Vector2 = badge.size / 2 - badge_origins[key]
+	number.set_meta("text_ink", Rect2(baseline + server.font_get_glyph_offset(font, size_key, glyph),
+		server.font_get_glyph_size(font, size_key, glyph)))
 	number.draw.connect(func(): display_font.draw_char(number.get_canvas_item(), baseline, key.x, points, color))
 	return number
 
@@ -2518,8 +2530,12 @@ func show_menu() -> void:
 			button.grab_focus()
 		index += 1
 	var plate := Rect2(1143, 947, 434, 69)
-	market_place(page, make_panel("button_normal"), plate)
-	market_label(page, "MEJOR PUNTUACIÓN: %d" % best, plate, 29, MARKET_GOLD).name = "BestScore"
+	var best_plate := make_panel("button_normal")
+	market_place(page, best_plate, plate)
+	var score_area := plate.grow_individual(-34, 0, -34, 0)
+	var score := "MEJOR PUNTUACIÓN: %d" % best
+	market_label(page, score, score_area, fit_font_size(score, score_area.size.x, 29, 12, page.get_theme_font("font")),
+		MARKET_GOLD).name = "BestScore"
 
 
 func market_section(parent: Control, heading: String, area: Rect2) -> Panel:
@@ -2528,8 +2544,9 @@ func market_section(parent: Control, heading: String, area: Rect2) -> Panel:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	market_place(parent, panel, area)
 	var banner := Rect2(area.size.x / 2 - 146, -24, 292, 49)
-	market_place(panel, make_panel("button_normal"), banner)
-	market_label(panel, "✦  " + heading + "  ✦", banner, 32, MARKET_CREAM, true)
+	var plate := make_panel("button_normal")
+	market_place(panel, plate, banner)
+	market_label(panel, "✦  " + heading + "  ✦", banner, 32, MARKET_CREAM, true).set_meta("text_frame", plate)
 	return panel
 
 
@@ -2669,9 +2686,11 @@ class CurvedRibbonTitle extends Control:
 	var points: int
 	var outline: int
 	var glyphs: Array[Dictionary] = []
+	var caption := ""
 
 	func fit(label: Label, art: TextureRect) -> void:
 		ribbon = art
+		caption = label.text
 		font = label.get_theme_font("font")
 		points = label.get_theme_font_size("font_size")
 		outline = label.get_theme_constant("outline_size")
@@ -2718,6 +2737,23 @@ class CurvedRibbonTitle extends Control:
 			top = minf(top, y)
 			bottom = maxf(bottom, y + server.font_get_glyph_size(rid, key, glyph).y)
 		return Vector2(top, bottom)
+
+	func text_overflow_bounds() -> Array:
+		var server := TextServerManager.get_primary_interface()
+		var rid := font.get_rids()[0]
+		var extents := Rect2()
+		for glyph in glyphs:
+			var index := server.font_get_glyph_index(rid, points, glyph.code, 0)
+			var key := Vector2i(points, 0)
+			var origin := Vector2(-glyph.advance, 0) + server.font_get_glyph_offset(rid, key, index)
+			var ink := Rect2(origin, server.font_get_glyph_size(rid, key, index))
+			if not ink.has_area():
+				continue
+			var transform := Transform2D(glyph.angle, Vector2(size.x * 0.5, 0) + glyph.at)
+			var bounds: Rect2 = transform * ink.grow(outline * 0.5)
+			extents = extents.merge(bounds) if extents.has_area() else bounds
+		var half := Data.SCREEN_RIBBON_SAFE_RADIUS * size.x / ribbon.texture.get_width()
+		return [extents, Rect2(size.x / 2 - half, 0, half * 2, size.y), caption]
 
 	func _draw() -> void:
 		for draw_outline in [true, false]:
@@ -2799,14 +2835,14 @@ func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
 	if screen_has_frame() and market_texture("screens/placa_integrante") != null:
 		var page := market_root()
 		screen_ribbon(page, "CRÉDITOS", Rect2(638, 46, 644, 226), 100, true)
-		var panel := screen_parchment(page, Rect2(596, 306, 728, 632))
-		screen_ribbon(panel, "INTEGRANTES", Rect2(124, -21, 480, 110), 43).name = "CreditSectionMembers"
+		var panel := screen_parchment(page, Rect2(508, 306, 904, 632))
+		screen_ribbon(panel, "INTEGRANTES", Rect2(212, -21, 480, 110), 43).name = "CreditSectionMembers"
 		var details := Control.new()
 		details.name = "CreditDetails"
-		market_place(panel, details, Rect2(84, 88, 560, 504))
+		market_place(panel, details, Rect2(84, 88, 736, 504))
 		var count := members.size()
-		var gap := 10 if count > 4 else 18
-		var height := minf(99, (details.size.y - (count - 1) * gap) / maxi(1, count))
+		var gap := 10 if count > 4 else 24
+		var height := minf(124, (details.size.y - (count - 1) * gap) / maxi(1, count))
 		var top := (details.size.y - count * height - (count - 1) * gap) / 2.0
 		for i in count:
 			var plate := Panel.new()
@@ -2817,18 +2853,14 @@ func show_credits(members: Array = Data.CREDITS_MEMBERS) -> void:
 			var text: Rect2 = Data.CREDIT_PLATE_AREAS["text"]
 			var writing_width := text.size.x - (640 - plate.size.x)
 			market_label(plate, str(i + 1), Rect2(badge.position.x, 0, badge.size.x, height), 40, MARKET_INK).name = "Badge"
-			var has_role: bool = not String(members[i]["role"]).is_empty()
-			var name_size := clampi(int(27.0 * 24.0 / maxi(24, String(members[i]["name"]).length())), 20, 27)
-			# Without a role line the name is centered vertically in the plate.
-			var name_rect := Rect2(text.position.x, height * 0.12, writing_width - 12, height * 0.45) if has_role 				else Rect2(text.position.x, 0, writing_width - 12, height)
-			var member := market_label(plate, members[i]["name"], name_rect, name_size, MARKET_INK)
-			member.name = "MemberName"
-			member.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			member.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			var role := market_label(plate, members[i]["role"], Rect2(text.position.x, height * 0.53, writing_width, height * 0.35), 21, MARKET_INK)
-			role.name = "Role"
-			role.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			role.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			var inset_y := minf(text.position.y, height * 0.14)
+			var name_rect := Rect2(text.position.x, inset_y, writing_width, height - 2.0 * inset_y)
+			var caption: String = members[i]["name"]
+			var face := plate.get_theme_font("font")
+			var name_size := fit_font_size(caption, name_rect.size.x, 40, 12, face)
+			while face.get_height(name_size) > name_rect.size.y + 2.0 and name_size > 12:
+				name_size -= 1
+			market_label(plate, caption, name_rect, name_size, MARKET_INK).name = "MemberName"
 		screen_back(page, "CloseCredits")
 		return
 	var body := pregame_column(make_overlay(Color("0d1716")), 480)
@@ -3286,9 +3318,10 @@ func show_market_weapon_select(c: Dictionary) -> void:
 		var w: Dictionary = Data.WEAPONS[id]
 		var card := selection_card(grid, id, extent, choose_weapon.bind(id, grid, preview))
 		var face := card.get_node("Face") as Control
-		market_art(face, "CommonFrame", strip, Rect2(0, 0, 298, 242)).stretch_mode = TextureRect.STRETCH_SCALE
+		var common_frame := market_art(face, "CommonFrame", strip, Rect2(0, 0, 298, 242))
+		common_frame.stretch_mode = TextureRect.STRETCH_SCALE
 		market_art(face, "NameStrip", paper, Rect2(0, 242, 298, 76)).stretch_mode = TextureRect.STRETCH_SCALE
-		market_label(face, "COMÚN", Rect2(75, 1, 148, 41), 25)
+		market_label(face, "COMÚN", Rect2(75, 1, 148, 41), 25).set_meta("text_frame", common_frame)
 		selection_icon(face, large_weapon_icon(id), w["emoji"], Rect2(51, 50, 196, 185))
 		var title := market_label(face, w["name"].to_upper(), Rect2(15, 244, 268, 38), 26, MARKET_INK)
 		selection_fit(title, 264, 26)
@@ -3332,7 +3365,10 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		var chip := PanelContainer.new()
-		chip.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.45)))
+		var style := market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.45))
+		style.content_margin_top = 6
+		style.content_margin_bottom = 6
+		chip.add_theme_stylebox_override("panel", style)
 		preview.add_child(chip)
 		chip.add_child(row)
 		if info[0] != "":
@@ -3736,7 +3772,8 @@ func decorate_upgrade_card(button: Button, card: Dictionary, index: int, framed:
 	var caption: String = card["name"].to_upper()
 	var points := 30
 	if framed:
-		while display_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > ribbon.size.x:
+		points = fit_font_size(caption, ribbon.size.x, points, 12, display_font)
+		while display_font.get_height(points) > ribbon.size.y + 2.0 and points > 12:
 			points -= 1
 	market_label(button, caption, ribbon, points, MARKET_INK, true).name = "UpgradeName%d" % index
 	var level := "MEJORAR " + str(Data.UPGRADE_TIERS[card["tier"] - 1])
@@ -3765,7 +3802,7 @@ func show_levelup() -> void:
 		upgrade_plate(page, pending, Color("302820"), Color("9d7542"))
 		market_label(page, "%d DE %d" % [index, total], pending, 25).name = "UpgradePending"
 	market_label(page, "RONDA %d  /  BONO LV.%d   ·   +1 PS máximo por nivel   ·   %d monedas" %
-		[run["wave"], level, run["coins"]], Rect2(520, 318, 880, 40), 26).name = "UpgradeContext"
+		[run["wave"], level, run["coins"]], Rect2(460, 318, 1000, 40), 26).name = "UpgradeContext"
 
 	var offers: Array = run["upgrade_offers"]
 	var row := Control.new()
@@ -3780,7 +3817,7 @@ func show_levelup() -> void:
 		market_place(row, button, Rect2(Vector2(i * (UPGRADE_CARD_SIZE.x + UPGRADE_CARD_GAP), 0), UPGRADE_CARD_SIZE))
 		decorate_upgrade_card(button, offers[i], i, texture != null)
 	var repeat := make_button("RepeatUpgrade", "REPETIR  ·  %d MONEDAS" % upgrade_reroll_cost(), reroll_upgrade)
-	market_place(page, repeat, Rect2(736, 881, 448, 82))
+	market_place(page, repeat, Rect2(700, 881, 520, 82))
 	var footer := Rect2(630, 987, 660, 46)
 	var message: String = run["msg"]
 	upgrade_plate(page, footer, Color("ead19b"), Color("9d7542"))
@@ -3849,8 +3886,9 @@ func show_textured_shop() -> void:
 	market_art(page, "ShopTitlePlate", shop_art["titulo_pergamino"], Rect2(76, 50, 636, 100))
 	market_label(page, "TIENDA (RONDA %d)" % run["wave"], Rect2(134, 57, 520, 86), 54, MARKET_INK, true)
 	market_art(page, "ShopCoin", market_texture("hud/moneda"), Rect2(1115, 52, 50, 50))
-	var wallet := market_label(page, "%d monedas  ·  PS %d/%d" % [
-		run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())], Rect2(1174, 49, 358, 55), 27, MARKET_GOLD)
+	var wallet_text := "%d monedas  ·  PS %d/%d" % [run["coins"], ceili(run["p"]["hp"]), roundi(max_hp())]
+	var wallet := market_label(page, wallet_text, Rect2(1174, 49, 336, 55),
+		fit_font_size(wallet_text, 336, 27, 14, page.get_theme_font("font")), MARKET_GOLD)
 	wallet.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if run["harvest_paid"] > 0:
 		market_label(page, harvest_caption(), Rect2(1106, 103, 180, 42), 19, MARKET_GOLD)
@@ -3880,7 +3918,7 @@ func show_textured_shop() -> void:
 	var contents := VBoxContainer.new()
 	market_place(stats, contents, Rect2(33, 28, 464, 510))
 	build_stats(contents, 464, true)
-	var classes := shop_panel(page, "tira_clases", Rect2(1334, 802, 530, 136))
+	var classes := shop_panel(page, "tira_clases", Rect2(1334, 796, 530, 150))
 	var class_body := VBoxContainer.new()
 	market_place(classes, class_body, Rect2(24, 7, 482, 122))
 	add_class_summary(class_body, false, true)
@@ -3994,8 +4032,10 @@ func shop_card(parent: Control, i: int, textured := false) -> void:
 	if textured:
 		var regions := Data.SHOP_CARD_AREAS
 		var rarity_area: Rect2 = regions["tab"]
-		market_label(card, Data.RARITY_NAMES[rarity - 1].to_upper(),
-			Rect2(rarity_area.position * card.size, rarity_area.size * card.size), 19)
+		var rarity_text: String = Data.RARITY_NAMES[rarity - 1].to_upper()
+		var rarity_rect := Rect2(rarity_area.position * card.size, rarity_area.size * card.size)
+		market_label(card, rarity_text, rarity_rect,
+			fit_font_size(rarity_text, rarity_rect.size.x, 19, 12, card.get_theme_font("font")))
 		var icon_area: Rect2 = regions["icon"]
 		var art := Control.new()
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4695,7 +4735,9 @@ func show_market_pause(bg: Control) -> void:
 		tile.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, Data.RARITY_COLORS[tier]))
 		market_place(weapons, tile, Rect2(24, y, tall, tall))
 		pregame_art(tile, weapon_icons.get(w["id"]), w["emoji"], Vector2.ONE * tall)
-		var caption := market_label(weapons, w["name"].to_upper(), Rect2(112, y, 303, tall), 23, MARKET_INK)
+		var weapon_name: String = w["name"].to_upper()
+		var caption := market_label(weapons, weapon_name, Rect2(112, y, 303, tall),
+			fit_font_size(weapon_name, 303, 23, 14, weapons.get_theme_font("font")), MARKET_INK)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		market_label(weapons, Data.WEAPON_TIERS[tier], Rect2(421, y, 46, tall), 23, MARKET_INK).name = "TierBadge"
@@ -4834,8 +4876,11 @@ func advance_banner(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ render
-func txt(pos: Vector2, text: String, size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER, outline := 0) -> void:
-	var w := 400.0
+func txt(pos: Vector2, text: String, size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER,
+		outline := 0, width := -1.0) -> void:
+	var w := 400.0 if width < 0 else width
+	if audit_hud_text:
+		record_hud_text(text, font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 2 * outline, w)
 	var x := pos.x - w / 2.0 if align == HORIZONTAL_ALIGNMENT_CENTER else pos.x
 	var baseline := Vector2(x, pos.y + size / 3.0)
 	if outline > 0:
@@ -5144,6 +5189,18 @@ func hud_bounds(part: StringName, viewport: Vector2, player_at := Vector2.INF,
 	return Rect2(rect.position * scale, rect.size * scale)
 
 
+var audit_hud_text := false
+var hud_text_overflows := PackedStringArray()
+var hud_text_count := 0
+
+
+func record_hud_text(caption: String, width: float, available: float) -> void:
+	if audit_hud_text:
+		hud_text_count += 1
+		if width > available + 2.0:
+			hud_text_overflows.append("%s: %.1f > %.1f" % [caption, width, available])
+
+
 func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font,
 		align := HORIZONTAL_ALIGNMENT_CENTER, shrink := true) -> void:
 	if caption.is_empty():
@@ -5152,7 +5209,8 @@ func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font
 	if width > area.size.x:
 		if not shrink:
 			return
-		points = maxi(1, floori(points * area.size.x / width))
+		points = fit_font_size(caption, area.size.x, points, 1, face)
+	record_hud_text(caption, face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x, area.size.x)
 	var baseline := Vector2(area.position.x, area.get_center().y
 		+ (face.get_ascent(points) - face.get_descent(points)) * 0.5).round()
 	var outline := maxi(2, roundi(points * 0.08))
@@ -5274,6 +5332,12 @@ func draw_hud() -> void:
 		draw_legacy_hud()
 
 
+func legacy_hud_text(key: String, at: Vector2, caption: String, points: int,
+		color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
+	var width: float = Data.LEGACY_HUD_TEXT_WIDTHS[key]
+	txt(at, caption, points, color, align, 0, width)
+
+
 func draw_legacy_hud() -> void:
 	var reserve: int = run["coin_reserve"]
 	var reserve_height := 18.0 if reserve > 0 else 0.0
@@ -5284,36 +5348,36 @@ func draw_legacy_hud() -> void:
 	draw_rect(vitals, Color(Color("101b18"), panel_alpha))
 	draw_line(Vector2(9, 10), Vector2(149, 10), HUD_GOLD, 2)
 	hud_bar(Rect2(16, 19, 126, 22), hp / max_hp(), Color("903c47"))
-	txt(Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
+	legacy_hud_text("health", Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
 	var xp := xp_hud_data()
 	hud_bar(Rect2(16, 48, 126, 17), xp["fill"], Color("318d78"))
-	txt(Vector2(79, 56), "LV.%d · %d/%d XP" % [xp["level"], floori(xp["xp"]), xp["target"]], 13)
+	legacy_hud_text("xp", Vector2(79, 56), "LV.%d · %d/%d XP" % [xp["level"], floori(xp["xp"]), xp["target"]], 13)
 	var coin := Vector2(25, 87)
 	draw_circle(coin, 9, Color("ba803c"), true, -1.0, true)
 	draw_circle(coin, 6.4, HUD_GOLD, false, 1.5, true)
 	draw_line(coin - Vector2(0, 3), coin + Vector2(0, 3), HUD_GOLD, 2)
-	txt(Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	legacy_hud_text("wallet", Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
 	if reserve > 0:
-		txt(Vector2(42, 105), "x2: %d" % reserve, 14, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	txt(Vector2(17, 111 + reserve_height), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+		legacy_hud_text("wallet", Vector2(42, 105), "x2: %d" % reserve, 14, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
+	legacy_hud_text("score", Vector2(17, 111 + reserve_height), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
 
 	var middle := UI_SIZE.x - 79.0
 	draw_hud_group(Rect2(middle - 70, 10, 140, 147), -185.0)
 	var timer := Rect2(middle - 70, 10, 140, 79)
 	draw_rect(timer, Color(Color("101b18"), panel_alpha))
 	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
-	txt(Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
-	txt(Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
-	txt(Vector2(middle, 78), hud_danger_text(), 14, HUD_MUTED)
+	legacy_hud_text("round", Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
+	legacy_hud_text("round", Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
+	legacy_hud_text("round", Vector2(middle, 78), hud_danger_text(), 14, HUD_MUTED)
 	for e in run["enemies"]:
 		if e.has("ai") and e["hp"] > 0.0:
 			var color := Color("f78578") if boss_enraged(e) else Color("c35264")
 			var caption: String = e["t"]["name"]
 			var boss_panel := Rect2(middle - 70, 98, 140, 59)
 			draw_rect(boss_panel, Color(Color("21161b"), panel_alpha))
-			txt(Vector2(middle, 109), caption, 14, Color("ffe0c3"))
+			legacy_hud_text("round", Vector2(middle, 109), caption, 14, Color("ffe0c3"))
 			if boss_enraged(e):
-				txt(Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
+				legacy_hud_text("round", Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
 			hud_bar(Rect2(middle - 61, 140, 122, 8), e["hp"] / e["max_hp"], color)
 			break
 
@@ -5655,6 +5719,9 @@ func draw_prop(p: Dictionary, offset: Vector2) -> void:
 func _draw() -> void:
 	if state != "wave" or run.is_empty():
 		return
+	if audit_hud_text:
+		hud_text_overflows.clear()
+		hud_text_count = 0
 	draw_wave_backdrop()
 	world_draw_base = world_transform()
 	draw_world_local()
@@ -5784,13 +5851,13 @@ func _draw() -> void:
 		at = at.clamp(Data.ARENA_RECT.position + label_inset, Data.ARENA_RECT.end - label_inset)
 		if kind == "levelup":
 			draw_rect(Rect2(at - label_inset, label_inset * 2.0), Color(0.04, 0.1, 0.08, 0.9))
-		txt(at, f["txt"], size, color, HORIZONTAL_ALIGNMENT_CENTER, 4)
+		txt(at, f["txt"], size, color, HORIZONTAL_ALIGNMENT_CENTER, 4, label_inset.x * 2.0)
 
 	if not warning_label.is_empty():
 		var half_width := font.get_string_size(warning_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x / 2.0 + 12.0
 		var label_size := Vector2(half_width, 13.0)
 		draw_rect(Rect2(warning_pos - label_size, label_size * 2.0), Color("401a22"))
-		txt(warning_pos, warning_label, 18, Color("ffe1d4"))
+		txt(warning_pos, warning_label, 18, Color("ffe1d4"), HORIZONTAL_ALIGNMENT_CENTER, 0, label_size.x * 2.0)
 	draw_set_transform_matrix(hud_transform())
 	draw_hud()
 	draw_set_transform_matrix(Transform2D.IDENTITY)

@@ -18,8 +18,8 @@ const SCREEN_RIBBON_SAFE_RADIUS := 71.0
 const CREDIT_PLATE_MARGINS := Vector4i(126, 20, 44, 20)
 const CREDIT_PLATE_AREAS := {"badge": Rect2(28, 36, 65, 88), "text": Rect2(131, 28, 463, 104)}
 const CREDITS_MEMBERS := [
-	{"name": "Orlando Medina Guzmán", "role": ""},
-	{"name": "Jesús Miguel Vergara Rodríguez", "role": ""},
+	{"name": "Orlando Medina Guzmán"},
+	{"name": "Jesús Miguel Vergara Rodríguez"},
 ]
 # Straight inner opening, normalized to the trimmed lotería frame.
 const UI_CARD_OPENING := Rect2(0.087, 0.056, 0.826, 0.824)
@@ -34,6 +34,8 @@ const HUD_MARGINS := {"panel_vida": Vector4i(27, 29, 27, 29),
 const HUD_AREAS := {"barra_marco": Rect2(20, 18, 600, 29), # Straight fill inside the curved ends.
 	"chapa_nivel": Rect2(9, 10, 26, 28), # Baked-in star; keep the label clear of it.
 	"liston_ronda": Rect2(51, 13, 146, 28), "panel_ronda": Rect2(39, 58, 222, 102)}
+# Inner text widths of the flat HUD fallback, in its own design coordinates.
+const LEGACY_HUD_TEXT_WIDTHS := {"health": 126.0, "xp": 126.0, "wallet": 100.0, "score": 125.0, "round": 124.0}
 # Measured after trimming and resizing, in texture pixels (left/top/right/bottom).
 const SHOP_MARGINS := {"cabecera": Vector4i(47, 43, 47, 43),
 	"boton_dorado": Vector4i(76, 18, 76, 18), "boton_bronce": Vector4i(26, 13, 26, 13),

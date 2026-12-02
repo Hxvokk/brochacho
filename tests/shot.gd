@@ -1,7 +1,9 @@
 extends SceneTree
 const Data = preload("res://scripts/data.gd")
+const OverflowFixtures = preload("res://tests/smoke.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
+# --overflow captures stress layouts for menu, credits, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --ui captures menu, options, credits, help, pause and the three selection screens at both sizes.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
@@ -48,7 +50,9 @@ func _initialize() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--picante" in args:
+	if "--overflow" in args:
+		await snap_overflow(m)
+	elif "--picante" in args:
 		await snap_picante(m)
 	elif "--shop" in args:
 		await snap_shop_cases(m)
@@ -106,6 +110,33 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	quit.call_deferred(failures)
+
+
+func snap_overflow(m) -> void:
+	m.set_process(false)
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		m.best = 1234567
+		m.menu_card_index = 4
+		m.show_menu()
+		await snap("overflow_menu_%d" % target.y, target)
+		m.show_credits()
+		await snap("overflow_credits_%d" % target.y, target)
+		m.selected_character = "burrito"
+		m.selected_weapon = "ametralladora_frijoles"
+		m.show_weapon_select()
+		await snap("overflow_weapon_%d" % target.y, target)
+		var weapons := OverflowFixtures.overflow_run(m)
+		m.stats_tab = 1
+		m.queue_redraw()
+		m.set_run_paused(true)
+		await snap("overflow_pause_%d" % target.y, target)
+		m.state = "shop"
+		m.paused = false
+		OverflowFixtures.overflow_offers(m, weapons, 0)
+		await snap("overflow_shop_%d" % target.y, target)
+		OverflowFixtures.overflow_upgrades(m, 9)
+		await snap("overflow_levelup_%d" % target.y, target)
 
 
 func snap_weapon_anim(m, label: String) -> void:

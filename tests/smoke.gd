@@ -713,6 +713,7 @@ func _initialize() -> void:
 	await test_t24(m)
 	test_props(m)
 	await test_weapon_classes(m)
+	await test_text_overflow(m)
 	m.music_player.stop()
 	m.music_fade_player.stop()
 	for player in m.sfx_pool:
@@ -1390,6 +1391,292 @@ func test_textured_shop(m) -> void:
 	m.show_menu()
 
 
+
+# Measure in local coordinates; only visibility/framing uses the canvas transform.
+func text_overflows(page: Control, tolerance := 2.0) -> PackedStringArray:
+	var failures := PackedStringArray()
+	var viewport := page.get_viewport_rect()
+	for c: Control in page.find_children("*", "Control", true, false):
+		var rect := c.get_global_transform() * Rect2(Vector2.ZERO, c.size)
+		if not c.is_visible_in_tree() or c.self_modulate.a == 0 or not viewport.intersects(rect):
+			continue
+		var frame: Control
+		var ancestor := c.get_parent()
+		var visible := rect
+		while ancestor != page and ancestor is Control:
+			var bounds: Rect2 = ancestor.get_global_transform() * Rect2(Vector2.ZERO, ancestor.size)
+			if ancestor.clip_contents:
+				visible = visible.intersection(bounds)
+			if frame == null and (ancestor is Panel or ancestor is PanelContainer or ancestor is Button):
+				frame = ancestor
+			ancestor = ancestor.get_parent()
+		if not visible.has_area():
+			continue
+		if c.has_meta("text_frame"):
+			frame = c.get_meta("text_frame") as Control
+		var captions := PackedStringArray()
+		var space := c.size.min(c.get_meta("text_area", c.size))
+		var font_key := "font"
+		var wrap := TextServer.AUTOWRAP_OFF
+		var trim := false
+		var lines := 1
+		if c is Label:
+			if c.has_meta("text_ink"):
+				var ink: Rect2 = c.get_meta("text_ink")
+				if not Rect2(Vector2.ZERO, c.size).grow(tolerance).encloses(ink):
+					failures.append("%s: %s ink %s outside %s" % [c.name, c.text, ink, c.size])
+			if c.get_theme_color("font_color").a == 0:
+				continue
+			captions.append(c.text)
+			wrap = c.autowrap_mode
+			trim = c.clip_text or c.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING
+			lines = c.get_line_count() if c.max_lines_visible < 0 else mini(c.get_line_count(), c.max_lines_visible)
+			space -= c.get_theme_stylebox("normal").get_minimum_size()
+		elif c is RichTextLabel:
+			captions.append(c.get_parsed_text())
+			font_key = "normal_font"
+			wrap = c.autowrap_mode
+			trim = c.scroll_active
+			space -= c.get_theme_stylebox("normal").get_minimum_size()
+		elif c is TabBar or c is TabContainer:
+			var bar := c.get_tab_bar() as TabBar if c is TabContainer else c as TabBar
+			var styles := ["tab_unselected", "tab_selected", "tab_disabled"]
+			if bar.is_visible_in_tree():
+				for i in bar.tab_count:
+					if not bar.is_tab_hidden(i):
+						var style: String = styles[2 if bar.is_tab_disabled(i) else int(i == bar.current_tab)]
+						var area := bar.get_tab_rect(i).size - bar.get_theme_stylebox(style).get_minimum_size()
+						check_text_extent(failures, bar, bar.get_tab_title(i), area, "font", wrap, 1, false, tolerance)
+			continue
+		elif c is Button:
+			captions.append(c.text)
+			space -= c.get_theme_stylebox("disabled" if c.disabled else "normal").get_minimum_size()
+			trim = c.clip_text or c.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING
+			if c.icon != null and not c.expand_icon:
+				var cap := c.get_theme_constant("icon_max_width")
+				space.x -= minf(cap, c.icon.get_width()) if cap > 0 else c.icon.get_width()
+				space.x -= c.get_theme_constant("h_separation")
+			if c is OptionButton:
+				space.x -= c.get_theme_icon("arrow").get_width() + c.get_theme_constant("arrow_margin")
+				for i in c.item_count:
+					captions.append(c.get_item_text(i))
+				var popup: PopupMenu = c.get_popup()
+				if popup.visible:
+					var area := Vector2(popup.size) - popup.get_theme_stylebox("panel").get_minimum_size()
+					for i in c.item_count:
+						var size := popup.get_theme_font("font").get_string_size(c.get_item_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, popup.get_theme_font_size("font_size"))
+						if size.x > area.x + tolerance:
+							failures.append("%s popup: %s %.1f > %.1f" % [c.name, c.get_item_text(i), size.x, area.x])
+			elif c is CheckBox:
+				space.x -= c.get_theme_icon("checked").get_width() + c.get_theme_constant("h_separation")
+		elif c is LinkButton:
+			captions.append(c.text)
+		elif c.has_method("text_overflow_bounds"):
+			var bounds: Array = c.text_overflow_bounds()
+			if not bounds[1].grow(tolerance).encloses(bounds[0]):
+				failures.append("%s: %s %s outside %s" % [c.name, bounds[2], bounds[0], bounds[1]])
+		for caption in captions:
+			if caption.is_empty():
+				continue
+			check_text_extent(failures, c, caption, space, font_key, wrap, lines, trim, tolerance)
+			if frame != null:
+				var limits := frame.get_global_transform() * Rect2(Vector2.ZERO, frame.size)
+				if not limits.grow(tolerance).encloses(rect):
+					failures.append("%s: %s rect %s outside %s %s" % [c.name, caption.c_escape(), rect, frame.name, limits])
+	return failures
+
+
+func check_text_extent(out: PackedStringArray, c: Control, caption: String, area: Vector2,
+		font_key: String, wrap: int, lines: int, trim: bool, tolerance: float) -> void:
+	if trim or caption.is_empty():
+		return
+	var face := c.get_theme_font(font_key)
+	var points := c.get_theme_font_size(font_key + "_size")
+	var flags := TextServer.BREAK_MANDATORY
+	match wrap:
+		TextServer.AUTOWRAP_ARBITRARY: flags |= TextServer.BREAK_GRAPHEME_BOUND
+		TextServer.AUTOWRAP_WORD: flags |= TextServer.BREAK_WORD_BOUND
+		TextServer.AUTOWRAP_WORD_SMART: flags |= TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	var measured := face.get_multiline_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0 if not wrap else area.x, points, lines if c is Label and c.max_lines_visible >= 0 else -1, flags)
+	if c is RichTextLabel:
+		measured.y = c.get_content_height() # Includes styled spans and line separation.
+	else:
+		measured.y += maxi(0, lines - 1) * c.get_theme_constant("line_spacing")
+	if measured.x > area.x + tolerance or measured.y > area.y + tolerance:
+		out.append("%s: %s %s > %s" % [c.name, caption.c_escape(), measured, area])
+
+
+func audit_text(m, caption: String) -> void:
+	await process_frame
+	await process_frame
+	var page := m.ui.find_child("ScreenUI", true, false) as Control
+	var offenders := text_overflows(page) if page != null else PackedStringArray(["missing ScreenUI"])
+	check(offenders.is_empty(), "text overflow %s at %s: %s" % [caption, root.size, "; ".join(offenders)])
+
+
+static func overflow_run(m) -> Array:
+	m.new_run("pastor", "", 5)
+	m.run["wave"] = 9
+	m.run["coins"] = 99999
+	m.run["score"] = 1234567
+	m.run["coin_reserve"] = 9999
+	m.run["harvest_paid"] = 9999
+	m.run["level"] = 99
+	m.run["bonus"]["hp"] = 999 - m.max_hp() + m.run["bonus"].get("hp", 0)
+	m.run["p"]["hp"] = 999.0
+	var weapons: Array = Data.WEAPONS.values()
+	weapons.sort_custom(func(a, b): return a.name.length() > b.name.length())
+	m.run["weapons"].clear()
+	for w in weapons.slice(0, 6):
+		m.run["weapons"].append(m.weapon_slot(w.id, 4, w.price))
+	m.recompute_weapon_classes()
+	for item in Data.ITEMS.slice(0, 14):
+		m.run["items"][item.id] = 9
+	return weapons
+
+
+static func overflow_offers(m, weapons: Array, i: int) -> void:
+	m.run["offers"] = []
+	for j in 4:
+		var weapon := (i + j) % 2 == 0
+		var ref: Dictionary = weapons[(i + j) % weapons.size()] if weapon else Data.ITEMS[(i + j) % Data.ITEMS.size()]
+		var offer: Dictionary = m.make_offer("weapon" if weapon else "item", ref,
+			ref.price if weapon else Data.ITEM_PRICES[ref.rarity - 1], 4)
+		offer.price = 999
+		offer.locked = j < 2
+		offer.sold = i == 23 and j == 3
+		m.run["offers"].append(offer)
+	m.show_shop()
+
+
+static func overflow_upgrades(m, index: int) -> void:
+	m.state = "levelup"
+	m.run["pending_upgrades"] = [99]
+	m.run["upgrade_total"] = 1
+	m.run["upgrade_offers"] = []
+	for tier in range(1, 5):
+		var card: Dictionary = Data.UPGRADES[index].duplicate(true)
+		card["tier"] = tier
+		for key in card.mods:
+			card.mods[key] *= tier
+		m.run["upgrade_offers"].append(card)
+	var bonus: Dictionary = m.run["bonus"]
+	var key: String = Data.UPGRADES[index].mods.keys()[0]
+	var previous: float = bonus.get(key, 0.0)
+	if key != "hp":
+		bonus[key] = 25.0 if key in ["armor", "regen"] else 1.23
+	m.show_levelup()
+	bonus[key] = previous
+
+
+func test_text_overflow(m) -> void:
+	var original_size := root.size
+	var original_best: int = m.best
+	var original_tab: int = m.stats_tab
+	var original_danger: int = m.selected_danger
+	var original_hero_index: int = m.menu_card_index
+	m.set_process(false)
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		m.best = 1234567
+		for i in Data.CHARACTERS.size():
+			m.menu_card_index = i
+			m.show_menu()
+			await audit_text(m, "menu " + Data.CHARACTERS[i].id)
+		m.show_options()
+		await audit_text(m, "options")
+		for option: OptionButton in m.ui.find_children("*", "OptionButton", true, false):
+			option.show_popup()
+			await audit_text(m, "options popup " + String(option.name))
+			option.get_popup().hide()
+		for count in [1, 2, 6]:
+			var members := []
+			for i in count:
+				members.append(Data.CREDITS_MEMBERS[i % Data.CREDITS_MEMBERS.size()])
+			if count == 6:
+				members[5] = {"name": "María Fernanda Guadalupe López Rodríguez"}
+			m.show_credits(members)
+			await audit_text(m, "credits %d" % count)
+			var names: Array = m.ui.find_children("MemberName", "Label", true, false)
+			var full_names: bool = names.size() == count
+			for i in names.size():
+				var label: Label = names[i]
+				full_names = full_names and label.text == members[i].name \
+					and (i == 5 or label.get_theme_font_size("font_size") >= 36) \
+					and label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER \
+					and label.vertical_alignment == VERTICAL_ALIGNMENT_CENTER \
+					and label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING
+			check(full_names and m.ui.find_child("Role", true, false) == null,
+				"credits display large, centered, untruncated names without roles (%d at %s)" % [count, target])
+		m.show_how_to()
+		await audit_text(m, "help")
+		for hero in Data.CHARACTERS:
+			m.selected_character = hero.id
+			m.show_character_select()
+			await audit_text(m, "hero " + hero.id)
+			m.show_weapon_select()
+			for id in hero.weapons:
+				m.ui.find_child("WeaponGrid", true, false).get_node(id).pressed.emit()
+				await audit_text(m, "weapon " + hero.id + "/" + id)
+		for danger in Data.DANGER.size():
+			m.selected_danger = danger
+			m.show_danger_select()
+			await audit_text(m, "Picante %d selected" % danger)
+		var weapons := overflow_run(m)
+		for tab in 2:
+			m.stats_tab = tab
+			m.show_pause()
+			await audit_text(m, "pause tab %d" % tab)
+		for i in Data.UPGRADES.size():
+			overflow_upgrades(m, i)
+			await audit_text(m, "level-up %s I–IV" % Data.UPGRADES[i].id)
+		m.state = "shop"
+		for i in [0, 1, 4, 9, 14, 23, 34]:
+			m.stats_tab = i % 2
+			overflow_offers(m, weapons, i)
+			await audit_text(m, "shop offers %d tab %d" % [i, m.stats_tab])
+		var items: Control = m.ui.find_child("ShopItemSlots", true, false)
+		var scroll := items.get_parent().get_parent() as ScrollContainer
+		scroll.scroll_vertical = 200
+		await audit_text(m, "shop inventory scrolled")
+		m.open_weapon_popup(0)
+		await audit_text(m, "shop equipped weapon")
+		for won in [false, true]:
+			m.state = "wave"
+			m.end_run(won)
+			await audit_text(m, "victory" if won else "defeat")
+		var boss_id: String = Data.BOSSES.keys()[0]
+		for id in Data.BOSSES:
+			if Data.BOSSES[id].name.length() > Data.BOSSES[boss_id].name.length():
+				boss_id = id
+		var boss := setup_boss(m, boss_id, 5)
+		overflow_run(m)
+		m.run["enemies"] = [boss]
+		m.run["wave"] = 10
+		m.run["xp"] = Data.xp_to_next(99) - 1
+		boss.hp = boss.max_hp * 0.1
+		m.add_floater(m.run["p"]["pos"], "¡SUBISTE DE NIVEL!", "levelup")
+		var hud_art: Dictionary = m.hud_art
+		m.audit_hud_text = true
+		for mode in ["textured timer", "textured boss", "flat HUD"]:
+			m.run["time_left"] = 99.0 if mode == "textured timer" else INF
+			if mode == "flat HUD":
+				m.hud_art = {}
+			m.queue_redraw()
+			await process_frame
+			await process_frame
+			check(m.hud_text_count >= 10 and m.hud_text_overflows.is_empty(),
+				"%s text overflow at %s (%d spans): %s" % [mode, target, m.hud_text_count, "; ".join(m.hud_text_overflows)])
+		m.audit_hud_text = false
+		m.hud_art = hud_art
+	root.size = original_size
+	m.best = original_best
+	m.stats_tab = original_tab
+	m.selected_danger = original_danger
+	m.menu_card_index = original_hero_index
+
+
 func check_screen_layout(m, caption: String) -> void:
 	await process_frame
 	await process_frame
@@ -1451,7 +1738,9 @@ func test_market_screens(m) -> void:
 				var plate := plates[i] as Control
 				valid = valid and plate.position.y >= bottom and plate.get_rect().end.y <= details.size.y
 				bottom = plate.get_rect().end.y
-				valid = valid and plate.get_node("Badge").text == str(i + 1) and plate.get_node("MemberName").text == members[i % members.size()]["name"] and plate.get_node("Role").text == members[i % members.size()]["role"]
+				valid = valid and plate.get_node("Badge").text == str(i + 1) \
+					and plate.get_node("MemberName").text == members[i % members.size()]["name"] \
+					and not plate.has_node("Role")
 			check(valid and back.has_focus(), "credits has one section, %d ordered member plates and focused back" % count)
 		m.show_menu()
 		m.ui.find_child("HowTo", true, false).pressed.emit()
@@ -1872,7 +2161,7 @@ func test_polish(m) -> void:
 	var expected_credits: Array[String] = ["CRÉDITOS", "INTEGRANTES"]
 	for i in Data.CREDITS_MEMBERS.size():
 		var member: Dictionary = Data.CREDITS_MEMBERS[i]
-		expected_credits.append_array([str(i + 1), member["name"], member["role"]])
+		expected_credits.append_array([str(i + 1), member["name"]])
 	check(credit_lines == expected_credits, "credits display only the team section")
 	check(m.ui.find_child("CloseCredits", true, false).has_focus(), "credits back button keeps keyboard focus")
 	m.ui.find_child("CloseCredits", true, false).pressed.emit()
