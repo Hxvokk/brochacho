@@ -648,7 +648,6 @@ func _initialize() -> void:
 	check(Data.WEAPONS.size() == 40, "40 weapons")
 	test_frontend(m)
 	check(m.state == "menu", "intro continues to the menu")
-	check((m.music_player.stream == null) == lobby_track_missing(m) and m.music_loads == (0 if lobby_track_missing(m) else 1), "startup plays nothing exactly when there is no lobby track")
 	check(["music_lobby", "music_select", "music_select_mode", "music_select_character", "music_select_weapon",
 		"music_menu", "music", "music_boss", "music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador",
 		"jingle_defeat", "jingle_victory", "music_intro"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all fourteen stems")
@@ -671,6 +670,11 @@ func _initialize() -> void:
 	test_normal_variants(m)
 	test_t26(m)
 	m.show_menu()
+	var lobby_tracks: Array = m.music_catalog["music_lobby"]
+	check(m.state == "menu" and m.desired_music_stem() == "music_lobby" and m.music_player != null
+		and (m.music_player.stream == null and m.music_path.is_empty() if lobby_tracks.is_empty()
+			else m.music_player.stream != null and m.music_path in lobby_tracks),
+		"lobby music player uses a discovered lobby track or stays silent when none exists")
 	seed(2389)
 	var selection_dir := make_temp_dir("picante")
 	var original_settings_path: String = m.settings_path
@@ -695,7 +699,6 @@ func _initialize() -> void:
 	m.combat_rng.seed = 2389
 	await process_frame
 	check(m.sfx.size() == m.SFX_NAMES.size(), "all %d sound effects loaded" % m.SFX_NAMES.size())
-	check(m.music_player != null and ((m.music_player.stream == null) == lobby_track_missing(m)), "music player exists and is silent on the lobby without a lobby track")
 	check(Data.CHARACTERS[0]["name"] == "Taco al Pastor", "first character is Taco al Pastor")
 
 	# every character: start run, play through all 10 waves with an invulnerable player
@@ -2384,6 +2387,11 @@ func test_frontend(m) -> void:
 	if intro:
 		s34_escape()
 	check(m.state == "menu", "T29: Escape continues from intro without activating a menu item")
+	# Check startup before selection can cause additional loads or evict the lobby track.
+	var lobby_missing := lobby_track_missing(m)
+	var expected_loads := int(not intro_missing) + int(not lobby_missing)
+	check((m.music_player.stream == null) == lobby_missing and m.music_loads == expected_loads,
+		"startup loads exactly one track per available intro and lobby stem")
 	m.ui.find_child("Play", true, false).pressed.emit()
 	var modes: bool = m.state == "select_mode"
 	check(modes, "T29: Play opens mode selection")
