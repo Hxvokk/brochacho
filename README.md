@@ -6,11 +6,13 @@ Brochacho es un juego de supervivencia por oleadas inspirado en Brotato. Elige u
 
 Abre `project.godot` en Godot 4 y pulsa F6 desde `main.tscn` o F5 para ejecutar el proyecto. Desde Git Bash en Windows también puedes usar `cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path ."` si tienes instalado ese lanzador.
 
-Pruebas: `bash tools/run_smoke.sh`.
+Al iniciar, pulsa una tecla o haz clic. **Jugar** permite elegir 10 o 20 rondas antes del personaje. **Estadísticas** muestra los totales y el desglose de bajas; **Opciones → Controles** permite reasignar el teclado para un solo jugador.
+
+Pruebas: `bash tools/run_smoke.sh`. Para regenerar y auditar las 18 capturas del menú y las pantallas nuevas: `godot --path . --script res://tests/shot.gd -- --frontend` (sin `--headless`).
 
 ## Carpetas
 
-- `scripts/`, `tests/`: lógica del juego, pruebas y generación de capturas; las imágenes salen en `captures/`.
+- `scripts/`, `tests/`: lógica del juego (incluye `stats.gd` y `bindings.gd`), pruebas y generación de capturas; las imágenes salen en `captures/`.
 - `assets/`: recursos que carga Godot (`sprites/`, `icons/`, `ui/`, `fx/`, `backgrounds/`, `audio/`, `fonts/`).
 - `source_art/`: originales de arte y referencias; Godot no los importa. `tools/` contiene las herramientas de preparación.
 - `docs/`: documentación, planes, prompts, GDD y material del proyecto; `odd/` contiene el seguimiento de tareas.

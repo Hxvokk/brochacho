@@ -33,6 +33,8 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 
 - S28: "hagamos lo que conviene sumar entonces" with decisions: crates wait for art ("Esperar el arte primero"); three new enemies ("Los tres: portador, embestidor e invocador"); weapon classes now ("Ahora, despues de lo chico"); also harvesting income, dodge and game-feel polish from the GDD analysis (S27)
 
+- S44: "ya agregue el diseño y dale" — tanda B/C: stats persistentes (user://), InputMap 1 jugador (reasignable), modos 10/20 rondas con 2 jefes distintos (rondas 10 y 20) y rebalanceo; coop local FUERA de alcance ("lo de el modo cooperativo local va a quedar fuera del alcance")
+- S45: new screens from mockups in source_art/ui/mockups: main_menu_v3, intro_splash, mode_select, stats_summary, stats_details, options_{sound,video,controls,gameplay}; pieces in source_art/ui/pieces
 ## Tasks
 - T1 (S1,S3) data.js: 5 characters, 6 melee, 6 ranged weapons, enemies, items — inline
 - T2 (S1,S2) game.js: loop, movement, auto-aim, combat, waves (10), drops, shop, screens — inline
@@ -63,6 +65,9 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - T25 (S28) weapon classes with set bonuses + balance tests
 - T26 (S28) looter, charger and summoner zombies (needs user art; prompts in docs/prompts/sprites.md 3c)
 - T27 (S28) destructible crates (needs user art; prompts in docs/prompts/sprites.md 3d)
+- T28 (S44) systems: persistent stats (no UI), InputMap one-player + rebinding API, mode 10/20 rounds engine (scaling, 20-node progress, two distinct bosses) + tests — worker
+- T29 (S45) screens: main menu v3, intro splash, mode select, stats summary/details, tabbed options with rebinding (assets via tools/ui/prepare_ui.py) — worker
+- T30 (S44) balance pass of 20-round mode + docs/README update + final verification
 
 ## Log
 - L1: quiero crear un juego parecido a brotato pero con el nombre brochacho en el que un personaje sera un taco al pastor. es para un proyecto universitario. no me quiero complicar mucho con el juego, tampoco tiene que tener tantos personajes, ni tantas armas.
@@ -82,3 +87,4 @@ Web game (HTML5 Canvas + vanilla JS, no deps). Graded by a feature table + techn
 - L13: la ronda del jefe no acaba hasta que lo mates. (+ analisis de musica en docs/prompts/musica.md; "elimina toda la musica actual para no confudirme")
 - L14: el personaje y los zombies se ven muy chicos. salen muy pocos zombies, los zombies de enjambre tienen casi la misma velocidad que uno veloz. como en brotato hay que implementar que las monedas que no recojan al final de ronda como que se te guarden y dependiendo la cantidad que se guardaron, la misma cantidad que agarres en la siguiente ronda te den x2 del valor. Ademas agregue una carpeta llamada gdd_brotato, analiza el .md y las fotos y diagramas para ver que podemos implementar y/o adaptar
 - L15: hagamos lo que conviene sumar entonces, dime que falta para poder empezar a hacerlo (answers: crates = esperar el arte primero; enemies = los tres; weapon classes = ahora, despues de lo chico)
+- L16: ya agregue el diseño y dale (tanda B/C; coop local fuera de alcance; enemy_icons.png ya entregado)

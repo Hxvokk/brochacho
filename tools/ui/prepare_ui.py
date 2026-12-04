@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/ui/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante or --results
+Run: python tools/ui/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante, --results or --frontend
 """
 from argparse import ArgumentParser
 from collections import deque
@@ -282,6 +282,59 @@ def prepare_heroes():
         save(canvas, f"cards/{stem}_card", (width, height))
 
 
+def prepare_frontend():
+    prefix = "frontend/"
+
+    def fit(art, name, extent):
+        art = trim(art)
+        art.thumbnail(extent, RESAMPLE)
+        darken_transparent_fringe(art)
+        save(art, prefix + name, art.size)
+
+    for name, size in (("studio_logo", (400, 400)), ("options_tab_active", (360, 100)),
+                       ("options_tab_inactive", (360, 100)), ("keycap", (180, 72)),
+                       ("keycap_listening", (360, 86))):
+        fit(source(f"pieces/{name}"), name, size)
+    sheet = source("pieces/mode_emblems")
+    for i, name in enumerate(("short", "standard")):
+        width = sheet.width // 2
+        fit(sheet.crop((i * width, 0, (i + 1) * width, sheet.height)), "mode_" + name, (420, 420))
+    prepare_enemy_portraits()
+
+
+def prepare_enemy_portraits():
+    sheet = source("pieces/enemy_icons")
+    width, height = sheet.width // 4, sheet.height // 3
+    # Face crops (left, top, square size), measured on a 500×500 reference cell.
+    # Keep each face legible at row size without pulling in neighboring cells.
+    crops = (
+        ("zombie", 40, 25, 430), ("runner", 75, 26, 420),
+        ("bloater", 40, 12, 422), ("armored", 50, 20, 432),
+        ("spitter", 75, 34, 420), ("swarm", 60, 56, 418),
+        ("looter", 98, 25, 400), ("charger", 55, 18, 435),
+        ("summoner", 25, 34, 430), ("boss", 35, 22, 450),
+        ("mariachi", 16, 29, 470), ("luchador", 47, 29, 430),
+    )
+    # Paint at 4× so the thin ring and both circular edges downsample cleanly.
+    extent = (512, 512)
+    outer = Image.new("L", extent)
+    inner = Image.new("L", extent)
+    ImageDraw.Draw(outer).ellipse((4, 4, 507, 507), fill=255)
+    ImageDraw.Draw(inner).ellipse((16, 16, 495, 495), fill=255)
+    gold = Image.new("RGBA", extent, "#d5ac59")
+    for i, (name, left, top, side) in enumerate(crops):
+        y, x = divmod(i, 4)
+        crop = sheet.crop((x * width + round(left * width / 500),
+                           y * height + round(top * height / 500),
+                           x * width + round((left + side) * width / 500),
+                           y * height + round((top + side) * height / 500)))
+        portrait = Image.new("RGBA", extent, "#242421")
+        portrait.alpha_composite(crop.resize((480, 480), RESAMPLE), (16, 16))
+        badge = Image.composite(portrait, gold, inner)
+        badge.putalpha(outer)
+        save(badge, "frontend/enemy_" + name, (128, 128))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     save(trim(source("pieces/panel")), "skin/panel", (384, 384))
@@ -314,7 +367,7 @@ if __name__ == "__main__":
         "new-upgrades": prepare_new_upgrades, "card-frames": prepare_card_frames,
         "hud": prepare_hud, "shop": prepare_shop, "portraits": prepare_portraits,
         "heroes": prepare_heroes, "results": prepare_results, "screens": prepare_screens,
-        "picante": prepare_picante,
+        "picante": prepare_picante, "frontend": prepare_frontend,
     }
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)

@@ -6,6 +6,8 @@ var failures := 0
 # --results captures defeat and victory at 720p, 1080p and 2240×1260; checks badge and ribbon ink.
 # --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
+# --frontend captures and audits the nine T29 screens at 720p and 1080p.
+# --t29-polish refreshes the pause, shared shop stats and kill detail captures.
 # --ui captures menu, options, help, pause and the three selection screens at both sizes.
 # BROCHACHO_OPTIONS_CAPTURES_ONLY=1 limits --ui to Options and its open FPS dropdown.
 # --props-telegraph captures the green warnings alongside one revealed prop.
@@ -16,6 +18,7 @@ var failures := 0
 # --density --arena measures without overwriting captures; --new-enemies captures only T26.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 # --hud captures the two game shots plus boss and low-health HUDs at 1080p and 720p.
+# --hud-options captures Sonido at both sizes and verifies HUD placement via the windowed selector.
 # --props captures the destructible scenery, hit feedback and loot.
 # --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
@@ -50,16 +53,25 @@ func write_capture(image: Image, path: String) -> void:
 
 func _initialize() -> void:
 	seed(712)
+	var args := OS.get_cmdline_user_args()
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
+	if "--frontend" in args or "--t29-polish" in args or "--hud-options" in args:
+		m.stats.path = ""
+		m.bindings.path = ""
+		m.settings_path = ""
 	root.add_child(m)
 	await process_frame
-	var args := OS.get_cmdline_user_args()
 	m.settings["view"] = "full" if "--full-map" in args else "follow"
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(Data.W, Data.H)
 	await process_frame
-	if "--results" in args:
+	if "--frontend" in args:
+		await snap_frontend(m)
+	elif "--t29-polish" in args:
+		await snap_frontend(m, true)
+		await snap_t29_pause_and_shop(m)
+	elif "--results" in args:
 		await snap_results(m)
 		await check_result_badges(m)
 		await check_ribbon_sharpness(m)
@@ -69,6 +81,8 @@ func _initialize() -> void:
 		await snap_picante(m)
 	elif "--shop" in args:
 		await snap_shop_cases(m)
+	elif "--hud-options" in args:
+		await snap_hud_options(m)
 	elif "--hud" in args:
 		await snap_leveling(m, false)
 		await snap_coin_reserve(m)
@@ -321,6 +335,74 @@ func check_badge_ink(target: Vector2i, digit: int, design_center := Vector2(245.
 		push_error("Badge %d at %dp exceeds the 1.5 px tolerance" % [digit, target.y])
 
 
+func snap_frontend(m, details_only := false) -> void:
+	m.set_process(false)
+	m.best = 0
+	var sample_kills := [6120, 2840, 1150, 780, 540, 410, 310, 260, 180, 120, 95, 35]
+	var ids := Data.ENEMIES.keys() + Data.BOSSES.keys()
+	for i in ids.size():
+		for j in sample_kills[i]:
+			m.stats.record_kill(ids[i])
+	for pair in [["time_played_s", 20530.0], ["rounds_played", 183], ["rounds_won", 41],
+			["rounds_lost", 142], ["damage_dealt", 4920311.0], ["distance_walked", 52000.0],
+			["coins_earned", 98410], ["coins_spent", 91230], ["shop_rerolls", 322], ["upgrade_rerolls", 118]]:
+		m.stats.add(pair[0], pair[1])
+	m.stats.record_bests(1290.0, 0)
+	m.settings.merge({"Master": 85, "Music": 70, "SFX": 90, "resolution": 2, "fps_limit": 60}, true)
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		if details_only:
+			m.show_stats_details()
+			await snap_frontend_page(m, "stats_details", target)
+			continue
+		m.show_intro()
+		await snap_frontend_page(m, "intro_splash", target)
+		m.show_menu()
+		await snap_frontend_page(m, "main_menu_v3", target)
+		m.ui.find_child("Play", true, false).pressed.emit()
+		await snap_frontend_page(m, "mode_select", target)
+		m.ui.find_child("Back", true, false).pressed.emit()
+		m.ui.find_child("Statistics", true, false).pressed.emit()
+		await snap_frontend_page(m, "stats_summary", target)
+		m.ui.find_child("KillsDetails", true, false).pressed.emit()
+		await snap_frontend_page(m, "stats_details", target)
+		m.show_menu()
+		m.ui.find_child("Options", true, false).pressed.emit()
+		for tab in ["sound", "video", "controls", "gameplay"]:
+			m.ui.find_child("Tab" + tab.capitalize(), true, false).pressed.emit()
+			if tab == "controls":
+				m.ui.find_child("Key_pause", true, false).pressed.emit()
+			await snap_frontend_page(m, "options_" + tab, target)
+
+
+func snap_t29_pause_and_shop(m) -> void:
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		m.new_run("burrito", "", 2)
+		m.stats_tab = 0
+		m.set_run_paused(true)
+		m.ui.find_child("Speed1_5", true, false).pressed.emit()
+		await snap_frontend_page(m, "ui_pause", target)
+		m.ui.find_child("Speed1", true, false).pressed.emit()
+		m.set_run_paused(false)
+		if target.y != 1260:
+			var weapons := OverflowFixtures.overflow_run(m)
+			m.state = "shop"
+			m.stats_tab = 1
+			OverflowFixtures.overflow_offers(m, weapons, 0)
+			await snap_frontend_page(m, "overflow_shop", target)
+
+
+func snap_frontend_page(m, name: String, target: Vector2i) -> void:
+	await snap("%s_%d" % [name, target.y], target)
+	var offenders := OverflowFixtures.text_overflows(m.screen_ui)
+	if not offenders.is_empty():
+		failures += 1
+		push_error("Text overflow %s at %d: %s" % [name, target.y, "; ".join(offenders)])
+	else:
+		print("PASS overflow %s at %d" % [name, target.y])
+
+
 func snap_ui(m) -> void:
 	m.best = 0
 	m.set_process(false)
@@ -337,6 +419,7 @@ func snap_ui(m) -> void:
 			m.show_options()
 			var size_name := "large" if index == 2 else "small"
 			await snap("options_" + size_name, target)
+			m.select_options_tab("video")
 			var fps := m.ui.find_child("FpsLimit", true, false) as OptionButton
 			fps.show_popup()
 			await snap("options_popup_" + size_name, target)
@@ -381,6 +464,7 @@ func snap_ui(m) -> void:
 func snap_selection(m, target: Vector2i) -> void:
 	m.show_menu()
 	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("ModeNext", true, false).pressed.emit()
 	m.ui.find_child("churro", true, false).pressed.emit()
 	await process_frame
 	var heroes := m.ui.find_child("CharacterGrid", true, false) as GridContainer
@@ -448,6 +532,7 @@ func snap_menus(m) -> void:
 	await snap("options")
 	m.ui.find_child("CloseOptions", true, false).pressed.emit()
 	m.ui.find_child("Play", true, false).pressed.emit()
+	m.ui.find_child("ModeNext", true, false).pressed.emit()
 	m.ui.find_child("burrito", true, false).pressed.emit()
 	await snap("select_character")
 	m.ui.find_child("quesadilla", true, false).pressed.emit()
@@ -625,6 +710,39 @@ func snap_loot_orbs(m) -> void:
 	for i in m.ground_variants.size():
 		m.set_ground_variant(i)
 		await unpaused_snap(m, "loot_orbs_ground%d" % (i + 1))
+
+
+func snap_hud_options(m) -> void:
+	m.set_process(false)
+	m.settings.merge({"Master": 85, "Music": 70, "SFX": 90, "fullscreen": false}, true)
+	m.new_run("pastor")
+	m.advance_banner(3.0)
+	m.set_run_paused(true)
+	m.ui.find_child("PauseOptions", true, false).pressed.emit()
+	var resolution := m.ui.find_child("Resolution", true, false) as OptionButton
+	var first_size := Vector2i.ZERO
+	for index in [2, 0]:
+		resolution.select(index)
+		resolution.item_selected.emit(index)
+		await process_frame
+		await process_frame
+		var target := root.size
+		if index == 2:
+			first_size = target
+		else:
+			if target == first_size:
+				failures += 1
+				push_error("Windowed resolution selector did not resize the window")
+		if not await OverflowFixtures.hud_stays_fixed(m, 3):
+			failures += 1
+			push_error("HUD moved after selecting windowed preset %d at %s" % [index, target])
+		else:
+			print("PASS fixed HUD with windowed preset %d at %s" % [index, target])
+	m.show_menu()
+	m.show_options()
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = target
+		await snap_frontend_page(m, "options_sound", target)
 
 
 func snap_hud_cases(m) -> void:

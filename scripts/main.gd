@@ -2,6 +2,12 @@ extends Node2D
 # Brochacho - game logic, rendering and UI. Everything is built in code.
 
 const Data = preload("res://scripts/data.gd")
+const Stats = preload("res://scripts/stats.gd")
+const Bindings = preload("res://scripts/bindings.gd")
+
+var stats := Stats.new()
+var bindings := Bindings.new()
+var rounds_total: int = Data.MODES["short"]
 
 const UI_SCALE := Data.H / 640.0
 const UI_SIZE := Vector2(Data.W, Data.H) / UI_SCALE
@@ -37,7 +43,7 @@ const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
 const SELECTION_MUSIC := {"select_mode": "music_select_mode",
 	"select_character": "music_select_character", "select_weapon": "music_select_weapon",
 	"select_danger": "music_select_weapon"}
-const MUSIC_STEMS := ["music", "music_lobby", "music_select", "music_menu", "music_boss",
+const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_menu", "music_boss",
 	"music_select_mode", "music_select_character", "music_select_weapon",
 	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
@@ -107,10 +113,8 @@ var arena_stones: Array[Rect2] = []
 const HUD_GOLD := Color("f1c878")
 const HUD_MUTED := Color("a2b4aa")
 const HUD_FOLDER := "res://assets/ui/hud"
-const HUD_PIECES := [&"health_panel", &"bar_frame", &"heart", &"coin", &"level_badge",
-	&"round_panel", &"round_ribbon", &"chain_panel", &"empty_node", &"filled_node", &"end_skull"]
+const HUD_PIECES := [&"heart", &"coin"]
 var hud_art := {}
-var hud_slices := {}
 var hud_bold: FontVariation
 const SWING_TIME := 0.18
 const THRUST_OUT := 0.08
@@ -140,6 +144,8 @@ var stat_icon_dir := "res://assets/icons/stats"
 
 
 func _ready() -> void:
+	stats.load_file()
+	bindings.load_file()
 	font = ThemeDB.fallback_font
 	ui_theme = Theme.new()
 	var body_font := optional_font("res://assets/fonts/nunito.ttf")
@@ -176,7 +182,11 @@ func _ready() -> void:
 	prepare_arena()
 	setup_audio()
 	load_settings()
-	show_menu()
+	show_intro()
+
+
+func _exit_tree() -> void:
+	save_lifetime_stats()
 
 
 func fx_sheet_cell(filename: String, size: Vector2i) -> int:
@@ -362,15 +372,16 @@ func desired_music_stem() -> String:
 	if SELECTION_MUSIC.has(state):
 		return SELECTION_MUSIC[state]
 	match state:
-		"menu", "help": return "music_lobby"
+		"intro": return "music_intro"
+		"menu", "help", "stats_summary", "stats_details": return "music_lobby"
 		"options": return "music_menu"
 		"over": return "jingle_victory" if won else "jingle_defeat"
 		"wave":
 			if paused:
 				return "music_menu"
 			if not run.is_empty():
-				if run["wave"] == Data.WAVES:
-					return Data.BOSSES.get(run.get("boss", ""), {}).get("music", "music_boss")
+				if Data.wave_untimed(run["wave"], active_rounds_total()):
+					return Data.BOSSES.get(current_boss_id(), {}).get("music", "music_boss")
 				return "music"
 	return ""
 
@@ -565,6 +576,7 @@ func set_fullscreen(value: bool) -> void:
 	var toggle := ui.find_child("Fullscreen", true, false) as CheckButton
 	if toggle != null:
 		toggle.set_pressed_no_signal(value)
+		toggle.text = "SÍ" if value else "NO"
 	var selector := ui.find_child("Resolution", true, false) as OptionButton
 	if selector != null:
 		selector.disabled = value
@@ -601,8 +613,24 @@ func pick_bosses(count: int, rng: RandomNumberGenerator = null) -> Array[String]
 	return chosen
 
 
+func set_mode(mode: String) -> bool:
+	if not Data.MODES.has(mode):
+		return false
+	rounds_total = Data.MODES[mode]
+	return true
+
+
+func active_rounds_total() -> int:
+	return run.get("rounds_total", rounds_total)
+
+
+func current_boss_id() -> String:
+	return run.get("final_boss", run.get("boss", "")) if run["wave"] > Data.MODES["short"] else run.get("boss", "")
+
+
 func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	Engine.time_scale = 1.0
+	won = false
 	var ch: Dictionary = Data.CHARACTERS[0]
 	for c in Data.CHARACTERS:
 		if c["id"] == char_id:
@@ -614,8 +642,9 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	for k in ch["stats"]:
 		b[k] += ch["stats"][k]
 	var starter: String = weapon_id if weapon_id in ch["weapons"] else ch["weapon"]
+	var bosses := pick_bosses(1 if rounds_total == Data.MODES["short"] else 2)
 	run = {
-		"boss": pick_bosses(1)[0],
+		"boss": bosses[0], "final_boss": bosses.back(), "rounds_total": rounds_total, "survived_s": 0.0,
 		"ch": ch, "starter": starter, "danger": clampi(danger, 0, Data.DANGER.size() - 1), "wave": 0, "time_left": 0.0, "spawn_t": 0.0, "bonus": b,
 		"level": 1, "xp": 0.0, "pending_upgrades": [], "upgrades": [], "upgrade_offers": [], "upgrade_total": 0, "coins": Data.START_COINS, "coin_reserve": 0, "score": 0, "kills": 0,
 		"harvest_growth": 0, "harvest_paid": 0, "coins_earned": 0,
@@ -630,8 +659,10 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 
 
 func set_run_boss(id: String) -> bool:
-	if run.is_empty() or run["wave"] >= Data.WAVES or not Data.BOSSES.has(id):
+	if run.is_empty() or run["wave"] >= Data.MODES["short"] or not Data.BOSSES.has(id):
 		return false
+	if active_rounds_total() > Data.MODES["short"] and id == run["final_boss"]:
+		run["final_boss"] = run["boss"]
 	run["boss"] = id
 	return true
 
@@ -642,15 +673,18 @@ func max_hp(delta := 0.0) -> float:
 
 func start_wave() -> void:
 	run["wave"] += 1
+	stats.add("rounds_played")
+	var total := active_rounds_total()
+	var boss_round := Data.wave_untimed(run["wave"], total)
 	run["hitstop"] = 0.0
 	state = "wave"
 	paused = false
 	options_from_pause = false
 	banner_layer.show()
-	run["time_left"] = INF if Data.wave_untimed(run["wave"]) else Data.wave_time(run["wave"])
+	run["time_left"] = INF if boss_round else Data.wave_time(run["wave"])
 	run["spawn_t"] = 0.5
 	var rules: Dictionary = Data.DANGER[run["danger"]]
-	var params := Data.spawn_params(run["wave"])
+	var params := Data.spawn_params(run["wave"], total)
 	params["interval"] /= rules["count"]
 	params["horde"] = roundi(params["horde"] * rules["count"])
 	params["damage"] *= rules["damage"]
@@ -674,10 +708,13 @@ func start_wave() -> void:
 		slot["recoil"] = 0.0
 		slot["muzzle"] = 0.0
 	run["p"]["hp"] = minf(max_hp(), run["p"]["hp"])
-	if run["wave"] == Data.WAVES:
-		spawn_enemy("boss", run["boss"], Vector2.INF, true)
+	if boss_round:
+		spawn_enemy("boss", current_boss_id(), Vector2.INF, true)
 		for type in ["runner", "runner", "runner", "zombie", "zombie", "bloater"]:
 			spawn_enemy(type, "", Vector2.INF, true)
+		if run["wave"] < total:
+			for i in int(rules.get("mid_boss_escorts", 0)):
+				spawn_enemy("runner" if i % 2 == 0 else "zombie", "", Vector2.INF, true)
 		play_sfx("boss")
 	else:
 		play_sfx("wave_start")
@@ -685,7 +722,7 @@ func start_wave() -> void:
 	clear_ui()
 	choose_ground()
 	sync_music(true)
-	boss_banner_pending = run["wave"] == Data.WAVES
+	boss_banner_pending = boss_round
 	show_banner("RONDA %d" % run["wave"])
 
 
@@ -696,7 +733,7 @@ const PROP_REVEAL_TIME := 0.25
 
 
 func prop_count(wave: int, mult: float) -> int:
-	if Data.wave_untimed(wave) or mult == 0.0:
+	if Data.wave_untimed(wave, active_rounds_total()) or mult == 0.0:
 		return 0
 	return maxi(1, roundi((2 + floori(wave / 3.0)) * mult))
 
@@ -890,7 +927,7 @@ func count_live_enemies(matches: Callable) -> int:
 
 
 func enemy_spawn_room() -> int:
-	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"]) else Data.TIMED_ROUND_ENEMY_CAP
+	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.TIMED_ROUND_ENEMY_CAP
 	return maxi(0, cap - run["enemies"].size() - run["spawn_warnings"].size())
 
 
@@ -942,6 +979,7 @@ func cache_flash_texture(texture: Texture2D) -> void:
 func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact := Vector2.INF) -> void:
 	if e["hp"] <= 0:
 		return
+	stats.add("damage_dealt", minf(dmg, e["hp"]))
 	e["hp"] -= dmg
 	var boss: bool = e["type"] == "boss"
 	var impact := 0.0
@@ -963,7 +1001,8 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact
 	if e["hp"] <= 0:
 		add_combat_fx({"kind": "puff", "pos": e["pos"], "r": e["t"]["size"] * 1.8, "life": 0.3, "max": 0.3})
 		run["kills"] += 1
-		run["score"] += 500 if e["type"] == "boss" else 10
+		stats.record_kill(e.get("boss_id", e["type"]))
+		add_score(500 if e["type"] == "boss" else 10)
 		add_drop(e["pos"], {"v": e["t"].get("coin", 0), "xp": e["t"].get("xp", 0)})
 		if run["item_perks"].has("extra_coin") and roll_chance(0.20):
 			add_drop(e["pos"] + Vector2(12.0, 0.0), {"v": 1, "xp": 0})
@@ -1310,10 +1349,7 @@ func _process(dt: float) -> void:
 func update(dt: float) -> void:
 	if state != "wave" or paused:
 		return
-	var p: Dictionary = run["p"]
-	var dir := Vector2(
-		float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),
-		float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	var dir := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
 	step(dt, dir)
 
 
@@ -1620,9 +1656,14 @@ func step(dt: float, dir: Vector2) -> void:
 	var p: Dictionary = run["p"]
 	advance_combat_visuals(dt)
 	var sp: float = Data.BASE_SPEED * maxf(0.3, 1.0 + run["bonus"]["speed"])
-	var pos: Vector2 = p["pos"] + dir.normalized() * sp * dt
+	var before: Vector2 = p["pos"]
+	var pos := before + dir.normalized() * sp * dt
 	var bounds := Data.ARENA_RECT.grow(-Data.ARENA_PLAYER_MARGIN)
 	p["pos"] = pos.clamp(bounds.position, bounds.end)
+	stats.add("time_played_s", dt)
+	run["survived_s"] += dt
+	stats.add("distance_walked", before.distance_to(p["pos"]))
+	stats.record_bests(run["survived_s"], run["score"])
 	p["moving"] = dir != Vector2.ZERO
 	if dir.x != 0.0:
 		p["face"] = signf(dir.x)
@@ -1634,7 +1675,7 @@ func step(dt: float, dir: Vector2) -> void:
 	run["spawn_clock"] += dt
 	var params: Dictionary = run["spawn_params"]
 	if run["time_left"] > 0.0:
-		var boost := 1.0 if Data.wave_untimed(run["wave"]) else Data.ARENA_SPAWN_BOOST
+		var boost := 1.0 if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.ARENA_SPAWN_BOOST
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
 			var budget: float = params["batch"] * boost + run["spawn_carry"]
@@ -1753,7 +1794,7 @@ func step(dt: float, dir: Vector2) -> void:
 func check_wave_end() -> void:
 	if run["p"]["hp"] <= 0:
 		end_run(false)
-	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"])
+	elif run["time_left"] <= 0 or (Data.wave_untimed(run["wave"], active_rounds_total())
 			and not run["enemies"].any(func(e): return e.has("ai") and e["hp"] > 0.0)
 			and not run["spawn_warnings"].any(func(w): return w["enemy"].has("ai"))):
 		end_wave()
@@ -1769,6 +1810,7 @@ func award_drop(value: int) -> void:
 func credit_coins(amount: int) -> void:
 	run["coins"] += amount
 	run["coins_earned"] += amount
+	stats.add("coins_earned", amount)
 
 
 func collect_drop(drop: Dictionary, during_wave: bool) -> void:
@@ -1782,7 +1824,7 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 		if during_wave and state == "wave":
 			bonus = mini(value, run["coin_reserve"])
 			run["coin_reserve"] -= bonus
-			run["score"] += value
+			add_score(value)
 		award_drop(value + bonus)
 	var xp: float = drop.get("xp", 0)
 	if xp > 0.0:
@@ -1790,7 +1832,7 @@ func collect_drop(drop: Dictionary, during_wave: bool) -> void:
 
 
 func xp_hud_data() -> Dictionary:
-	var target := Data.xp_to_next(run["level"])
+	var target := Data.xp_to_next(run["level"], active_rounds_total())
 	return {"level": run["level"], "xp": run["xp"], "target": target,
 		"fill": float(run["xp"]) / target}
 
@@ -1798,7 +1840,7 @@ func xp_hud_data() -> Dictionary:
 func gain_xp(base: float, notify := true, apply_bonus := true) -> void:
 	run["xp"] += base * (maxf(0.0, 1.0 + run["bonus"]["xp_gain"]) if apply_bonus else 1.0)
 	var gained := 0
-	var target := Data.xp_to_next(run["level"])
+	var target := Data.xp_to_next(run["level"], active_rounds_total())
 	while run["xp"] >= target:
 		run["xp"] -= target
 		run["level"] += 1
@@ -1806,7 +1848,7 @@ func gain_xp(base: float, notify := true, apply_bonus := true) -> void:
 		if run["p"]["hp"] > 0.0:
 			run["p"]["hp"] = minf(max_hp(), run["p"]["hp"] + 1.0)
 		gained += 1
-		target = Data.xp_to_next(run["level"])
+		target = Data.xp_to_next(run["level"], active_rounds_total())
 	if gained > 0 and notify:
 		var caption := "¡MÁS NIVEL!" if gained == 1 else "¡MÁS NIVEL! ×%d" % gained
 		add_floater(run["p"]["pos"] + Vector2(0, -67), caption, "levelup", 1.0)
@@ -1839,13 +1881,15 @@ func end_wave() -> void:
 	run["enemy_bullets"] = []
 	run["shockwaves"] = []
 	run["floaters"].clear()
-	run["score"] += 100 * run["wave"]
+	add_score(100 * run["wave"])
 	var harvest := harvest_income()
 	run["harvest_paid"] = maxi(harvest, 0)
 	if harvest > 0:
 		credit_coins(harvest)
 		gain_xp(harvest, false, false)
-		run["harvest_growth"] += ceili(harvest / 20.0)
+		run["harvest_growth"] += ceili(harvest / (2.0 * active_rounds_total()))
+	stats.add("rounds_won")
+	save_lifetime_stats()
 	run["upgrade_total"] = run["pending_upgrades"].size()
 	if run["upgrade_total"] > 0:
 		open_upgrade_choice()
@@ -1856,7 +1900,7 @@ func end_wave() -> void:
 
 
 func finish_wave_rewards() -> void:
-	if run["wave"] >= Data.WAVES:
+	if run["wave"] >= active_rounds_total():
 		end_run(true)
 		return
 	run["rerolls"] = 0
@@ -1866,9 +1910,23 @@ func finish_wave_rewards() -> void:
 	show_shop()
 
 
+func add_score(amount: int) -> void:
+	run["score"] += amount
+	stats.record_bests(run["survived_s"], run["score"])
+
+
+func save_lifetime_stats() -> void:
+	if not run.is_empty():
+		stats.record_bests(run["survived_s"], run["score"])
+	stats.save_file()
+
+
 func end_run(victory: bool) -> void:
 	if state == "over":
 		return
+	if not victory and state == "wave":
+		stats.add("rounds_lost")
+	save_lifetime_stats()
 	Engine.time_scale = 1.0
 	paused = false
 	state = "over"
@@ -1891,12 +1949,15 @@ func end_run(victory: bool) -> void:
 
 # ------------------------------------------------------------------ shop
 func price_of(base: int, wave := -1) -> int:
-	return roundi(base * (1.0 + (run["wave"] if wave < 0 else wave) * 0.08))
+	var index: int = run["wave"] if wave < 0 else wave
+	var total := active_rounds_total()
+	var priced_round := float(index) if total == Data.MODES["short"] else Data.curve_round(index, total)
+	return roundi(base * (1.0 + priced_round * 0.08))
 
 
 # Odds are ordered from common to legendary. Percent stats are fractions.
-static func rarity_odds(wave: int, luck: float) -> Array[float]:
-	var progress := float(clampi(wave, 1, Data.WAVES) - 1) / (Data.WAVES - 1)
+static func rarity_odds(wave: int, luck: float, total: int = Data.WAVES) -> Array[float]:
+	var progress := Data.round_progress(wave, total)
 	var shift := clampf(luck, -0.25, 1.0)
 	var rare := 0.20 + 0.10 * progress + 0.08 * shift
 	var epic := 0.07 + 0.11 * progress + 0.09 * shift
@@ -1905,7 +1966,7 @@ static func rarity_odds(wave: int, luck: float) -> Array[float]:
 
 
 func roll_item(wave: int, luck: float, excluded: Array = []) -> Dictionary:
-	var odds := rarity_odds(wave, luck)
+	var odds := rarity_odds(wave, luck, active_rounds_total())
 	var pools := [[], [], [], []]
 	for item in Data.ITEMS:
 		if item["id"] not in excluded:
@@ -1953,7 +2014,7 @@ func roll_offers(replace_unlocked := false) -> void:
 			# Derive a seeded tier draw without perturbing the item/weapon roll stream.
 			var tier_rng := RandomNumberGenerator.new()
 			tier_rng.seed = shop_rng.state
-			var tier := Data.weapon_tier(run["wave"], run["bonus"]["luck"], tier_rng.randf())
+			var tier := Data.weapon_tier(run["wave"], run["bonus"]["luck"], tier_rng.randf(), active_rounds_total())
 			offers[i] = make_offer("weapon", weapon, weapon["price"], tier)
 		else:
 			offers[i] = make_offer("item", item, Data.ITEM_PRICES[item["rarity"] - 1])
@@ -2095,7 +2156,7 @@ func buy(i: int) -> bool:
 			play_sfx("error")
 			return false
 		apply_item(ref)
-	run["coins"] -= o["price"]
+	spend_coins(o["price"])
 	o["sold"] = true
 	o["locked"] = false
 	run["msg"] = ("Compraste y combinaste %s." if combined else "Compraste %s.") % ref["name"]
@@ -2125,8 +2186,15 @@ func apply_stat_mods(mods: Dictionary) -> void:
 	run["p"]["hp"] = clampf(run["p"]["hp"] + max_hp() - old_max, 1.0, max_hp())
 
 
+func spend_coins(amount: int) -> void:
+	run["coins"] -= amount
+	stats.add("coins_spent", amount)
+
+
 func reroll_cost() -> int:
-	return 2 + run["wave"] + run["rerolls"]
+	var total := active_rounds_total()
+	var index: int = run["wave"] if total == Data.MODES["short"] else roundi(Data.curve_round(run["wave"], total))
+	return 2 + index + run["rerolls"]
 
 
 func reroll() -> bool:
@@ -2135,7 +2203,8 @@ func reroll() -> bool:
 		run["msg"] = "No te alcanza para repetir."
 		play_sfx("error")
 		return false
-	run["coins"] -= cost
+	spend_coins(cost)
+	stats.add("shop_rerolls")
 	run["rerolls"] += 1
 	roll_offers(true)
 	run["msg"] = ""
@@ -2395,7 +2464,7 @@ func make_button(id: String, caption: String, action: Callable, stem := "button"
 
 # Cancel the legacy 640-unit scale on these two pages. The canvas_items stretch
 # then applies the window scale without resampling a low-resolution UI viewport.
-func market_root() -> Control:
+func market_root(with_stalls := false) -> Control:
 	clear_ui()
 	sync_music()
 	var page := Control.new()
@@ -2411,7 +2480,7 @@ func market_root() -> Control:
 	bold.variation_transform = Transform2D(Vector2(0.93, 0), Vector2(0, 1), Vector2.ZERO)
 	page.theme.default_font = bold
 	page.theme.default_font_size = 30
-	market_background(page)
+	market_background(page, with_stalls)
 	var paper := market_art(page, "PapelPicado", market_texture("papel_picado_banner"), Rect2(0, 0, 1920, 120))
 	paper.stretch_mode = TextureRect.STRETCH_TILE
 	return page
@@ -2458,7 +2527,7 @@ func market_label(parent: Control, caption: String, rect: Rect2, points: int, co
 	return label
 
 
-func market_background(page: Control) -> void:
+func market_background(page: Control, with_stalls: bool) -> void:
 	var backdrop := ColorRect.new()
 	var shader := Shader.new()
 	shader.code = """
@@ -2472,6 +2541,8 @@ func market_background(page: Control) -> void:
 	material.shader = shader
 	backdrop.material = material
 	market_place(page, backdrop, Rect2(Vector2.ZERO, page.size))
+	if with_stalls:
+		market_stalls(page)
 	var cords := Node2D.new()
 	var lamps := Node2D.new()
 	page.add_child(cords)
@@ -2496,6 +2567,42 @@ func market_background(page: Control) -> void:
 	var twinkle := lamps.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
 	twinkle.tween_property(lamps, "modulate:a", 0.76, 2.4)
 	twinkle.tween_property(lamps, "modulate:a", 1.0, 2.8)
+
+
+func market_stalls(page: Control) -> void:
+	var stalls := Node2D.new()
+	page.add_child(stalls)
+	stalls.draw.connect(func():
+		stalls.draw_colored_polygon(PackedVector2Array([Vector2(0, 1000), Vector2(758, 604),
+			Vector2(1230, 604), Vector2(1920, 946), Vector2(1920, 1080), Vector2(0, 1080)]), Color("263031"))
+		for i in 7:
+			var y := 650.0 + 7.6 * i * i
+			stalls.draw_line(Vector2(maxf(0, 765.0 - (y - 604) * 2), y),
+				Vector2(minf(1920, 1230.0 + (y - 604) * 2), y), Color("172124"), 2, true)
+		for side in [0, 1]:
+			stalls.draw_set_transform(Vector2(1920 * side, 0), 0, Vector2(1 - 2 * side, 1))
+			for i in [2, 1, 0]:
+				var x := float(i * 151)
+				var y := float(287 + i * 85 + side * 65)
+				var width: float = 382.0 - i * 58
+				var roof := PackedVector2Array([Vector2(x - 82, y), Vector2(x + width - 84, y + 112),
+					Vector2(x + width, y + 199), Vector2(x - 82, y + 88)])
+				stalls.draw_colored_polygon(roof, Color("553b35").darkened(i * 0.18))
+				for stripe in [0, 2, 4]:
+					var a: float = stripe / 6.0
+					var b: float = (stripe + 1) / 6.0
+					stalls.draw_colored_polygon(PackedVector2Array([roof[0].lerp(roof[1], a), roof[0].lerp(roof[1], b),
+						roof[3].lerp(roof[2], b), roof[3].lerp(roof[2], a)]), Color("736045").darkened(i * 0.18))
+				stalls.draw_line(roof[3], roof[2], Color("181d1c"), 9, true)
+				for pole in [x + 11, x + width - 24]:
+					stalls.draw_line(Vector2(pole, y + 145), Vector2(pole, 944 - i * 78), Color("272522"), 15 - i * 3, true)
+				var counter_y: float = 753.0 - i * 17.0 + side * 42.0
+				stalls.draw_rect(Rect2(x - 64, counter_y, width + 44, 151 - i * 23), Color("342d26"))
+				stalls.draw_rect(Rect2(x - 68, counter_y, width + 50, 14), Color("67503a").darkened(i * 0.19))
+				for plank in 7:
+					var px := x + (width - 38) * plank / 7.0
+					stalls.draw_line(Vector2(px, counter_y + 14), Vector2(px, counter_y + 151 - i * 23), Color("242520"), 3)
+		stalls.draw_set_transform(Vector2.ZERO))
 
 
 func frame_badge(frame: Rect2, area: Rect2) -> Rect2:
@@ -2618,7 +2725,29 @@ func advance_menu_card(dt: float) -> void:
 	refresh_menu_fade()
 
 
+func quit_game() -> void:
+	save_lifetime_stats()
+	get_tree().quit()
+
+
+func show_intro() -> void:
+	state = "intro"
+	var page := market_root(true)
+	market_art(page, "StudioLogo", market_texture("frontend/studio_logo"), Rect2(823, 136, 274, 274))
+	market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(332, 322, 1256, 477))
+	var prompt := Control.new()
+	prompt.name = "ContinuePrompt"
+	prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(page, prompt, Rect2(625, 894, 670, 112))
+	market_art(prompt, "Scroll", market_texture("shop/scroll_title"), Rect2(0, 0, 670, 112))
+	market_label(prompt, "PULSA PARA CONTINUAR", Rect2(78, 16, 514, 78), 46, MARKET_INK, true)
+	var blink := prompt.create_tween().set_loops()
+	blink.tween_property(prompt, "modulate:a", 0.18, 0.52).set_delay(0.7)
+	blink.tween_property(prompt, "modulate:a", 1.0, 0.33)
+
+
 func show_menu() -> void:
+	character_from_mode = false
 	Engine.time_scale = 1.0
 	paused = false
 	state = "menu"
@@ -2626,7 +2755,7 @@ func show_menu() -> void:
 	options_from_pause = false
 	boss_banner_pending = false
 	banner_panel.hide()
-	var page := market_root()
+	var page := market_root(true)
 	market_place(page, make_panel(), MENU_CARD_RECT.grow(-8))
 	menu_card_host = Control.new()
 	menu_card_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2641,33 +2770,28 @@ func show_menu() -> void:
 	if title.texture == null:
 		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
 	var index := 0
-	for item in [["Play", "Jugar", begin_selection], ["HowTo", "Cómo jugar", show_how_to],
-			["Options", "Opciones", show_options],
-			["Quit", "Salir", func(): get_tree().quit()]]:
+	for item in [["Play", "Jugar", open_mode_select], ["HowTo", "Cómo jugar", show_how_to],
+			["Options", "Opciones", show_options], ["Statistics", "Estadísticas", show_stats_summary],
+			["Quit", "Salir", quit_game]]:
 		var button := make_button(item[0], item[1], item[2])
-		market_place(page, button, Rect2(1108, 437 + index * 136, 504, 86))
+		button.add_theme_font_size_override("font_size", 44)
+		market_place(page, button, Rect2(1108, 437 + index * 100, 504, 86))
 		if index == 0:
+			if not shop_art.is_empty():
+				# Retain the menu's 9-slice focus and press states while giving Play a gold face.
+				for part in ["normal", "hover"]:
+					button.add_theme_stylebox_override(part, market_slice("shop/gold_button", Vector4i(62, 22, 62, 22), MARKET_GOLD))
+				for color in ["font_color", "font_hover_color", "font_focus_color"]:
+					button.add_theme_color_override(color, MARKET_INK)
 			button.grab_focus()
 		index += 1
 	var plate := Rect2(1143, 947, 434, 69)
 	var best_plate := make_panel("button_normal")
 	market_place(page, best_plate, plate)
 	var score_area := plate.grow_individual(-34, 0, -34, 0)
-	var score := "MEJOR PUNTUACIÓN: %d" % best
+	var score := "MEJOR PUNTUACIÓN: %d" % maxi(best, stats.snapshot()["best_score"])
 	market_label(page, score, score_area, fit_font_size(score, score_area.size.x, 29, 12, page.get_theme_font("font")),
 		MARKET_GOLD).name = "BestScore"
-
-
-func market_section(parent: Control, heading: String, area: Rect2) -> Panel:
-	var panel := Panel.new()
-	panel.add_theme_stylebox_override("panel", market_flat(Color("d8bd8c"), Color("a78854")))
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	market_place(parent, panel, area)
-	var banner := Rect2(area.size.x / 2 - 146, -24, 292, 49)
-	var plate := make_panel("button_normal")
-	market_place(panel, plate, banner)
-	market_label(panel, "✦  " + heading + "  ✦", banner, 32, MARKET_CREAM, true).set_meta("text_frame", plate)
-	return panel
 
 
 func market_control_icon(body: String, width: int, height: int) -> Texture2D:
@@ -2676,74 +2800,174 @@ func market_control_icon(body: String, width: int, height: int) -> Texture2D:
 	return ImageTexture.create_from_image(image)
 
 
+const OPTION_TABS := {"sound": "Sonido", "video": "Video", "controls": "Controles", "gameplay": "Jugabilidad"}
+const CONTROL_CAPTIONS := {&"move_up": "Arriba", &"move_down": "Abajo",
+	&"move_left": "Izquierda", &"move_right": "Derecha", &"pause": "Pausa"}
+var binding_action := &""
+
+
+func front_button_style(button: Button, stem: String, points: int, ink: Color) -> void:
+	for part in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := market_slice("frontend/" + stem, Vector4i.ZERO, MARKET_TEAL)
+		for side in 4:
+			style.set_content_margin(side, 8 if side in [SIDE_LEFT, SIDE_RIGHT] else 0)
+		if part == "hover" and style is StyleBoxTexture:
+			style.modulate_color = Color(1.12, 1.12, 1.10)
+		button.add_theme_stylebox_override(part, style)
+	for part in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(part, ink)
+	button.add_theme_font_size_override("font_size", points)
+	screen_gold_focus(button)
+
+
+func frontend_line(parent: Control, point: Vector2, extent: Vector2) -> void:
+	var line := ColorRect.new()
+	line.color = Color("99784470")
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	market_place(parent, line, Rect2(point, extent))
+
+
 func show_options() -> void:
 	options_from_pause = state == "wave" and paused
 	if not options_from_pause:
 		state = "options"
-	var page := market_root()
+	var page := market_root(true)
 	var board := make_panel()
-	market_place(page, board, Rect2(426, 123, 1068, 873))
-	var paper := Panel.new()
-	paper.add_theme_stylebox_override("panel", market_flat(Color("e6cea1"), Color("ad884c"), 3))
-	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	market_place(board, paper, Rect2(33, 34, 1002, 805))
-	var plaque := Rect2(696, 64, 528, 119)
-	market_place(page, make_panel("button_normal"), plaque)
-	market_label(page, "✦  OPCIONES  ✦", plaque, 72, MARKET_GOLD, true)
-	var audio := market_section(board, "AUDIO", Rect2(84, 102, 900, 204))
-	add_volume_option(audio, "Master", "Volumen general", 31)
-	add_volume_option(audio, "Music", "Música", 85)
-	add_volume_option(audio, "SFX", "Efectos", 139)
-	var display := market_section(board, "PANTALLA", Rect2(84, 343, 900, 224))
-	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", Rect2(29, 29, 842, 56),
-		settings["fullscreen"], set_fullscreen)
+	market_place(page, board, Rect2(158, 225, 1604, 728))
+	var paper := screen_parchment(board, Rect2(18, 190, 1568, 518))
+	screen_ribbon(page, "OPCIONES", Rect2(570, 77, 780, 226), 88, true)
+	var i := 0
+	for tab in OPTION_TABS:
+		var tab_id: String = "Tab" + tab.capitalize()
+		var button := make_button(tab_id, OPTION_TABS[tab], select_options_tab.bind(tab))
+		market_place(board, button, Rect2(166 + i * 321, 103, 310, 89))
+		var panel := Control.new()
+		panel.name = tab_id + "Content"
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(paper, panel, Rect2(78, 39, 1412, 440))
+		i += 1
+	var audio := page.find_child("TabSoundContent", true, false) as Control
+	add_volume_option(audio, "Master", "Volumen general", 30)
+	add_volume_option(audio, "Music", "Música", 162)
+	add_volume_option(audio, "SFX", "Efectos", 294)
+	for y in [122, 254]:
+		frontend_line(audio, Vector2(29, y), Vector2(1354, 2))
+	var display := page.find_child("TabVideoContent", true, false) as Control
+	for y in [68, 140, 212, 284, 356]:
+		frontend_line(display, Vector2(29, y), Vector2(1354, 2))
+	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", 0, settings["fullscreen"], set_fullscreen)
 	var sizes := PackedStringArray()
 	for size in WINDOW_RESOLUTIONS:
 		sizes.append("%dx%d" % [size.x, size.y])
-	var selector := market_selector(display, "Resolution", "Resolución de ventana", 87,
+	var selector := market_selector(display, "Resolution", "Resolución de ventana", 72,
 		sizes, settings["resolution"], set_resolution)
 	selector.disabled = settings["fullscreen"]
-	market_selector(display, "ViewMode", "Vista de la arena", 153, PackedStringArray(VIEW_LABELS),
-		VIEW_MODES.find(settings["view"]), set_view_mode)
-	var quality := market_section(board, "Rendimiento", Rect2(84, 604, 900, 224))
-	market_toggle(quality, "VSync", "VSync", Rect2(29, 29, 376, 56),
-		settings["vsync"], set_quality.bind("vsync"))
-	market_toggle(quality, "ScreenShake", "Sacudida de pantalla", Rect2(465, 29, 408, 56),
+	market_selector(display, "FpsLimit", "Límite de FPS", 144, PackedStringArray(["30", "60", "120", "Sin límite"]),
+		FPS_LIMITS.find(settings["fps_limit"]), func(index: int): set_quality(FPS_LIMITS[index], "fps_limit"))
+	market_toggle(display, "VSync", "VSync", 216, settings["vsync"], set_quality.bind("vsync"))
+	market_toggle(display, "ScreenShake", "Sacudida de pantalla", 288,
 		settings["screen_shake"], set_quality.bind("screen_shake"))
-	market_selector(quality, "FpsLimit", "Límite de FPS", 87, PackedStringArray(["30", "60", "120", "Sin límite"]),
-		FPS_LIMITS.find(settings["fps_limit"]), func(i: int): set_quality(FPS_LIMITS[i], "fps_limit"))
 	var labels := PackedStringArray()
 	for preset in Data.EFFECTS_QUALITY:
 		labels.append(preset["label"])
-	market_selector(quality, "EffectsQuality", "Calidad de efectos", 153, labels,
+	market_selector(display, "EffectsQuality", "Calidad de efectos", 360, labels,
 		settings["effects_quality"], set_quality.bind("effects_quality"))
-	var back := make_button("CloseOptions", "Atrás", close_options)
-	market_place(page, back, Rect2(762, 963, 396, 96))
+	var gameplay := page.find_child("TabGameplayContent", true, false) as Control
+	market_selector(gameplay, "ViewMode", "Vista de la arena", 50, PackedStringArray(VIEW_LABELS),
+		VIEW_MODES.find(settings["view"]), set_view_mode)
+	frontend_line(gameplay, Vector2(29, 120), Vector2(1354, 2))
+	var hint := market_label(gameplay, "Acerca la cámara al personaje o encuadra toda la arena.",
+		Rect2(29, 132, 1100, 54), 28, MARKET_INK)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	build_binding_table(page.find_child("TabControlsContent", true, false))
+	selection_button(page, "ResetBindings", "Restablecer", reset_binding_options, Rect2(1390, 971, 362, 82))
+	var back := selection_button(page, "CloseOptions", "Atrás", close_options, Rect2(164, 971, 266, 82))
+	market_label(page, "Los cambios se guardan automáticamente", Rect2(470, 981, 900, 64), 28)
+	select_options_tab("sound")
 	back.grab_focus()
 
 
-func market_toggle(parent: Control, id: String, caption: String, rect: Rect2,
+func select_options_tab(tab: String) -> void:
+	binding_action = &""
+	for key in OPTION_TABS:
+		var id: String = "Tab" + key.capitalize()
+		var active: bool = key == tab
+		var button := screen_ui.find_child(id, true, false) as Button
+		front_button_style(button, "options_tab_active" if active else "options_tab_inactive", 38,
+			MARKET_INK if active else MARKET_CREAM)
+		screen_ui.find_child(id + "Content", true, false).visible = active
+	screen_ui.find_child("ResetBindings", true, false).visible = tab == "controls"
+	refresh_binding_caps()
+
+
+func build_binding_table(parent: Control) -> void:
+	var header := Rect2(836, 0, 420, 58)
+	market_place(parent, make_panel("button_normal"), header)
+	market_label(parent, "JUGADOR 1", header, 33, MARKET_CREAM, true)
+	var i := 0
+	for action in CONTROL_CAPTIONS:
+		var y := 65 + i * 72
+		frontend_line(parent, Vector2(29, y - 2), Vector2(1354, 2))
+		market_field_label(parent, CONTROL_CAPTIONS[action], Rect2(29, y, 740, 66))
+		var key := make_button("Key_" + String(action), "", listen_for_binding.bind(action))
+		key.accessibility_name = CONTROL_CAPTIONS[action]
+		market_place(parent, key, Rect2(956, y + 4, 180, 56))
+		i += 1
+
+
+func listen_for_binding(action: StringName) -> void:
+	binding_action = action
+	refresh_binding_caps()
+
+
+func refresh_binding_caps() -> void:
+	for action in CONTROL_CAPTIONS:
+		var cap := screen_ui.find_child("Key_" + String(action), true, false) as Button
+		var keys := InputMap.action_get_events(action)
+		var listening: bool = action == binding_action
+		cap.text = "PULSA UNA TECLA..." if listening else OS.get_keycode_string(keys[0].keycode).to_upper()
+		cap.tooltip_text = "Tecla alternativa: " + OS.get_keycode_string(keys[1].keycode)
+		var width := 330.0 if listening else 144.0
+		var points := fit_font_size(cap.text, width - 34, 27, 12, cap.get_theme_font("font"))
+		front_button_style(cap, "keycap_listening" if listening else "keycap", points,
+			MARKET_INK if listening else MARKET_CREAM)
+		cap.position.x = 1046.0 - width / 2.0
+		cap.size.x = width
+
+
+func reset_binding_options() -> void:
+	bindings.reset_defaults()
+	binding_action = &""
+	refresh_binding_caps()
+
+
+func market_toggle(parent: Control, id: String, caption: String, y: int,
 		enabled: bool, change: Callable) -> void:
+	market_field_label(parent, caption, Rect2(29, y, 900, 61))
 	var toggle := CheckButton.new()
 	toggle.name = id
-	toggle.text = caption
+	toggle.accessibility_name = caption
+	toggle.text = "SÍ" if enabled else "NO"
+	toggle.toggled.connect(func(value: bool): toggle.text = "SÍ" if value else "NO")
 	toggle.set_pressed_no_signal(enabled)
 	toggle.toggled.connect(change)
 	skin_button(toggle)
 	for mode in ["normal", "hover", "pressed", "hover_pressed"]:
-		toggle.add_theme_stylebox_override(mode, StyleBoxEmpty.new())
-	for mode in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
-		toggle.add_theme_color_override(mode, MARKET_INK)
+		var style := market_flat(MARKET_TEAL.lightened(0.10) if mode == "hover" else MARKET_TEAL, Color("997844"), 3)
+		style.content_margin_left = 18
+		style.content_margin_right = 10
+		toggle.add_theme_stylebox_override(mode, style)
 	var square := '<rect x="2" y="2" width="40" height="40" rx="7" fill="#203b40" stroke="#ad884c" stroke-width="3"/>'
 	toggle.add_theme_icon_override("unchecked", market_control_icon(square, 44, 44))
 	toggle.add_theme_icon_override("checked", market_control_icon(square +
 		'<path d="M10 22l8 8 16-17" fill="none" stroke="#edbd64" stroke-width="5"/>', 44, 44))
 	toggle.add_theme_font_size_override("font_size", 30)
-	market_place(parent, toggle, rect)
+	market_place(parent, toggle, Rect2(1250, y, 133, 61))
 
 
-func market_field_label(parent: Control, caption: String, rect: Rect2) -> void:
-	market_label(parent, caption, rect, 30, MARKET_INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+func market_field_label(parent: Control, caption: String, rect: Rect2, max_points := 36) -> void:
+	var points := fit_font_size(caption.to_upper(), rect.size.x, max_points, 20, parent.get_theme_font("font"))
+	market_label(parent, caption.to_upper(), rect, points, MARKET_INK).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 
 
 func market_selector(parent: Control, id: String, title: String, y: int, choices: PackedStringArray,
@@ -2774,13 +2998,20 @@ func market_selector(parent: Control, id: String, title: String, y: int, choices
 	popup.add_theme_color_override("font_color", MARKET_CREAM)
 	popup.add_theme_color_override("font_hover_color", MARKET_GOLD)
 	popup.add_theme_constant_override("v_separation", 12)
-	market_place(parent, selector, Rect2(465, y, 408, 61))
+	market_place(parent, selector, Rect2(975, y, 408, 61))
 	return selector
 
 
 func add_volume_option(parent: Control, bus: String, caption: String, y: int) -> void:
-	market_field_label(parent, caption, Rect2(29, y, 265, 54))
-	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(792, y, 86, 54), 30, MARKET_INK)
+	var glyphs := {
+		"Master": "M22 40V8q8 6 19 9v9q-6-2-12-6v22c0 8-6 13-14 13-7 0-11-4-11-9 0-7 8-12 18-10z",
+		"Music": "M19 37V13l34-7v33c0 7-6 12-13 12-6 0-10-3-10-8 0-6 7-11 16-10V20l-20 4v19c0 8-6 13-13 13-6 0-10-4-10-9 0-6 7-11 16-10z",
+		"SFX": "M24 5q3 18 20 23-17 4-20 22Q21 32 4 28 21 23 24 5z M48 3q2 8 9 10-7 2-9 10-2-8-9-10 7-2 9-10z M46 35q2 8 9 10-7 2-9 10-2-8-9-10 7-2 9-10z",
+	}
+	var icon := market_control_icon('<path d="%s" fill="#e5ae54" stroke="#543921" stroke-width="2.5" stroke-linejoin="round"/>' % glyphs[bus], 60, 60)
+	market_art(parent, bus + "VolumeIcon", icon, Rect2(32, y - 3, 60, 60))
+	market_field_label(parent, caption, Rect2(110, y, 349, 54))
+	var percent := market_label(parent, "%d%%" % settings[bus], Rect2(1287, y, 96, 54), 30, MARKET_INK)
 	var slider := HSlider.new()
 	slider.name = bus + "Volume"
 	slider.focus_mode = Control.FOCUS_ALL
@@ -2789,9 +3020,9 @@ func add_volume_option(parent: Control, bus: String, caption: String, y: int) ->
 	slider.max_value = 100.0
 	slider.step = 1.0
 	slider.value = settings[bus]
-	var track := market_flat(MARKET_TEAL, Color("18292c"), 3)
-	track.content_margin_top = 10
-	track.content_margin_bottom = 10
+	var track := market_flat(MARKET_TEAL, Color("8a663a"), 4)
+	track.content_margin_top = 14
+	track.content_margin_bottom = 14
 	var fill := track.duplicate() as StyleBoxFlat
 	fill.bg_color = MARKET_GOLD
 	slider.add_theme_stylebox_override("slider", track)
@@ -2802,7 +3033,7 @@ func add_volume_option(parent: Control, bus: String, caption: String, y: int) ->
 	slider.add_theme_icon_override("grabber_highlight", market_control_icon(knob +
 		'<circle cx="22" cy="22" r="12" fill="none" stroke="#fff0c7" stroke-width="3"/>', 44, 44))
 	slider.add_theme_stylebox_override("focus", market_flat(Color.TRANSPARENT, MARKET_GOLD, 3))
-	market_place(parent, slider, Rect2(301, y + 5, 481, 44))
+	market_place(parent, slider, Rect2(530, y + 5, 728, 44))
 	slider.value_changed.connect(func(value: float):
 		settings[bus] = int(value)
 		percent.text = "%d%%" % int(value)
@@ -2811,6 +3042,7 @@ func add_volume_option(parent: Control, bus: String, caption: String, y: int) ->
 
 
 func close_options() -> void:
+	binding_action = &""
 	if options_from_pause:
 		options_from_pause = false
 		clear_ui()
@@ -3074,12 +3306,183 @@ func show_how_to() -> void:
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
 		"Las fichas doradas dan monedas y XP. Cada nivel da +1 PS máximo.",
 		"Fin de ronda: Recolección paga monedas y XP. Elige mejoras antes de ir a la tienda.",
-		"Puedes repetir las cuatro mejoras con monedas. Sobrevive diez rondas.",
+		"Puedes repetir las cuatro mejoras con monedas. Sobrevive %d rondas." % rounds_total,
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
 	]:
 		var label := add_label(body, line, 17)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pregame_button(body, "CloseHelp", "Atrás", show_menu).grab_focus()
+
+
+var selected_mode := "short"
+var character_from_mode := false
+
+
+func open_mode_select() -> void:
+	selected_mode = "standard" if rounds_total == Data.MODES["standard"] else "short"
+	show_mode_select()
+
+
+func show_mode_select() -> void:
+	state = "select_mode"
+	var page := selection_page("ELIGE TU MODO", show_menu, "ModeNext", "Siguiente", confirm_mode, true)
+	var grid := selection_grid(page, "ModeGrid", 2, Vector2(506, 270), 68)
+	var extent := Vector2(420, 576)
+	for mode in Data.MODES:
+		var short: bool = mode == "short"
+		var caption := "MODO CORTO" if short else "MODO ESTÁNDAR"
+		var tile := selection_card(grid, mode, extent, choose_mode.bind(mode, grid))
+		tile.accessibility_name = "%s, %d rondas" % [caption, Data.MODES[mode]]
+		var face := tile.get_node("Face") as Control
+		market_place(face, make_panel(), Rect2(6, 7, 408, 563))
+		market_art(face, "Frame", market_texture("lottery_frame"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		market_art(face, "Emblem", market_texture("frontend/mode_" + mode), Rect2(63, 96, 294, 299))
+		var title := Rect2(42, 41, 336, 70)
+		market_art(face, "Scroll", market_texture("shop/scroll_title"), title).stretch_mode = TextureRect.STRETCH_SCALE
+		market_label(face, caption, title, 41, MARKET_INK, true)
+		var detail := Rect2(37, 384, 346, 132)
+		market_art(face, "ModeDescription", market_texture("shop/scroll_title"), detail).stretch_mode = TextureRect.STRETCH_SCALE
+		market_label(face, "%d RONDAS\n%s" % [Data.MODES[mode],
+			"PARTIDAS RÁPIDAS" if short else "EL RETO COMPLETO"], detail.grow(-10), 34, MARKET_INK, true)
+		var badge := market_art(face, "SelectedBadge", market_texture("shop/gold_button"), Rect2(74, 530, 272, 64))
+		market_label(badge, "SELECCIONADO", Rect2(30, 7, 212, 49), 32, MARKET_INK, true)
+	var footer := screen_parchment(page, Rect2(420, 901, 960, 144))
+	market_label(footer, "¡SOBREVIVE AL MERCADO NOCTURNO Y DERROTA A LAS HORDAS DE ZOMBIS!",
+		Rect2(48, 26, 864, 89), 28, MARKET_INK, true)
+	choose_mode(selected_mode, grid)
+	grid.get_node(selected_mode).grab_focus()
+
+
+func choose_mode(mode: String, grid: GridContainer) -> void:
+	selected_mode = mode
+	select_tile(grid, mode)
+	for tile in grid.get_children():
+		tile.get_node("Face/SelectedBadge").visible = tile.name == mode
+
+
+func confirm_mode() -> void:
+	if set_mode(selected_mode):
+		character_from_mode = true
+		begin_selection()
+
+
+func back_from_character() -> void:
+	if character_from_mode:
+		show_mode_select()
+	else:
+		show_menu()
+
+
+const STATS_ROWS := [
+	["kills_total", "Zombis eliminados", "frontend/enemy_zombie"], ["time_played_s", "Tiempo jugado", "atk_speed"],
+	["longest_survived_s", "Mayor tiempo sobrevivido", "frontend/mode_short"], ["rounds_played", "Rondas jugadas", "melee_dmg"],
+	["rounds_won", "Rondas ganadas", "screens/victory_result"], ["rounds_lost", "Rondas perdidas", "screens/defeat_result"],
+	["damage_dealt", "Daño infligido", "dmg"], ["distance_walked", "Distancia recorrida", "speed"],
+	["coins_earned", "Dinero obtenido", "hud/coin"], ["coins_spent", "Dinero gastado", "coin_gain"],
+	["shop_rerolls", "Rerolls en tienda", "luck"], ["upgrade_rerolls", "Rerolls de mejoras", "xp_gain"],
+]
+
+
+func stats_count(value: int) -> String:
+	var digits := str(value)
+	for i in range(digits.length() - 3, 0, -3):
+		digits = digits.insert(i, " ")
+	return digits
+
+
+func stats_value(key: String, value: Variant) -> String:
+	if key in ["time_played_s", "longest_survived_s"]:
+		var seconds := int(value)
+		@warning_ignore("integer_division")
+		var minutes := seconds / 60
+		@warning_ignore("integer_division")
+		var hours := minutes / 60
+		if key == "time_played_s" or hours > 0:
+			return "%02d:%02d:%02d" % [hours, minutes % 60, seconds % 60]
+		return "%02d:%02d" % [minutes, seconds % 60]
+	if key == "distance_walked":
+		# T28 records arena world units, not a calibrated physical distance.
+		return stats_count(int(value)) + " u"
+	return stats_count(int(value))
+
+
+func stats_page(title: String, back: Callable) -> Panel:
+	var page := market_root(true)
+	var paper := screen_parchment(page, Rect2(160, 230, 1600, 728))
+	screen_ribbon(page, title, Rect2(497, 83, 926, 237), 77, true)
+	selection_button(page, "StatsBack", "Atrás", back, Rect2(164, 975, 268, 82)).grab_focus()
+	frontend_line(paper, Vector2(799, 105), Vector2(2, 529))
+	return paper
+
+
+func show_stats_summary() -> void:
+	state = "stats_summary"
+	var snapshot := stats.snapshot()
+	var paper := stats_page("ESTADÍSTICAS", show_menu)
+	for i in STATS_ROWS.size():
+		var row: Array = STATS_ROWS[i]
+		var x := 91 if i < 6 else 842
+		var y := 116 + (i % 6) * 88
+		var host: Control = paper
+		if i == 0:
+			var button := make_button("KillsDetails", "", show_stats_details)
+			button.accessibility_name = "Zombis eliminados: " + stats_value(row[0], snapshot[row[0]])
+			for part in ["normal", "hover", "pressed"]:
+				button.add_theme_stylebox_override(part, StyleBoxEmpty.new())
+			screen_gold_focus(button)
+			market_place(paper, button, Rect2(x - 4, y, 689, 77))
+			button.grab_focus()
+			host = button
+			x = 4
+			y = 0
+			market_label(host, "›", Rect2(648, 0, 30, 74), 49, MARKET_INK)
+		var icon := market_texture(row[2]) if "/" in row[2] else stat_icon(row[2])
+		market_art(host, "StatIcon", icon, Rect2(x, y + 5, 62, 62))
+		market_field_label(host, row[1], Rect2(x + 76, y, 452, 74))
+		var value := stats_value(row[0], snapshot[row[0]])
+		var area := Rect2(x + 510, y, 136 if i == 0 else 166, 74)
+		var label := market_label(host, value, area, fit_font_size(value, area.size.x, 38, 11, display_font), MARKET_INK, true)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		label.name = row[0]
+		if i % 6 != 5:
+			frontend_line(host, Vector2(x, y + 76), Vector2(675, 2))
+
+
+func show_stats_details() -> void:
+	state = "stats_details"
+	var snapshot := stats.snapshot()
+	var counts: Dictionary = snapshot["kills_by_enemy"]
+	var maximum := 1
+	for count in counts.values():
+		maximum = maxi(maximum, count)
+	var paper := stats_page("ZOMBIS ELIMINADOS", show_stats_summary)
+	var ids := Data.ENEMIES.keys() + Data.BOSSES.keys()
+	for i in ids.size():
+		var id: String = ids[i]
+		var x := 92 if i < 6 else 839
+		var y := 93 + (i % 6) * 92
+		var icon := market_texture("frontend/enemy_" + id)
+		market_art(paper, "EnemyIcon_" + id, icon, Rect2(x + 4, y + 5, 68, 68))
+		var title: String = Data.ENEMIES.get(id, Data.BOSSES.get(id))["name"]
+		market_field_label(paper, title, Rect2(x + 91, y, 425, 42), 30)
+		var value := stats_count(counts[id])
+		var label := market_label(paper, value, Rect2(x + 507, y, 161, 42),
+			fit_font_size(value, 161, 34, 11, display_font), MARKET_INK, true)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var bar := ProgressBar.new()
+		bar.name = "Kills_" + id
+		bar.show_percentage = false
+		bar.max_value = maximum
+		bar.value = counts[id]
+		bar.add_theme_stylebox_override("background", market_flat(Color("8d7959"), MARKET_INK, 2))
+		var fills := [Color("bc5433"), Color("d97b3c"), MARKET_GOLD, Color("a6ad66"), Color("8caa42"), MARKET_GOLD]
+		bar.add_theme_stylebox_override("fill", market_flat(fills[i % fills.size()], MARKET_INK, 2))
+		market_place(paper, bar, Rect2(x + 91, y + 46, 577, 25))
+	var page := paper.get_parent() as Control
+	var total := Rect2(674, 891, 572, 87)
+	market_art(page, "TotalScroll", market_texture("shop/scroll_title"), total).stretch_mode = TextureRect.STRETCH_SCALE
+	var caption := "TOTAL: " + stats_count(snapshot["kills_total"])
+	market_label(page, caption, total.grow(-12), fit_font_size(caption, 460, 51, 13, display_font), MARKET_INK, true).name = "KillsTotal"
 
 
 func begin_selection() -> void:
@@ -3141,8 +3544,9 @@ func selection_has_art(stems: Array) -> bool:
 	return true
 
 
-func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable) -> Control:
-	var page := market_root()
+func selection_page(title: String, back: Callable, id: String, caption: String, forward: Callable,
+		with_stalls := false) -> Control:
+	var page := market_root(with_stalls)
 	screen_ribbon(page, title, Rect2(498, 26, 924, 232), 83, true)
 	selection_button(page, "Back", "Atrás", selection_action("back", back), Rect2(64, 972, 284, 76))
 	selection_button(page, id, caption, selection_action("confirm", forward), Rect2(1410, 958, 446, 94), true)
@@ -3234,7 +3638,7 @@ func selection_fit(label: Label, width: float, points: int, height := 0.0) -> vo
 
 
 func show_market_character_select() -> void:
-	var page := selection_page("ELIGE TU PERSONAJE", show_menu, "Next", "Siguiente", show_weapon_select)
+	var page := selection_page("ELIGE TU PERSONAJE", back_from_character, "Next", "Siguiente", show_weapon_select)
 	var grid := selection_grid(page, "CharacterGrid", 5, Vector2(140, 284), 25)
 	var preview := selection_detail(page, "CharacterPreview", Rect2(342, 739, 1236, 199))
 	preview.set_meta("market_selection", true)
@@ -3302,7 +3706,7 @@ func show_character_select() -> void:
 	if selection_has_art(["lottery_frame"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
 		show_market_character_select()
 		return
-	var vb := selection_layout(1, "Elige tu personaje", show_menu)
+	var vb := selection_layout(1, "Elige tu personaje", back_from_character)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	vb.add_child(row)
@@ -3734,7 +4138,8 @@ func reroll_upgrade() -> bool:
 		play_sfx("error")
 		show_levelup()
 		return false
-	run["coins"] -= cost
+	spend_coins(cost)
+	stats.add("upgrade_rerolls")
 	roll_upgrades(run["upgrade_offers"][0]["id"])
 	run["msg"] = ""
 	play_sfx("click")
@@ -4646,13 +5051,20 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if textured:
 		tabs.tab_alignment = TabBar.ALIGNMENT_CENTER
-		tabs.add_theme_stylebox_override("tab_selected", shop_style("active_tab", Color.WHITE, 25))
-		tabs.add_theme_stylebox_override("tab_unselected", shop_style("inactive_tab", Color.WHITE, 25))
-		tabs.add_theme_stylebox_override("tab_hovered", shop_style("inactive_tab", Color(1.2, 1.2, 1.2), 25))
-		tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		for state in ["tab_selected", "tab_unselected", "tab_hovered"]:
+			var stem := "active_tab" if state == "tab_selected" else "inactive_tab"
+			var tint := Color(1.2, 1.2, 1.2) if state == "tab_hovered" else Color.WHITE
+			var tab_style := shop_style(stem, tint, 25)
+			tab_style.set_content_margin(SIDE_LEFT, 34)
+			tab_style.set_content_margin(SIDE_RIGHT, 34)
+			tabs.add_theme_stylebox_override(state, tab_style)
+		var rows := StyleBoxEmpty.new()
+		rows.set_content_margin(SIDE_LEFT, 12)
+		rows.set_content_margin(SIDE_RIGHT, 22)
+		tabs.add_theme_stylebox_override("panel", rows)
 		tabs.add_theme_color_override("font_selected_color", MARKET_INK)
 		tabs.add_theme_color_override("font_unselected_color", MARKET_CREAM)
-		tabs.add_theme_font_size_override("font_size", 26)
+		tabs.add_theme_font_size_override("font_size", 23)
 	stats.add_child(tabs)
 	var groups := [
 		["level", "hp", "regen", "dmg", "melee_dmg", "ranged_dmg", "atk_speed", "crit"],
@@ -4825,7 +5237,7 @@ func build_result_summary(page: Control) -> void:
 	market_place(panel, rows, Rect2(60, 79, 752, 394))
 	var danger: int = run["danger"]
 	var entries := [
-		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [Data.WAVES if won else run["wave"], Data.WAVES], market_texture("hud/end_skull")],
+		["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "%d / %d" % [active_rounds_total() if won else run["wave"], active_rounds_total()], market_texture("hud/end_skull")],
 		["ZOMBIS ELIMINADOS", str(run["kills"]), stat_icon("dmg")],
 		["MONEDAS GANADAS", str(run["coins_earned"]), market_texture("hud/coin")],
 		["NIVEL FINAL", str(run["level"]), stat_icon("xp_gain")],
@@ -4855,7 +5267,7 @@ func build_result_summary(page: Control) -> void:
 
 func show_flat_result() -> void:
 	var vb := make_overlay()
-	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % Data.WAVES) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
+	add_label(vb, ("🏆 ¡Ganaste! Sobreviviste las %d rondas" % active_rounds_total()) if won else ("💀 Te comieron en la ronda %d" % run["wave"]), 30)
 	add_label(vb, "Personaje: %s %s  /  %s" % [run["ch"]["emoji"], run["ch"]["name"], danger_text(run["danger"])])
 	add_label(vb, "Enemigos derrotados: %d" % run["kills"])
 	add_label(vb, "Monedas ganadas: %d   ·   Nivel: %d" % [run["coins_earned"], run["level"]])
@@ -4977,7 +5389,7 @@ func show_pause() -> void:
 
 
 func pause_summary() -> String:
-	return "%s  /  RONDA %02d  /  %s" % [run["ch"]["name"], run["wave"], danger_text(run["danger"])]
+	return "%s  /  RONDA %02d  /  %s  /  PTS %d" % [run["ch"]["name"], run["wave"], danger_text(run["danger"]), run["score"]]
 
 
 func pause_actions(textured: bool) -> Array:
@@ -4994,9 +5406,15 @@ func build_speed_buttons(speeds: HBoxContainer, textured: bool) -> void:
 		if textured:
 			skin_button(button)
 			button.add_theme_font_size_override("font_size", 28)
-			var active := market_flat(Color("e8b95e"), Color("795c34"), 4)
+			var active := shop_style("gold_button")
+			# The full-size gold endcaps would consume this entire 121 px button.
+			# Preserve the corners but scale the artwork around the speed label.
+			active.set_texture_margin(SIDE_LEFT, 16)
+			active.set_texture_margin(SIDE_RIGHT, 16)
+			var active_hover := active.duplicate() as StyleBoxTexture
+			active_hover.modulate_color = Color(1.15, 1.12, 1.05)
 			button.add_theme_stylebox_override("pressed", active)
-			button.add_theme_stylebox_override("hover_pressed", active)
+			button.add_theme_stylebox_override("hover_pressed", active_hover)
 			button.add_theme_color_override("font_pressed_color", MARKET_INK)
 			button.add_theme_color_override("font_hover_pressed_color", MARKET_INK)
 		button.custom_minimum_size = Vector2(121, 60) if textured else Vector2(60, 36)
@@ -5020,7 +5438,7 @@ func show_market_pause(bg: Control) -> void:
 	var body := Control.new()
 	panel.add_child(body)
 	screen_ribbon(page, "PAUSA", Rect2(655, 71, 610, 222), 104, true)
-	market_label(body, pause_summary(), Rect2(41, 36, 1584, 48), 29, MARKET_GOLD).name = "RunSummary"
+	market_label(body, pause_summary(), Rect2(41, 66, 1584, 43), 29, MARKET_GOLD).name = "RunSummary"
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override("separation", 18)
 	market_place(body, actions, Rect2(78, 126, 432, 0))
@@ -5092,12 +5510,25 @@ func _notification(what: int) -> void:
 
 const ESCAPE_BACK_BUTTONS := {
 	"select_character": "Back", "select_weapon": "Back", "select_danger": "Back",
+	"select_mode": "Back", "stats_summary": "StatsBack", "stats_details": "StatsBack",
 	"options": "CloseOptions", "help": "CloseHelp",
 }
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
+	var key_press: bool = event is InputEventKey and event.pressed and not event.echo
+	if state == "intro" and (key_press or (event is InputEventMouseButton and event.pressed
+			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE])):
+		get_viewport().set_input_as_handled()
+		show_menu()
+		return
+	if not key_press:
+		return
+	if not binding_action.is_empty() and (state == "options" or options_from_pause):
+		get_viewport().set_input_as_handled()
+		if event.keycode == KEY_ESCAPE or bindings.set_key(binding_action, event.keycode):
+			binding_action = &""
+			refresh_binding_caps()
 		return
 	if event.keycode == KEY_F11:
 		set_fullscreen(not settings["fullscreen"])
@@ -5140,7 +5571,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif state == "levelup" and event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			if choose_upgrade(event.keycode - KEY_1):
 				get_viewport().set_input_as_handled()
-		elif not options_from_pause and (event.keycode == KEY_P or event.keycode == KEY_ESCAPE) and state == "wave":
+		elif not options_from_pause and event.is_action_pressed(&"pause") and state == "wave":
 			set_run_paused(not paused)
 			get_viewport().set_input_as_handled()
 
@@ -5185,7 +5616,7 @@ func advance_banner(dt: float) -> void:
 	if banner_time >= BANNER_DURATION:
 		if boss_banner_pending:
 			boss_banner_pending = false
-			show_banner("¡JEFE!: %s" % Data.BOSSES[run["boss"]]["name"], Color("ff957b"))
+			show_banner("¡JEFE!: %s" % Data.BOSSES[current_boss_id()]["name"], Color("ff957b"))
 			if DisplayServer.get_name() != "headless":
 				run["shake"] = SHAKE_TIME
 		else:
@@ -5373,7 +5804,7 @@ func world_transform() -> Transform2D:
 
 
 func hud_transform() -> Transform2D:
-	return Transform2D(0.0, Vector2.ONE * UI_SCALE, 0.0, Vector2.ZERO)
+	return Transform2D.IDENTITY
 
 
 func draw_world_local(at := Vector2.ZERO, angle := 0.0, scale := Vector2.ONE) -> void:
@@ -5424,32 +5855,15 @@ func hud_bar(rect: Rect2, fill: float, color: Color) -> void:
 	draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(fill, 0.0, 1.0), rect.size.y)), color)
 
 
-# Slide a screen-space HUD group inward if it would hide the player at a clamped edge.
-func draw_hud_group(bounds: Rect2, inward: float) -> void:
-	var projection := hud_transform()
-	var player_at: Vector2 = projection.affine_inverse() * (world_draw_base * run["p"]["pos"])
-	if settings.get("view") != "full" and bounds.grow(34.0).has_point(player_at):
-		projection = projection.translated_local(Vector2(inward, 0))
-	draw_set_transform_matrix(projection)
-
-
 func load_hud_art(folder := HUD_FOLDER) -> void:
 	hud_art.clear()
-	hud_slices.clear()
 	for stem in HUD_PIECES:
 		var path := folder.path_join(String(stem) + ".png")
-		var image := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
-		if image == null:
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		if texture == null:
 			hud_art.clear()
 			return
-		hud_art[stem] = image
-	for stem in Data.HUD_MARGINS:
-		var style := StyleBoxTexture.new()
-		var margins: Vector4i = Data.HUD_MARGINS[stem]
-		style.texture = hud_art[stem]
-		for side in 4:
-			style.set_texture_margin(side, margins[side])
-		hud_slices[stem] = style
+		hud_art[stem] = texture
 
 
 func hud_uses_textures() -> bool:
@@ -5464,10 +5878,6 @@ func hud_ribbon_text(wave: int) -> String:
 	return "RONDA %d" % wave
 
 
-func hud_danger_text() -> String:
-	return danger_text(run["danger"])
-
-
 func hud_countdown_text(seconds: float) -> String:
 	return "JEFE" if is_inf(seconds) else str(maxi(0, ceili(seconds)))
 
@@ -5480,39 +5890,32 @@ func hud_progress_state(node: int, wave: int) -> int:
 	return 1 if node == wave else (2 if node < wave else 0)
 
 
-func hud_bounds(part: StringName, viewport: Vector2, player_at := Vector2.INF,
-		boss_visible := true) -> Rect2:
+# Layout uses only the screen's base canvas; window stretching is handled by Godot.
+func hud_bounds(part: StringName, viewport: Vector2) -> Rect2:
 	var scale := minf(viewport.x / Data.W, viewport.y / Data.H)
-	var right := viewport.x / scale - 24.0
-	var vitals := Rect2(24, 24, 480, 200)
-	var round_panel := Rect2(right - 372, 20, 300, 190)
-	var boss_panel := Rect2(round_panel.position.x, round_panel.end.y + 6.0, 300, 66)
-	var rail := Rect2(right - 56, 24, 56, 216)
-	var player := player_at / scale
-	const CLEARANCE := 62.0
-	# Clear the player's whole safety radius, even at the inner edge of the trigger.
-	const SHIFT_GAP := CLEARANCE * 2.0
+	var right := viewport.x / scale - 18.0
 	var rect: Rect2
 	match part:
-		&"vitals":
-			rect = vitals
-			if rect.grow(CLEARANCE).has_point(player):
-				rect.position.x += rect.size.x + SHIFT_GAP
-		&"rail":
-			rect = rail
-			if rect.grow(CLEARANCE).has_point(player):
-				rect.position.y += rect.size.y + SHIFT_GAP
-		_:
-			rect = boss_panel if part == &"boss" else round_panel
-			var group := round_panel.merge(boss_panel) if boss_visible else round_panel
-			if group.grow(CLEARANCE).has_point(player):
-				rect.position.x -= rect.size.x + SHIFT_GAP
-	return Rect2(rect.position * scale, rect.size * scale)
+		&"vitals": rect = Rect2(18, 18, 258, 104)
+		&"round": rect = Rect2(right - 157, 18, 130, 74)
+		&"boss": rect = Rect2(right - 257, 98, 230, 46)
+		&"rail": rect = Rect2(right - 18, 18, 18, 18 + (active_rounds_total() - 1) * hud_rail_pitch())
+	var bounds := Rect2(rect.position * scale, rect.size * scale)
+	if audit_hud_positions:
+		hud_screen_bounds[part] = get_screen_transform() * bounds
+	return bounds
 
 
+func hud_rail_pitch() -> float:
+	return 12.0 if active_rounds_total() == Data.MODES["short"] else 9.0
+
+
+var audit_hud_positions := false
+var hud_screen_bounds := {}
 var audit_hud_text := false
 var hud_text_overflows := PackedStringArray()
 var hud_text_count := 0
+var hud_captions := PackedStringArray()
 
 
 func record_hud_text(caption: String, width: float, available: float) -> void:
@@ -5523,13 +5926,13 @@ func record_hud_text(caption: String, width: float, available: float) -> void:
 
 
 func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font,
-		align := HORIZONTAL_ALIGNMENT_CENTER, shrink := true) -> void:
+		align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
 	if caption.is_empty():
 		return
+	if audit_hud_text:
+		hud_captions.append(caption)
 	var width := face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
 	if width > area.size.x:
-		if not shrink:
-			return
 		points = fit_font_size(caption, area.size.x, points, 1, face)
 	record_hud_text(caption, face.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x, area.size.x)
 	var baseline := Vector2(area.position.x, area.get_center().y
@@ -5539,187 +5942,91 @@ func hud_text(area: Rect2, caption: String, points: int, tint: Color, face: Font
 	draw_string(face, baseline, caption, align, area.size.x, points, tint)
 
 
-func draw_framed_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> Rect2:
-	# Scale the source caps uniformly, then stretch only the middle via the cached slice.
-	var frame: Texture2D = hud_art[&"bar_frame"]
-	var scale := rect.size.y / frame.get_height()
-	draw_set_transform_matrix(Transform2D(0.0, Vector2.ONE * scale, 0.0, rect.position))
-	draw_style_box(hud_slices[&"bar_frame"], Rect2(Vector2.ZERO, rect.size / scale))
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-	var source: Rect2 = Data.HUD_AREAS["bar_frame"]
-	var inset := source.position * scale
-	var right := (frame.get_width() - source.end.x) * scale
-	var trough := Rect2(rect.position + inset, Vector2(rect.size.x - inset.x - right, source.size.y * scale))
-	var filled := Rect2(trough.position, Vector2(hud_fill_width(trough.size.x, value, maximum), trough.size.y))
-	if filled.size.x > 0.0:
-		draw_rect(filled, tint)
-		draw_rect(Rect2(filled.position, Vector2(filled.size.x, filled.size.y * 0.14)), tint.lightened(0.24))
-	return trough
+var hud_backing := market_flat(Color(0.045, 0.075, 0.07, 0.70), Color.TRANSPARENT, 0)
 
 
-func draw_textured_hud() -> void:
-	var viewport := Vector2(Data.W, Data.H)
-	var player_at: Vector2 = Vector2.INF if settings.get("view") == "full" else world_draw_base * run["p"]["pos"]
-	var boss: Dictionary
-	for enemy in run["enemies"]:
-		if enemy.has("ai") and enemy["hp"] > 0.0:
-			boss = enemy
-			break
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-	var vitals := hud_bounds(&"vitals", viewport, player_at)
-	var origin := vitals.position
-	draw_style_box(hud_slices[&"health_panel"], vitals)
-	draw_texture_rect(hud_art[&"heart"], Rect2(origin + Vector2(25, 22), Vector2(42, 42)), false)
-	var maximum := max_hp()
-	var hp := clampf(run["p"]["hp"], 0.0, maximum)
-	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
-	var health := draw_framed_hud_bar(Rect2(origin + Vector2(74, 18), Vector2(382, 53)),
-		hp, maximum, Color("bd3438").lightened(flash * 0.35))
-	hud_text(health, "%d/%d" % [ceili(hp), roundi(maximum)], 27, MARKET_CREAM, hud_bold)
-
-	var level: int = run["level"]
-	var xp: float = run["xp"]
-	var target := Data.xp_to_next(level)
-	var plate := Rect2(origin + Vector2(24, 77), Vector2(144, 48))
-	var experience := draw_framed_hud_bar(Rect2(origin + Vector2(164, 83), Vector2(292, 36)),
-		xp, target, Color("278a80"))
-	draw_texture_rect(hud_art[&"level_badge"], plate, false)
-	var level_start: float = Data.HUD_AREAS["level_badge"].end.x + 5.0
-	hud_text(Rect2(plate.position + Vector2(level_start, 0), Vector2(plate.size.x - level_start - 8, plate.size.y)),
-		"LV. %d" % level, 23, MARKET_CREAM, hud_bold)
-	experience.position.x += 12.0
-	experience.size.x -= 12.0
-	hud_text(experience, "%d/%d XP" % [floori(xp), target], 16, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_CENTER, false)
-
-	draw_line(origin + Vector2(29, 133), origin + Vector2(451, 133), Color(HUD_GOLD, 0.34), 1.0)
-	draw_texture_rect(hud_art[&"coin"], Rect2(origin + Vector2(27, 143), Vector2(35, 35)), false)
-	var coins := str(run["coins"])
-	var coin_width := minf(128.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 29).x)
-	hud_text(Rect2(origin + Vector2(69, 143), Vector2(coin_width, 35)), coins, 29, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
-	var reserve_x := 69.0 + coin_width + 10.0
-	hud_text(Rect2(origin + Vector2(reserve_x, 146), Vector2(308.0 - reserve_x, 30)),
-		hud_reserve_text(run["coin_reserve"]), 18, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
-	hud_text(Rect2(origin + Vector2(317, 146), Vector2(131, 30)), "PTS %d" % run["score"],
-		17, HUD_MUTED, hud_bold, HORIZONTAL_ALIGNMENT_RIGHT)
-
-	var wave: int = run["wave"]
-	var round_group := hud_bounds(&"round", viewport, player_at, not boss.is_empty())
-	var panel := Rect2(round_group.position + Vector2(0, 10), Vector2(300, 180))
-	var ribbon := Rect2(round_group.position + Vector2(26, 0), Vector2(248, 80))
-	draw_style_box(hud_slices[&"round_panel"], panel)
-	draw_texture_rect(hud_art[&"round_ribbon"], ribbon, false)
-	var ribbon_text: Rect2 = Data.HUD_AREAS["round_ribbon"]
-	ribbon_text.position += ribbon.position
-	hud_text(ribbon_text, hud_ribbon_text(wave), 33, MARKET_CREAM, display_font)
-	var clock: Rect2 = Data.HUD_AREAS["round_panel"]
-	clock.position += panel.position
-	clock.size.y -= 21.0
-	var countdown := hud_countdown_text(run["time_left"])
-	hud_text(clock, countdown, 66 if countdown == "JEFE" else 86, HUD_GOLD, display_font)
-	hud_text(Rect2(clock.position + Vector2(0, clock.size.y), Vector2(clock.size.x, 24)),
-		hud_danger_text(), 18, HUD_MUTED, hud_bold)
-	if not boss.is_empty():
-		var boss_panel := hud_bounds(&"boss", viewport, player_at)
-		var enraged := boss_enraged(boss)
-		var caption: String = boss["t"]["name"]
-		hud_text(Rect2(boss_panel.position, Vector2(300, 30)), caption + (" · FURIA" if enraged else ""),
-			23, Color("ff957b") if enraged else MARKET_CREAM, hud_bold)
-		draw_framed_hud_bar(Rect2(boss_panel.position + Vector2(8, 31), Vector2(284, 28)),
-			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
-
-	var rail := hud_bounds(&"rail", viewport, player_at)
-	draw_style_box(hud_slices[&"chain_panel"], rail)
-	var at := rail.position + Vector2(28, 20)
-	for i in range(1, Data.WAVES + 1):
-		var progress := hud_progress_state(i, wave)
-		var node: Texture2D = hud_art[&"empty_node" if progress == 0 else &"filled_node"]
-		# Rebalance each short tile for legibility: more room for the medallion,
-		# less for the links, which still meet the next tile edge-to-edge.
-		draw_texture_rect_region(node, Rect2(at - Vector2(6, 6), Vector2(12, 12)), Rect2(22, 23, 52, 50))
-		draw_texture_rect_region(node, Rect2(at - Vector2(2, 8), Vector2(4, 2)), Rect2(40, 0, 16, 23))
-		draw_texture_rect_region(node, Rect2(at + Vector2(-2, 6), Vector2(4, 2)), Rect2(40, 73, 16, 23))
-		if progress == 1:
-			var pulse := 0.45 + sin(Time.get_ticks_msec() * 0.006) * 0.23
-			draw_circle(at, 6.4, Color(HUD_GOLD, pulse), false, 1.1, true)
-		at.y += 16.0
-	draw_texture_rect(hud_art[&"end_skull"], Rect2(at - Vector2(10, 6), Vector2(20, 20)), false)
-	hud_text(Rect2(at + Vector2(-21, 15), Vector2(42, 13)), "FINAL", 12, HUD_GOLD, hud_bold)
+func draw_compact_hud_bar(rect: Rect2, value: float, maximum: float, tint: Color) -> void:
+	draw_rect(rect, Color("26332f"))
+	var fill := hud_fill_width(rect.size.x, value, maximum)
+	if fill > 0.0:
+		draw_rect(Rect2(rect.position, Vector2(fill, rect.size.y)), tint)
 
 
 func draw_hud() -> void:
-	if hud_uses_textures():
-		draw_textured_hud()
+	var viewport := Vector2(Data.W, Data.H)
+	var vitals := hud_bounds(&"vitals", viewport)
+	var origin := vitals.position
+	draw_style_box(hud_backing, vitals)
+	var use_art := hud_uses_textures()
+	if use_art:
+		draw_texture_rect(hud_art[&"heart"], Rect2(origin + Vector2(10, 10), Vector2(26, 26)), false)
+		draw_texture_rect(hud_art[&"coin"], Rect2(origin + Vector2(10, 73), Vector2(24, 24)), false)
 	else:
-		draw_legacy_hud()
+		draw_circle(origin + Vector2(22, 85), 9, HUD_GOLD, true, -1.0, true)
+		hud_text(Rect2(origin + Vector2(9, 10), Vector2(26, 26)), "+", 22, Color("f78578"), hud_bold)
+	var maximum := max_hp()
+	var hp := clampf(run["p"]["hp"], 0.0, maximum)
+	var flash := clampf((run["p"]["inv"] - 0.36) / 0.14, 0.0, 1.0)
+	var health := Rect2(origin + Vector2(44, 11), Vector2(202, 25))
+	draw_compact_hud_bar(health, hp, maximum, Color("ad3542").lightened(flash * 0.35))
+	hud_text(health, "%d/%d" % [ceili(hp), roundi(maximum)], 19, MARKET_CREAM, hud_bold)
 
-
-func legacy_hud_text(key: String, at: Vector2, caption: String, points: int,
-		color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_CENTER) -> void:
-	var width: float = Data.LEGACY_HUD_TEXT_WIDTHS[key]
-	txt(at, caption, points, color, align, 0, width)
-
-
-func draw_legacy_hud() -> void:
-	var reserve: int = run["coin_reserve"]
-	var reserve_height := 18.0 if reserve > 0 else 0.0
-	var vitals := Rect2(9, 10, 140, 118 + reserve_height)
-	draw_hud_group(vitals, 185.0)
-	var panel_alpha := 1.0 if settings.get("view") == "full" else 0.80
-	var hp: float = clampf(run["p"]["hp"], 0.0, max_hp())
-	draw_rect(vitals, Color(Color("101b18"), panel_alpha))
-	draw_line(Vector2(9, 10), Vector2(149, 10), HUD_GOLD, 2)
-	hud_bar(Rect2(16, 19, 126, 22), hp / max_hp(), Color("903c47"))
-	legacy_hud_text("health", Vector2(79, 29), "%d / %d" % [ceili(hp), roundi(max_hp())], 15)
 	var xp := xp_hud_data()
-	hud_bar(Rect2(16, 48, 126, 17), xp["fill"], Color("318d78"))
-	legacy_hud_text("xp", Vector2(79, 56), "LV.%d · %d/%d XP" % [xp["level"], floori(xp["xp"]), xp["target"]], 13)
-	var coin := Vector2(25, 87)
-	draw_circle(coin, 9, Color("ba803c"), true, -1.0, true)
-	draw_circle(coin, 6.4, HUD_GOLD, false, 1.5, true)
-	draw_line(coin - Vector2(0, 3), coin + Vector2(0, 3), HUD_GOLD, 2)
-	legacy_hud_text("wallet", Vector2(42, 86), str(run["coins"]), 20, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	if reserve > 0:
-		legacy_hud_text("wallet", Vector2(42, 105), "x2: %d" % reserve, 14, HUD_GOLD, HORIZONTAL_ALIGNMENT_LEFT)
-	legacy_hud_text("score", Vector2(17, 111 + reserve_height), "PTS  %d" % run["score"], 12, HUD_MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	var experience := Rect2(origin + Vector2(89, 44), Vector2(157, 18))
+	draw_compact_hud_bar(experience, xp["xp"], xp["target"], Color("278a80"))
+	hud_text(Rect2(origin + Vector2(12, 44), Vector2(69, 18)), "LV. %d" % xp["level"],
+		18, MARKET_CREAM, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	hud_text(experience, "%d/%d XP" % [floori(xp["xp"]), xp["target"]], 15, MARKET_CREAM, hud_bold)
 
-	var middle := UI_SIZE.x - 79.0
-	draw_hud_group(Rect2(middle - 70, 10, 140, 147), -185.0)
-	var timer := Rect2(middle - 70, 10, 140, 79)
-	draw_rect(timer, Color(Color("101b18"), panel_alpha))
-	draw_line(Vector2(middle - 70, 10), Vector2(middle + 70, 10), HUD_GOLD, 2)
-	legacy_hud_text("round", Vector2(middle, 25), "RONDA %d" % run["wave"], 18, HUD_GOLD)
-	legacy_hud_text("round", Vector2(middle, 51), "JEFE" if is_inf(run["time_left"]) else str(maxi(0, ceili(run["time_left"]))), 38)
-	legacy_hud_text("round", Vector2(middle, 78), hud_danger_text(), 14, HUD_MUTED)
-	for e in run["enemies"]:
-		if e.has("ai") and e["hp"] > 0.0:
-			var color := Color("f78578") if boss_enraged(e) else Color("c35264")
-			var caption: String = e["t"]["name"]
-			var boss_panel := Rect2(middle - 70, 98, 140, 59)
-			draw_rect(boss_panel, Color(Color("21161b"), panel_alpha))
-			legacy_hud_text("round", Vector2(middle, 109), caption, 14, Color("ffe0c3"))
-			if boss_enraged(e):
-				legacy_hud_text("round", Vector2(middle, 128), "FURIA", 12, Color("ff957b"))
-			hud_bar(Rect2(middle - 61, 140, 122, 8), e["hp"] / e["max_hp"], color)
-			break
+	var coins := str(run["coins"])
+	var coin_width := minf(100.0, hud_bold.get_string_size(coins, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x)
+	hud_text(Rect2(origin + Vector2(41, 73), Vector2(coin_width, 24)), coins, 22, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
+	var reserve_x := 41.0 + coin_width + 10.0
+	hud_text(Rect2(origin + Vector2(reserve_x, 73), Vector2(246.0 - reserve_x, 24)),
+		hud_reserve_text(run["coin_reserve"]), 16, HUD_GOLD, hud_bold, HORIZONTAL_ALIGNMENT_LEFT)
 
-	var first := Vector2(middle, 200)
-	var rail := Rect2(first - Vector2(12, 13), Vector2(24, 305))
-	draw_hud_group(rail, -65.0)
-	draw_rect(rail, Color(Color("101917"), panel_alpha))
-	draw_line(first, first + Vector2(0, 279), Color("52655b"), 2)
-	for round_index in range(1, Data.WAVES + 1):
-		var at := first + Vector2(0, (round_index - 1) * 31)
-		var active: bool = round_index == run["wave"]
-		var color := HUD_GOLD if active else (HUD_MUTED if round_index < run["wave"] else Color("52655b"))
-		draw_circle(at, 9 if active else 7, Color("101917"), true, -1.0, true)
-		if round_index == Data.WAVES:
-			# Small custom skull insignia for the boss round.
-			draw_circle(at - Vector2(0, 1), 5.5, color, true, -1.0, true)
-			draw_rect(Rect2(at + Vector2(-3, 2), Vector2(6, 4)), color)
-			for x in [-2, 2]:
-				draw_circle(at + Vector2(x, -1), 1.3, Color("101917"))
+	var wave: int = run["wave"]
+	var round_panel := hud_bounds(&"round", viewport)
+	draw_style_box(hud_backing, round_panel)
+	hud_text(Rect2(round_panel.position + Vector2(6, 5), Vector2(118, 24)),
+		hud_ribbon_text(wave), 22, MARKET_CREAM, display_font)
+	var countdown := hud_countdown_text(run["time_left"])
+	hud_text(Rect2(round_panel.position + Vector2(6, 28), Vector2(118, 39)), countdown,
+		32 if countdown == "JEFE" else 38, HUD_GOLD, display_font)
+
+	for boss in run["enemies"]:
+		if not boss.has("ai") or boss["hp"] <= 0.0:
+			continue
+		var boss_panel := hud_bounds(&"boss", viewport)
+		draw_style_box(hud_backing, boss_panel)
+		var enraged := boss_enraged(boss)
+		var caption: String = boss["t"]["name"]
+		hud_text(Rect2(boss_panel.position + Vector2(7, 2), Vector2(216, 26)),
+			caption + (" · FURIA" if enraged else ""), 18, Color("ff957b") if enraged else MARKET_CREAM, hud_bold)
+		draw_compact_hud_bar(Rect2(boss_panel.position + Vector2(9, 31), Vector2(212, 8)),
+			boss["hp"], boss["max_hp"], Color("f78578") if enraged else Color("c35264"))
+		break
+
+	var rail := hud_bounds(&"rail", viewport)
+	draw_style_box(hud_backing, rail)
+	var at := rail.position + Vector2(9, 9)
+	draw_line(at, Vector2(at.x, rail.end.y - 9), Color("7e7968"), 1.0, true)
+	var total := active_rounds_total()
+	for i in range(1, total + 1):
+		var progress := hud_progress_state(i, wave)
+		var tint := HUD_GOLD if progress == 1 else (Color("c3a774") if progress == 2 else Color("8c968d"))
+		if Data.wave_untimed(i, total):
+			draw_hud_boss_marker(at, tint)
 		else:
-			draw_circle(at, 5 if active else 3.5, color, true, -1.0, true)
+			draw_circle(at, 3.6 if progress == 1 else 2.6, tint, true, -1.0, true)
+		at.y += hud_rail_pitch()
+
+
+func draw_hud_boss_marker(at: Vector2, tint: Color) -> void:
+	draw_circle(at - Vector2(0, 0.7), 3.8, tint, true, -1.0, true)
+	draw_rect(Rect2(at + Vector2(-2.3, 1), Vector2(4.6, 2.8)), tint)
+	for x in [-1.4, 1.4]:
+		draw_circle(at + Vector2(x, -0.6), 0.9, Color("101917"), true, -1.0, true)
 
 
 func draw_weapon_icon(w: Dictionary, pos: Vector2, facing: float, size: float, flip := false) -> void:
@@ -6057,6 +6364,7 @@ func _draw() -> void:
 	if audit_hud_text:
 		hud_text_overflows.clear()
 		hud_text_count = 0
+		hud_captions.clear()
 	draw_wave_backdrop()
 	world_draw_base = world_transform()
 	draw_world_local()

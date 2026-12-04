@@ -240,15 +240,17 @@ No vocals, no lyrics, no spoken dialogue, no cheerful cartoon music, no generic 
 ```
 
 ## 1. Introducción → `music_intro.ogg` (≈45 s, una vez)
+**Referencia de estilo (decisión del usuario):** el lobby de Forza Horizon 5, «Encanto» de Urbandawn: electrónica cálida y de ritmo medio, con guitarra y percusión latinas, pads suaves, ambiente de verano y de fiesta de noche. Escúchala como guía de ambiente, no como melodía a copiar: los prompts describen el estilo con palabras y no nombran a ningún artista (los generadores no los admiten o los ignoran). La introducción y el lobby son la misma canción dividida, a **100 BPM en La menor**.
 ```text
-Short: slow-building cinematic intro, 96 BPM, soft nylon guitar and distant brass drone, deep heartbeat bass drum entering gradually, instrumental.
-A 45-second instrumental intro for a dark Mexican street-food zombie survival game. It starts almost silent and atmospheric: a lone muted nylon guitar note, a low brass drone, wind and faint crowd murmur in a night market. Every 8 bars a new layer enters: hand percussion, a deep guitarrón bass line, then a restrained minor-key trumpet motif. No loud hit at the start. It ends exactly on the downbeat of a steady groove at 96 BPM in A minor, ready to continue into a lobby loop. No vocals.
+Short: warm Latin electronic downtempo intro, 100 BPM, A minor, soft pads, nylon guitar plucks, light hand percussion fading in, atmospheric, instrumental.
+A 45-second instrumental intro in a warm Mexican-flavored electronic downtempo style, for a game main menu at night. It begins with a soft airy pad and a distant crowd-and-breeze texture, then a gently plucked nylon guitar motif enters, followed by light hand percussion, shakers and a mellow sub bass that grows every 8 bars. A subtle marimba shimmer and a vinyl-like warmth. Hopeful, a little mysterious, relaxed and cool, never aggressive. It ends exactly on the downbeat of a steady groove at 100 BPM in A minor, ready to continue into a lobby loop. No vocals, no sudden loud hits.
 ```
 
 ## 2. Lobby → `music_lobby.ogg` (bucle, ≈2 min)
+Mismo estilo de referencia (lobby de Forza Horizon 5, «Encanto»): groove tranquilo y cálido que invita a quedarse en el menú.
 ```text
-Short: dark mariachi-noir lobby loop, 96 BPM, A minor, steady groove, nylon guitar, guitarrón, hand percussion, muted trumpet, instrumental.
-A 2-minute seamless instrumental loop that continues from a slow-building intro at 96 BPM in A minor. A steady, confident groove with fingerpicked nylon guitar, deep guitarrón bass, congas and a light shaker, and a recurring muted-trumpet melody that evolves every 16 bars (subtle variations in instrumentation so it never feels repetitive over several minutes). Warm but dark, inviting, never aggressive. The last bar leads naturally back to the first bar. No vocals, no fade-out.
+Short: warm Latin electronic chill groove, 100 BPM, A minor, nylon guitar, marimba, mellow bass, congas and shakers, soft pads, instrumental loop.
+A 2-minute seamless instrumental loop that continues from a slow-building intro at 100 BPM in A minor. A confident, sunny-at-night Latin electronic groove: a deep rounded bass line, crisp but soft electronic drums with congas, shakers and finger snaps, a fingerpicked nylon guitar riff, a bright marimba melody, warm analog pads and occasional light trumpet or flute accents. The arrangement evolves every 16 bars (an instrument drops out, a new counter-melody appears) so it never feels repetitive over several minutes. Chill, stylish, festive without being loud. The last bar leads naturally back to the first bar. No vocals, no fade-out.
 ```
 
 ## 3. Selección de modo → `music_select_mode.ogg` (≈60 s)

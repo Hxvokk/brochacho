@@ -16,7 +16,7 @@
 - **Cómo se juega:** el jugador solo se mueve; las armas apuntan al enemigo más cercano y atacan solas.
 - **Experiencia buscada:** partidas cortas (unos 5 min), con decisiones de construcción de personaje tanto al subir de nivel como en la tienda.
 - **Historia:** una plaga zombi invadió la ciudad. El Taco al Pastor y sus compañeros, guerreros de la comida callejera, resisten hasta que aparece el Zombi Carnicero.
-- **Menú y opciones:** JUGAR (enfocado al entrar), CÓMO JUGAR, OPCIONES y SALIR, con una placa de mejor puntuación. Estética de mercado nocturno, papel picado, marco de lotería y controles dorados sobre verde petróleo y papel crema.
+- **Portada y menú:** la portada se muestra una vez por inicio del juego; cualquier tecla o clic continúa al menú. El menú ofrece JUGAR (enfocado al entrar), CÓMO JUGAR, OPCIONES, ESTADÍSTICAS y SALIR, con una placa de mejor puntuación. `python tools/ui/prepare_ui.py --frontend` prepara el arte; `godot --path . --script res://tests/shot.gd -- --frontend` captura y audita las nueve pantallas a 1080p y 720p.
 - **Tienda:** cabecera de mercado, cartas de pergamino por rareza, precios dorados y ranuras visibles. `python tools/ui/prepare_ui.py --shop` genera las 19 piezas; si falta alguna, se conserva la interfaz plana. Usa `tests/shot.gd -- --shop` para capturar la tienda completa a 1080p y 720p.
 - **Cómo jugar y Pausa:** seis instrucciones ilustradas y una pausa con columnas de acciones, armas y estadísticas. `python tools/ui/prepare_ui.py --screens` genera los iconos; `tests/shot.gd -- --ui` captura ambas pantallas a 1080p y 720p.
 - **Listones e iconos de armas:** los títulos siguen la curva del listón. Las vistas grandes usan iconos de 256×256 con mipmaps (`python -B tools/icons/export_weapon_icons.py --hires`); las pequeñas conservan los de 96×96.
@@ -52,8 +52,10 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 **Escenario:** arena de 2000×1500 unidades, con una diagonal de 2500. A 1920×1080 la cámara sigue al jugador a escala 1:1 sin mostrar fuera del marco. En Opciones (también desde pausa), `view` guarda «Seguir al jugador» (`follow`, predeterminado) o «Mapa completo» (`full`, ajuste original de ≈1326×995 px con HUD a los lados). Tiene un borde de piedra y una viñeta; las variantes del suelo se dibujan en cuatro piezas reflejadas. Si no hay variantes, se usa `assets/backgrounds/ground.png` o el suelo procedural.
 
 ## 3. Reglas y Mecánicas
-- **Objetivo del jugador:** sobrevivir las 10 rondas.
-- **Ganar:** derrotar al jefe de la ronda 10. **Perder:** que la vida llegue a 0.
+- **Objetivo del jugador:** sobrevivir las 10 rondas de forma predeterminada (`short`). `main.set_mode("standard")` configura la próxima partida para 20 rondas, sin selector por ahora.
+- **Ganar:** derrotar al jefe de la última ronda. En `standard`, hay dos jefes distintos en las rondas 10 y 20, ambas sin cronómetro; después del primero la partida continúa. En Picante 4 y 5, el jefe intermedio trae 3 y 5 escoltas extra, respectivamente. **Perder:** que la vida llegue a 0.
+- **Balance de `standard`:** la curva de vida se estira a 20 rondas y añade un bono cuadrático de hasta 0,25 veces la vida base. Los precios, la XP y el crecimiento de recolección se ajustan a la duración. La barra de progreso muestra 20 nodos; el modo corto conserva su balance original.
+- **Estadísticas persistentes:** `main.stats.snapshot()` devuelve una copia de los totales, bajas por enemigo y récords en `user://stats.json`. El tiempo refleja la simulación activa de combate; la distancia mide píxeles recorridos. Se guarda al cerrar una ronda, ganar, perder y salir. Un archivo ausente o ilegible se trata como vacío. Abre **Estadísticas** en el menú para ver los totales. La primera fila abre el desglose por enemigo: cada barra es relativa al enemigo con más bajas; el total se muestra aparte.
 - **Rondas:** las primeras nueve duran 60 s; la ronda 10 termina al derrotar al jefe. Los refuerzos normales se eligen dentro de la arena, a 60 unidades o más del borde y entre 450 y 1000 del jugador; si no hay un punto válido se usa el más lejano. Una X roja pulsa durante 0,6 s antes de que aparezca cada enemigo. Las rondas cronometradas tienen un multiplicador de 2,75 en los lotes regulares, sin cambiar intervalos, hordas ni el límite del jefe. En la repetición de densidad con jugador invulnerable se ven 13 enemigos en ronda 1 a los 10 s, y 118 en ronda 5 y 119 en ronda 9 a los 30 s, en Picante 0. Al terminar la ronda se resuelven las mejoras y se abre la tienda o se muestra la victoria.
 - **Avisos de ronda:** «RONDA N» y «¡RONDA COMPLETADA!» aparecen brevemente sin interceptar controles. En la ronda 10, «¡JEFE!» se acompaña de una sacudida del campo de batalla.
 - **Escalado:** el intervalo base entre tandas baja de 0,84 a 0,498 s (en las rondas de 60 s se multiplica por 1,4 y las tandas por 2,75); desde la ronda 5 la tanda base sube de uno a dos enemigos. Los enemigos normales ganan un 18% de su vida base por ronda adicional y el daño de contacto sube un 4% de su valor base. Alrededor del segundo 1,5, las rondas 3, 6 y 9 lanzan hordas de 6, 9 y 12 enemigos extra respectivamente, con una breve tregua tras cada ráfaga. La ronda 10 suma 127 apariciones base en Picante 0, contando al jefe y sus escoltas; el Carnicero puede sumar refuerzos.
@@ -165,11 +167,12 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 
   | Pantalla | Grupo de pistas | Alternativa si falta |
   |---|---|---|
-  | Inicio y Cómo jugar | `music_lobby` | Silencio |
-  | Selección de modo (reservada; aún no hay pantalla) | `music_select_mode` | `music_select` |
+  | Menú, Cómo jugar y Estadísticas | `music_lobby` | Silencio |
+  | Selección de modo | `music_select_mode` | `music_select` |
   | Selección de personaje | `music_select_character` | `music_select` |
   | Selección de arma y Picante | `music_select_weapon` | `music_select` |
   | Selección: grupo compartido | `music_select` | Silencio |
+  | Portada inicial | `music_intro` | Silencio |
   | Pausa y Opciones | `music_menu` | Silencio |
   | Rondas normales | `music` | Silencio |
   | Zombi Carnicero | `music_boss_carnicero` | `music_boss` |
@@ -191,12 +194,14 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 | W A S D o flechas | Mover al personaje |
 | (automático) | Las armas apuntan al enemigo más cercano y atacan solas: barrido cuerpo a cuerpo o disparo con retroceso y destello |
 | P o Esc | Abrir la pausa o continuar durante una ronda |
-| Esc | Atrás en la selección, Opciones y Cómo jugar. No hace nada en el menú principal. Desde Opciones abiertas en pausa, vuelve a Pausa. |
+| Esc | Atrás en la selección, Estadísticas, Opciones y Cómo jugar. En Controles, cancela primero la captura de una tecla. No hace nada en el menú principal. Desde Opciones abiertas en pausa, vuelve a Pausa. |
 | F11 | Alternar el modo de pantalla completa |
-| Opciones (menú principal o pausa) | Ajustar Volumen general, Música y Efectos (0–100 %; 0 silencia), pantalla completa, resolución en ventana, vista de la arena y Rendimiento. Los cambios se aplican al instante y se guardan en `user://settings.cfg`. |
+| Opciones (menú principal o pausa) | **Sonido:** volumen general, música y efectos. **Video:** pantalla completa, resolución, FPS, VSync, sacudida y calidad de efectos. **Jugabilidad:** vista de la arena. Estos ajustes se aplican al instante y se guardan en `user://settings.cfg`. **Controles:** pulsa la tecla en pantalla y luego la nueva tecla; **Restablecer** recupera los valores originales. Solo hay un jugador; los cambios se guardan en `user://bindings.json`. |
 | Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
 
-El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus niveles relativos. Rendimiento permite activar o desactivar **VSync** (activado por defecto), limitar a **30, 60, 120 FPS** o **Sin límite** (sin tope del motor por defecto; VSync puede seguir limitando la presentación), y desactivar la **sacudida de pantalla** sin tocar la breve pausa de impacto.
+Los controles de movimiento y pausa del jugador usan `InputMap`. `main.bindings.set_key(acción, tecla)` cambia la tecla primaria y, si pertenece a otra acción, intercambia las dos teclas. `reset_defaults()` recupera WASD/flechas y Esc/P. Se guardan en `user://bindings.json`; Esc para volver y F11 para pantalla completa mantienen su función. En Controles se edita la tecla primaria; la alternativa se consulta al pasar el cursor sobre la tecla.
+
+El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus niveles relativos. La pestaña **Video** permite activar o desactivar **VSync** (activado por defecto), limitar a **30, 60, 120 FPS** o **Sin límite** (sin tope del motor por defecto; VSync puede seguir limitando la presentación), y desactivar la **sacudida de pantalla** sin tocar la breve pausa de impacto.
 
 | Calidad de efectos | Partículas | Estelas de proyectil | Piezas de confeti | Detalles de explosión y números de daño |
 |---|---:|---:|---:|---|
@@ -214,7 +219,7 @@ La deformación por impacto, los sprites de tajo y fogonazo, y el efecto princip
 ## 7. Manual de Ejecución
 1. Abrir Godot. En el Administrador de Proyectos pulsar **Importar**, elegir `project.godot` de la carpeta del juego y pulsar **Importar y editar**.
 2. Pulsar **F5** (o el botón ▶ arriba a la derecha).
-3. En el menú **BROCHACHO**, pulsa **Cómo jugar** para consultar los controles y las reglas, o **Jugar** para configurar la partida.
+3. Pulsa cualquier tecla o haz clic para entrar al menú. Consulta **Cómo jugar** o pulsa **Jugar**, elige **Corto** (10 rondas) o **Estándar** (20 rondas) y pulsa **Siguiente**.
 4. Escoge uno de los cinco personajes o pulsa **Al azar**. Pasa el cursor por un retrato para ver sus bonos y sus armas; pulsa **Continuar** para confirmar el personaje seleccionado.
 5. Escoge una de las ocho armas iniciales (o conserva la preseleccionada), revisa su ficha y pulsa **Continuar**.
 6. En **ELIGE TU PICANTE**, escoge uno de los seis niveles con el ratón, las flechas o el mando. Las teclas **0–5** eligen directamente. Pulsa **¡Empezar!** para iniciar la ronda 1. Cada paso tiene un botón **Atrás**.
@@ -224,7 +229,7 @@ La deformación por impacto, los sprites de tajo y fogonazo, y el efecto princip
 
 | # | Característica / mecánica | Resultado esperado |
 |---|---|---|
-| 1 | Menú y selección de partida | **Jugar** abre tres pasos con botón **Atrás**: personaje (5 retratos y **Al azar**), arma inicial y Picante. El menú también muestra la mejor puntuación, la ayuda y **Salir** |
+| 1 | Menú y selección de partida | **Jugar** abre cuatro pasos con botón **Atrás**: modo (Corto, 10 rondas; Estándar, 20), personaje (5 retratos y **Al azar**), arma inicial y Picante. El menú también muestra la mejor puntuación, la ayuda y **Salir** |
 | 2 | Movimiento con WASD/flechas | El personaje se mueve en 8 direcciones sin salir de la arena |
 | 3 | Ataque automático (40 armas; 8 por personaje) | Cada personaje empieza con una de sus ocho armas, elegida antes de la ronda 1; las armas apuntan al enemigo más cercano sin pulsar nada |
 | 4 | Enemigos que persiguen | Una X roja anuncia su aparición dentro de la arena antes de que persigan al jugador |
