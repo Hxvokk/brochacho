@@ -91,16 +91,16 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 - **Rareza de objetos:** común (gris claro), raro (azul), épico (morado) y legendario (naranja), con precios base de 15/30/50/80 monedas. Armas y objetos suben un 8 % del precio base por ronda. Las rondas posteriores y la suerte mejoran la frecuencia de rarezas superiores; para el cálculo la suerte se limita entre −25 % y +100 %.
 - **Estadísticas:** en tienda y pausa se consultan **Principal** (nivel, PS máximos, recuperación, daños, velocidad de ataque, crítico) y **Secundaria** (robo de vida, armadura, esquiva, velocidad, alcance de recolección, cosecha, recolección, experiencia y suerte). Verde indica positivo, rojo negativo y blanco neutro. **Esquiva** evita el daño sin activar invulnerabilidad, con un máximo del 60 % por golpe. Los bonos de clase se suman a los valores de estas pestañas; en pausa también se muestra el resumen de clases activas.
 
-**Clases de armas.** Cada arma tiene una clase. Se cuentan las ranuras equipadas: dos copias cuentan como dos, pero al combinarlas queda una. Con una sola arma no hay bono. Solo se aplica el mayor umbral alcanzado por clase; los umbrales no se acumulan.
+**Clases de armas.** Cada arma tiene una clase. Se cuentan las ranuras equipadas: dos copias cuentan como dos, pero al combinarlas queda una. Con una sola arma no hay bono. Solo se aplica el mayor umbral alcanzado por clase; los umbrales no se acumulan. Las fichas de tienda muestran el conteo de ranuras por clase (por ejemplo, `2/6`); en pausa solo aparecen las clases con bono activo. Ambas usan fichas oscuras con texto claro y el bono en dorado, con el icono de la estadística si está disponible. Para revisar las capturas a 720p, 1080p y 1260p: `godot --path . --script res://tests/shot.gd -- --weapon-classes`.
 
 | Clase | Estadística | 2 armas | 4 armas | 6 armas |
 |---|---|---:|---:|---:|
-| 🍴 Utensilios | Daño cuerpo a cuerpo | +6 % | +12 % | +20 % |
-| 🌶️ Picantes | Crítico | +4 % | +8 % | +12 % |
-| 🌮 Callejeras | Daño a distancia | +6 % | +12 % | +20 % |
-| 🔨 Pesadas | Armadura | +2 | +4 | +7 |
-| 🧀 Curativas | Regeneración | +1 PS/s | +2 PS/s | +3 PS/s |
-| ⚡ Veloces | Velocidad de ataque | +5 % | +10 % | +16 % |
+| Utensilios | Daño cuerpo a cuerpo | +6 % | +12 % | +20 % |
+| Picantes | Crítico | +4 % | +8 % | +12 % |
+| Callejeras | Daño a distancia | +6 % | +12 % | +20 % |
+| Pesadas | Armadura | +2 | +4 | +7 |
+| Curativas | Regeneración | +1 PS/s | +2 PS/s | +3 PS/s |
+| Veloces | Velocidad de ataque | +5 % | +10 % | +16 % |
 
 **Catálogo de mejoras de nivel** (valores de Mejorar I)
 
@@ -163,7 +163,7 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 - **Motor:** Godot Engine 4.7.2 estable (versión estándar, sin .NET).
 - **Lenguaje:** GDScript.
 - **Recursos gráficos:** sprites de personajes y enemigos generados con IA (ChatGPT) por el equipo, recortados y reducidos con `tools/sprites/prepare_sprites.py` (Python + Pillow). Las fichas doradas se dibujan por código. Los 40 iconos de armas se exportan con `tools/icons/export_weapon_icons.py`; si falta un PNG, el juego usa el emoji.
-- **Música** (bus Música): coloca las pistas en `assets/audio/music/` como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var8`. Godot las descubre al iniciar. Por nombre se prefiere OGG, luego MP3, luego WAV. El combate y los jefes eligen al azar al empezar cada ronda sin repetir el último archivo del mismo grupo si hay alternativas. Al cambiar de pista entre pantallas se hace un fundido; si la pista efectiva es la misma, no se reinicia.
+- **Música** (bus Música): coloca las pistas en `assets/audio/music/` como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var8`. Godot las descubre al iniciar. Por nombre se prefiere OGG, luego MP3, luego WAV. Cada grupo de música de combate, jefe, menú o selección usa su propia bolsa: se barajan todas las pistas disponibles y se usa cada una antes de volver a barajar. Si hay más de una pista, la primera de la bolsa nueva nunca es la última de la anterior. En combate y para los jefes se extrae una al empezar cada ronda; al entrar en el menú o la selección solo se extrae si no hay una pista que continuar o reanudar. Al cambiar de pista entre pantallas se hace un fundido; si la pista efectiva es la misma, no se reinicia.
 
   | Pantalla | Grupo de pistas | Alternativa si falta |
   |---|---|---|

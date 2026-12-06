@@ -1109,7 +1109,9 @@ func test_weapon_classes(m) -> void:
 	m.run["offers"] = [m.make_offer("weapon", knife, 0)]
 	m.show_shop()
 	var card := m.ui.find_child("WeaponClassTag", true, false) as Label
-	var count_label := m.ui.find_child("ShopClass_utensilios", true, false) as Label
+	var count_label := m.ui.find_child("ShopClass_utensilios", true, false) as Control
+	var class_heading := count_label.get_node_or_null("Copy/ClassName") as Label if count_label else null
+	var class_bonus := count_label.find_child("ClassBonus", true, false) as Label if count_label else null
 	var bonus_caption := Data.mod_text("melee_dmg", 0.06)
 	var number := m.ui.find_child("StatValue_melee_dmg", true, false) as Label
 	var slot := m.ui.find_child("WeaponSlot0", true, false) as Button
@@ -1118,14 +1120,16 @@ func test_weapon_classes(m) -> void:
 	var detail := m.ui.find_child("WeaponDetailClass", true, false) as Label
 	var color: Color = classes.get("utensilios", {}).get("color", Color.TRANSPARENT)
 	check(card != null and card.text.contains("Utensilios") and card.get_theme_color("font_color") == color \
-		and count_label != null and count_label.text.contains("2/6") and count_label.text.contains(bonus_caption) and count_label.get_theme_color("font_color") == color \
+		and class_heading != null and class_heading.text == "UTENSILIOS  2/6" \
+		and class_bonus != null and class_bonus.text == bonus_caption \
 		and detail != null and detail.text == card.text and detail.get_theme_color("font_color") == color \
 		and slot.tooltip_text.contains(card.text) and number != null and number.text == Data.stat_value("melee_dmg", 0.061),
 		"T25: shop card, tooltip, detail, Clases strip and effective stats expose the class and bonus")
 	m.start_wave()
 	m.set_run_paused(true)
-	var pause_class := m.ui.find_child("PauseClass_utensilios", true, false) as Label
-	check(pause_class != null and pause_class.text.contains("Utensilios") and pause_class.text.contains(bonus_caption),
+	var pause_class := m.ui.find_child("PauseClass_utensilios", true, false) as Control
+	var pause_bonus := pause_class.find_child("ClassBonus", true, false) as Label if pause_class else null
+	check(pause_bonus != null and pause_bonus.text == bonus_caption,
 		"T25: pause lists the active class bonus")
 	var restart := m.ui.find_child("Restart", true, false) as Button
 	restart.pressed.emit()
@@ -2007,7 +2011,68 @@ func check_ornate_action(m, button: Button, peer: Button, target: Vector2i) -> v
 		"%s uses the ornate gold face in all active states without covering its frame at %s" % [button.name, target])
 
 
+static func class_fixture(m, weapon_ids: Array) -> void:
+	m.run["weapons"].clear()
+	for id in weapon_ids:
+		m.run["weapons"].append(m.weapon_slot(id, 1, Data.WEAPONS[id].price))
+	m.recompute_weapon_classes()
+
+
+func check_class_chips(m, panel_name: String, prefix: String, count: int) -> void:
+	var panel := m.ui.find_child(panel_name, true, false) as Control
+	var chips: Array = panel.find_children(prefix + "*", "PanelContainer", true, false) if panel else []
+	var allowed := RegEx.create_from_string(r"^[\p{L}\p{N}\p{P} +%]+$")
+	var failures := PackedStringArray()
+	if chips.size() != count:
+		failures.append("found %d" % chips.size())
+	for chip: PanelContainer in chips:
+		var panel_rect := panel.get_global_transform() * Rect2(Vector2.ZERO, panel.size)
+		var chip_rect := chip.get_global_transform() * Rect2(Vector2.ZERO, chip.size)
+		if not panel_rect.encloses(chip_rect):
+			failures.append("%s %s outside %s" % [chip.name, chip_rect, panel_rect])
+		var heading := chip.get_node_or_null("Copy/ClassName") as Label
+		if heading == null or heading.get_theme_font_size("font_size") < 22:
+			failures.append("%s missing readable heading" % chip.name)
+		for label: Label in chip.find_children("*", "Label", true, false):
+			if allowed.search(label.text) == null:
+				failures.append("unexpected text: %s" % label.text)
+	check(failures.is_empty(), "%s: %d readable, emoji-free class chips inside panel at %s: %s"
+		% [panel_name, count, root.size, "; ".join(failures)])
+
+
+func test_class_chip_layout(m) -> void:
+	var original_size := root.size
+	m.set_process(false)
+	m.selected_character = "pastor"
+	m.selected_weapon = "pinas"
+	m.show_weapon_select()
+	var preview_class := m.ui.find_child("WeaponStat3", true, false) as Label
+	var preview_labels: Array = preview_class.get_parent().find_children("*", "Label", true, false) if preview_class else []
+	check(preview_labels.size() == 1 and preview_class.text.contains("CALLEJERAS"),
+		"weapon preview class chip has one readable text label instead of a glyph")
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		var weapons := overflow_run(m)
+		class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "canon_arroz"])
+		m.show_pause()
+		await audit_text(m, "three active classes in pause")
+		check_class_chips(m, "PauseClasses", "PauseClass_", 3)
+		m.close_pause()
+		class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "latigo_churro"])
+		m.state = "shop"
+		overflow_offers(m, weapons, 0)
+		await audit_text(m, "four weapon classes in shop")
+		check_class_chips(m, "ShopClasses", "ShopClass_", 4)
+		class_fixture(m, ["cuchillo", "sarten", "pinas", "machete_adobo", "hacha_carnicero", "latigo_churro"])
+		m.show_shop()
+		await audit_text(m, "five weapon classes in shop")
+		check_class_chips(m, "ShopClasses", "ShopClass_", 5)
+	root.size = original_size
+	m.set_process(true)
+
+
 func test_text_overflow(m) -> void:
+	await test_class_chip_layout(m)
 	var original_size := root.size
 	var original_best: int = m.best
 	var original_tab: int = m.stats_tab
@@ -2985,14 +3050,18 @@ func test_a2_music(m) -> void:
 	var picked := {}
 	var boss_previous := ""
 	var boss_rotation := true
+	var boss_cycle := {}
 	for i in 12:
+		if i % 3 == 0:
+			boss_cycle.clear()
 		m.run["wave"] = Data.WAVES - 1
 		m.start_wave()
-		boss_rotation = boss_rotation and m.music_path != boss_previous
+		boss_rotation = boss_rotation and m.music_path != boss_previous and not boss_cycle.has(m.music_path)
+		boss_cycle[m.music_path] = true
 		picked[m.music_path.get_file()] = true
 		boss_previous = m.music_path
 	check(boss_rotation and picked.size() == 3 and picked.has("music_boss_luchador_var8.wav"),
-		"A2: boss variants rotate without immediate repeats, including variant eight")
+		"A2: complete boss bags rotate without immediate repeats, including variant eight")
 	var boss_stem: String = bosses["luchador"]
 	m.music_catalog[boss_stem] = []
 	m.sync_music()
@@ -3019,6 +3088,26 @@ func test_a2_music(m) -> void:
 		previous = m.music_path
 	check(m.MUSIC_MAX_VARIANTS == 8 and no_repeat and seen.size() == 7,
 		"A2: nine consecutive rounds do not repeat and thirty seeded rounds use all seven combat variants")
+	var full: Array = m.music_catalog["music"].duplicate()
+	for size in [5, 1, 2]:
+		var draws: Array = []
+		for sample in 2:
+			m.scan_music()
+			m.music_catalog["music"] = full.slice(0, size)
+			m.music_rng.seed = 741
+			var sequence: Array[String] = []
+			for i in 2 * size:
+				m.run["wave"] = 0
+				m.start_wave()
+				sequence.append(m.music_path.get_file())
+			draws.append(sequence)
+		var sequence: Array = draws[0]
+		var valid: bool = sequence == draws[1]
+		for file in full.slice(0, size):
+			valid = valid and sequence.slice(0, size).count(file.get_file()) == 1 and sequence.slice(size).count(file.get_file()) == 1
+		for i in range(1, sequence.size()):
+			valid = valid and ((sequence[i] == sequence[i - 1]) == (size == 1))
+		check(valid, "music: two complete deterministic bags with %d variants (%s)" % [size, sequence])
 	m.music_rng.state = saved_rng
 	m.music_dir = original_dir
 	m.scan_music()

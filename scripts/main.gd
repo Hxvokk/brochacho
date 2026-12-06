@@ -34,7 +34,8 @@ var music_catalog := {}      # stem -> Array of discovered track paths (nothing 
 var music_cache := {}        # path -> AudioStream; only the current and previous track
 var music_path := ""         # path of the current track
 var music_stem := ""         # stem the current track was chosen for
-var music_index := {}        # stem -> index of the last chosen variant
+var music_last := {}         # stem -> last drawn path
+var music_bags := {}         # stem -> remaining paths, in reverse draw order
 var music_slot := ""         # resumable route of the current playback, independent of stem fallback
 var music_resume := {}       # route -> saved path and position; never retains an audio stream
 var music_loads := 0         # number of track loads (lazy loading is tested)
@@ -309,7 +310,8 @@ func scan_music() -> void:
 	music_catalog = {}
 	for stem in MUSIC_STEMS:
 		music_catalog[stem] = discover_music(stem, music_file_exists)
-	music_index = {}
+	music_last.clear()
+	music_bags.clear()
 	music_resume.clear()
 
 
@@ -397,7 +399,34 @@ func resolve_music_stem(stem: String) -> String:
 	return ""
 
 
-# new_pick: a round start asks for a fresh random variant of its stem.
+func draw_music_path(stem: String, paths: Array, jingle: bool) -> String:
+	if paths.is_empty():
+		return ""
+	var last: String = music_last.get(stem, "")
+	var path: String
+	if jingle or stem == "music_intro":
+		path = paths[Data.pick_variant(paths.size(), paths.find(last), music_rng.randf())]
+	else:
+		var bag: Array = music_bags.get(stem, [])
+		if bag.is_empty() or not bag.all(func(candidate): return candidate in paths):
+			bag = paths.duplicate()
+			# Seeded Fisher–Yates; Array.shuffle() uses the unrelated global RNG.
+			for i in range(bag.size() - 1, 0, -1):
+				var j := music_rng.randi_range(0, i)
+				var candidate: String = bag[i]
+				bag[i] = bag[j]
+				bag[j] = candidate
+			if bag.size() > 1 and bag.back() == last:
+				var j := music_rng.randi_range(0, bag.size() - 2)
+				bag[bag.size() - 1] = bag[j]
+				bag[j] = last
+			music_bags[stem] = bag
+		path = bag.pop_back()
+	music_last[stem] = path
+	return path
+
+
+# new_pick: a round start draws the next variant of its stem.
 func sync_music(new_pick := false) -> void:
 	var desired := desired_music_stem()
 	var jingle := desired in JINGLE_STEMS
@@ -431,15 +460,14 @@ func sync_music(new_pick := false) -> void:
 		if resumed_stream != null:
 			play_music(saved_path, resumed_stream, false, saved["position"])
 			return
-	var index := Data.pick_variant(paths.size(), music_index.get(stem, -1), music_rng.randf())
-	if index < 0:
+	var path := draw_music_path(stem, paths, jingle)
+	if path.is_empty():
 		play_music("", null, jingle)
 		return
-	music_index[stem] = index
-	if paths[index] == music_path and music_player.stream != null:
+	if path == music_path and music_player.stream != null:
 		return
-	var stream := load_music(paths[index], not jingle)
-	play_music(paths[index] if stream != null else "", stream, jingle)
+	var stream := load_music(path, not jingle)
+	play_music(path if stream != null else "", stream, jingle)
 
 
 # Move the outgoing track to the fade player; jingles enter at full volume.
@@ -3930,16 +3958,19 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 	var lines := [["dmg", "", "Daño: %s" % w["dmg"], MARKET_CREAM],
 		["atk_speed", "◷", "Recarga: %.2f s" % w["cd"], MARKET_CREAM],
 		["", "◎", "Alcance: %s px" % w["range"], MARKET_CREAM],
-		["", kind["emoji"], "Clase: %s" % kind["name"], kind["color"]]]
+		[kind["stat"], "", "CLASE: %s" % kind["name"].to_upper(), MARKET_CREAM]]
 	for i in lines.size():
 		var info: Array = lines[i]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		var chip := PanelContainer.new()
-		var style := market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.45))
-		style.content_margin_top = 6
-		style.content_margin_bottom = 6
-		chip.add_theme_stylebox_override("panel", style)
+		if i == lines.size() - 1:
+			chip.add_theme_stylebox_override("panel", class_chip_style(6))
+		else:
+			var style := market_flat(MARKET_TEAL, MARKET_GOLD.darkened(0.45))
+			style.content_margin_top = 6
+			style.content_margin_bottom = 6
+			chip.add_theme_stylebox_override("panel", style)
 		preview.add_child(chip)
 		chip.add_child(row)
 		if info[0] != "":
@@ -4552,9 +4583,9 @@ func show_textured_shop() -> void:
 	var contents := VBoxContainer.new()
 	market_place(stats, contents, Rect2(33, 28, 464, 510))
 	build_stats(contents, 464, true)
-	var classes := shop_panel(page, "class_strip", Rect2(1334, 796, 530, 150))
+	var classes := shop_panel(page, "class_strip", Rect2(1334, 791, 530, 160), "ShopClasses")
 	var class_body := VBoxContainer.new()
-	market_place(classes, class_body, Rect2(24, 7, 482, 122))
+	market_place(classes, class_body, Rect2(12, 5, 506, 150))
 	add_class_summary(class_body, false, true)
 	var next := pregame_button(page, "NextWave", "Ir (Ronda %d)" % (run["wave"] + 1), func(): play_sfx("click"); start_wave(), true)
 	shop_button_skin(next, "gold_button", 32, MARKET_INK)
@@ -4838,7 +4869,7 @@ func tier_weapon_art(parent: Control, w: Dictionary, tier: int, extent: Vector2)
 
 
 func class_caption(weapon_class: Dictionary) -> String:
-	return "%s %s" % [weapon_class["emoji"], weapon_class["name"]]
+	return weapon_class["name"]
 
 
 func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> void:
@@ -4846,18 +4877,25 @@ func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> v
 	shop_line(parent, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
 
 
+func class_chip_style(vertical_padding: int) -> StyleBox:
+	var style := market_slice("button_normal", Data.UI_BUTTON_MARGINS, MARKET_TEAL)
+	for side in 4:
+		style.set_content_margin(side, 6 if side in [SIDE_LEFT, SIDE_RIGHT] else vertical_padding)
+	return style
+
+
 func add_class_summary(parent: Control, active_only: bool, textured := false) -> void:
 	var title := "Clases activas" if active_only else "Clases"
 	var prefix := "PauseClass_" if active_only else "ShopClass_"
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 2)
+	var heading := shop_line(section, title.to_upper(), 17 if textured else 13, MARKET_GOLD)
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var chips := GridContainer.new()
-	if textured:
-		add_label(section, title.to_upper(), 16, MARKET_CREAM)
-		chips.columns = 2
-		section.add_child(chips)
-	else:
-		chips.free()
+	chips.columns = 2 if textured else 1
+	chips.add_theme_constant_override("h_separation", 8)
+	chips.add_theme_constant_override("v_separation", 3)
+	section.add_child(chips)
 	for id in Data.WEAPON_CLASSES:
 		var count: int = run["class_counts"].get(id, 0)
 		if count == 0:
@@ -4866,30 +4904,33 @@ func add_class_summary(parent: Control, active_only: bool, textured := false) ->
 		var bonus := class_bonus_at(weapon_class, count)
 		if active_only and bonus == 0.0:
 			continue
-		if section.get_child_count() == 0:
-			shop_line(section, title, 14, HUD_GOLD)
-		var caption := class_caption(weapon_class)
+		var caption := class_caption(weapon_class).to_upper()
 		if not active_only:
 			caption += "  %d/%d" % [count, Data.MAX_WEAPONS]
+		var chip := PanelContainer.new()
+		chip.name = prefix + id
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.add_theme_stylebox_override("panel", class_chip_style(1))
+		chips.add_child(chip)
+		var copy := VBoxContainer.new()
+		copy.name = "Copy"
+		copy.alignment = BoxContainer.ALIGNMENT_CENTER
+		copy.add_theme_constant_override("separation", -3 if textured else 0)
+		chip.add_child(copy)
+		var label := shop_line(copy, caption, 22 if textured else 14, MARKET_CREAM)
+		label.name = "ClassName"
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if bonus > 0.0:
-			caption += ("\n" if textured else "  ·  ") + Data.mod_text(weapon_class["stat"], bonus)
-		var host: Control = section
-		if textured:
-			host = PanelContainer.new()
-			host.custom_minimum_size = Vector2(236, 32)
-			host.add_theme_stylebox_override("panel", shop_style("class_chip", Color.WHITE, 1))
-			chips.add_child(host)
-		var line := shop_line(host, caption, 14 if textured else 13, weapon_class["color"] if bonus > 0.0 else HUD_MUTED)
-		line.name = prefix + id
-		if textured:
-			line.tooltip_text = caption
-			line.mouse_filter = Control.MOUSE_FILTER_STOP
-			line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			line.add_theme_constant_override("line_spacing", -3)
-			if bonus > 0.0:
-				line.add_theme_font_size_override("font_size", 13)
-			line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if section.get_child_count() > 0:
+			var effect := HBoxContainer.new()
+			effect.alignment = BoxContainer.ALIGNMENT_CENTER
+			effect.add_theme_constant_override("separation", 2)
+			copy.add_child(effect)
+			var icon := add_stat_icon(effect, weapon_class["stat"], 15 if textured else 11)
+			if icon != null:
+				icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			shop_line(effect, Data.mod_text(weapon_class["stat"], bonus),
+				16 if textured else 11, MARKET_GOLD).name = "ClassBonus"
+	if chips.get_child_count() > 0:
 		parent.add_child(section)
 	else:
 		section.free()
@@ -5556,9 +5597,9 @@ func show_market_pause(bg: Control) -> void:
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		market_label(weapons, Data.WEAPON_TIERS[tier], Rect2(421, y, 46, tall), 23, MARKET_INK).name = "TierBadge"
-	var class_panel := shop_panel(body, "class_strip", Rect2(551, 576, 515, 130))
+	var class_panel := shop_panel(body, "class_strip", Rect2(551, 565, 515, 145), "PauseClasses")
 	var classes := VBoxContainer.new()
-	market_place(class_panel, classes, Rect2(16, 23, 483, 105))
+	market_place(class_panel, classes, Rect2(16, 8, 483, 129))
 	add_class_summary(classes, true, true)
 	var stats := shop_panel(body, "stats_panel", Rect2(1107, 111, 477, 595))
 	var stat_host := VBoxContainer.new()

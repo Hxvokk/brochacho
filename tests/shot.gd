@@ -23,7 +23,7 @@ var failures := 0
 # --props captures the destructible scenery, hit feedback and loot.
 # --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
-# --weapon-classes captures only the class shop, weapon detail and pause panel.
+# --weapon-classes captures and audits the class shop and pause at 720p, 1080p and 1260p, plus weapon detail at 1080p.
 # --weapon-anim saves six weapons x six frames; --before names the baseline sheet.
 func snap(name: String, expected := Vector2i.ZERO) -> void:
 	await process_frame
@@ -57,7 +57,8 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
-	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args:
+	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args \
+			or "--weapon-classes" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -418,7 +419,11 @@ func snap_t29_pause_and_shop(m) -> void:
 
 
 func snap_frontend_page(m, name: String, target: Vector2i) -> void:
-	await snap("%s_%d" % [name, target.y], target)
+	await snap_audited_page(m, "%s_%d" % [name, target.y], target)
+
+
+func snap_audited_page(m, name: String, target: Vector2i) -> void:
+	await snap(name, target)
 	var offenders := OverflowFixtures.text_overflows(m.screen_ui)
 	if not offenders.is_empty():
 		failures += 1
@@ -1027,29 +1032,28 @@ func snap_gameplay(m) -> void:
 
 func snap_weapon_classes(m) -> void:
 	m.set_process(false)
-	m.new_run("pastor", "cuchillo")
-	m.end_wave()
-	m.run["coins"] = 240
-	for id in ["trompo_giratorio", "pinas", "escopeta_tortillas"]:
-		var w: Dictionary = Data.WEAPONS[id]
-		m.run["offers"][0] = m.make_offer("weapon", w, w["price"])
-		if not m.buy(0):
-			failures += 1
-			push_error("Could not equip class capture weapon %s" % id)
-			return
-	var offers := []
-	for id in ["cuchillo", "escopeta_tortillas", "bomba_salsa_roja", "hacha_carnicero"]:
-		var w: Dictionary = Data.WEAPONS[id]
-		offers.append(m.make_offer("weapon", w, w["price"]))
-	m.run["offers"] = offers
-	m.run["msg"] = ""
-	m.show_shop()
-	await snap("shop_classes")
-	m.ui.find_child("WeaponSlot0", true, false).pressed.emit()
-	await snap("shop_class_detail")
-	m.start_wave()
-	m.set_run_paused(true)
-	await snap("pause_classes")
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		var suffix := "" if target.y == 1080 else "_%d" % target.y
+		m.new_run("pastor", "cuchillo")
+		m.end_wave()
+		m.run["coins"] = 240
+		OverflowFixtures.class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "latigo_churro"])
+		var offers := []
+		for id in ["cuchillo", "escopeta_tortillas", "bomba_salsa_roja", "hacha_carnicero"]:
+			var w: Dictionary = Data.WEAPONS[id]
+			offers.append(m.make_offer("weapon", w, w["price"]))
+		m.run["offers"] = offers
+		m.run["msg"] = ""
+		m.show_shop()
+		await snap_audited_page(m, "shop_classes" + suffix, target)
+		if target.y == 1080:
+			m.ui.find_child("WeaponSlot0", true, false).pressed.emit()
+			await snap_audited_page(m, "shop_class_detail", target)
+		OverflowFixtures.class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "canon_arroz"])
+		m.start_wave()
+		m.set_run_paused(true)
+		await snap_audited_page(m, "pause_classes" + suffix, target)
 
 
 func snap_harvest_shop(m) -> void:
