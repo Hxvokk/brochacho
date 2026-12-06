@@ -35,12 +35,15 @@ var music_cache := {}        # path -> AudioStream; only the current and previou
 var music_path := ""         # path of the current track
 var music_stem := ""         # stem the current track was chosen for
 var music_index := {}        # stem -> index of the last chosen variant
+var music_slot := ""         # resumable route of the current playback, independent of stem fallback
+var music_resume := {}       # route -> saved path and position; never retains an audio stream
 var music_loads := 0         # number of track loads (lazy loading is tested)
 var music_plays := 0         # number of track switches (no needless restarts)
 var music_rng := RandomNumberGenerator.new()
 var music_tween: Tween
 const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
 const SELECTION_MUSIC := "music_select_weapon"
+const FRONTEND_MUSIC_SLOTS := ["music_lobby", SELECTION_MUSIC]
 const CHARACTER_SELECT_TITLE := "ELIGE A TU BRO"
 const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_boss",
 	"music_select_mode", "music_select_character", SELECTION_MUSIC,
@@ -307,6 +310,7 @@ func scan_music() -> void:
 	for stem in MUSIC_STEMS:
 		music_catalog[stem] = discover_music(stem, music_file_exists)
 	music_index = {}
+	music_resume.clear()
 
 
 func music_file_exists(path: String) -> bool:
@@ -399,9 +403,34 @@ func sync_music(new_pick := false) -> void:
 	var jingle := desired in JINGLE_STEMS
 	var stem := resolve_music_stem(desired)
 	var paths: Array = music_catalog.get(stem, [])
+	var slot := ""
+	if state == "wave" and not paused:
+		slot = "combat"
+	elif state != "wave" and desired in FRONTEND_MUSIC_SLOTS:
+		slot = desired
+
+	# Lobby/selection bookmarks only live while navigating those screens.
+	# The combat bookmark only lives until the current round ends or restarts.
+	if slot not in FRONTEND_MUSIC_SLOTS:
+		for front_slot in FRONTEND_MUSIC_SLOTS:
+			music_resume.erase(front_slot)
+	if state != "wave" or new_pick:
+		music_resume.erase("combat")
+	if slot != music_slot and music_player.playing:
+		if (slot in FRONTEND_MUSIC_SLOTS and music_slot in FRONTEND_MUSIC_SLOTS) \
+				or (state == "wave" and paused and music_slot == "combat"):
+			music_resume[music_slot] = {"path": music_path, "position": music_player.get_playback_position()}
+	music_slot = slot
 	if stem == music_stem and not new_pick and (stem.is_empty() or music_path in paths):
 		return
 	music_stem = stem
+	var saved: Dictionary = music_resume.get(slot, {})
+	var saved_path: String = saved.get("path", "")
+	if saved_path in paths:
+		var resumed_stream := load_music(saved_path, true)
+		if resumed_stream != null:
+			play_music(saved_path, resumed_stream, false, saved["position"])
+			return
 	var index := Data.pick_variant(paths.size(), music_index.get(stem, -1), music_rng.randf())
 	if index < 0:
 		play_music("", null, jingle)
@@ -414,7 +443,7 @@ func sync_music(new_pick := false) -> void:
 
 
 # Move the outgoing track to the fade player; jingles enter at full volume.
-func play_music(path: String, stream: AudioStream, jingle := false) -> void:
+func play_music(path: String, stream: AudioStream, jingle := false, resume_at := -1.0) -> void:
 	if music_tween != null:
 		music_tween.kill()
 	music_fade_player.stop()
@@ -427,17 +456,18 @@ func play_music(path: String, stream: AudioStream, jingle := false) -> void:
 	music_player.stop()
 	music_path = path
 	music_player.stream = stream
-	var crossfade := fade and not jingle
-	music_player.volume_db = -40.0 if crossfade else MUSIC_VOLUME_DB
+	var fade_in := not jingle and (fade or resume_at >= 0.0)
+	music_player.volume_db = -40.0 if fade_in else MUSIC_VOLUME_DB
 	if stream != null:
 		music_plays += 1
-		music_player.play()
-	if fade:
+		music_player.play(maxf(0.0, resume_at))
+	if fade or fade_in:
 		music_tween = create_tween().set_parallel(true).set_ignore_time_scale(true)
-		if crossfade:
+		if fade_in:
 			music_tween.tween_property(music_player, "volume_db", MUSIC_VOLUME_DB, MUSIC_FADE_TIME)
-		music_tween.tween_property(music_fade_player, "volume_db", -60.0, 0.2 if jingle else MUSIC_FADE_TIME)
-		music_tween.chain().tween_callback(finish_music_fade)
+		if fade:
+			music_tween.tween_property(music_fade_player, "volume_db", -60.0, 0.2 if jingle else MUSIC_FADE_TIME)
+			music_tween.chain().tween_callback(finish_music_fade)
 
 
 func finish_music_fade() -> void:
@@ -2773,11 +2803,7 @@ func show_menu() -> void:
 		market_place(page, button, Rect2(1108, 437 + index * 100, 504, 86))
 		if index == 0:
 			if not shop_art.is_empty():
-				# Retain the menu's 9-slice focus and press states while giving Play a gold face.
-				for part in ["normal", "hover"]:
-					button.add_theme_stylebox_override(part, market_slice("shop/gold_button", Vector4i(62, 22, 62, 22), MARKET_GOLD))
-				for color in ["font_color", "font_hover_color", "font_focus_color"]:
-					button.add_theme_color_override(color, MARKET_INK)
+				ornate_gold_button(button, 44)
 			button.grab_focus()
 		index += 1
 	var plate := Rect2(1143, 947, 434, 69)
@@ -3552,7 +3578,8 @@ func selection_button(page: Control, id: String, caption: String, action: Callab
 		area: Rect2, gold := false) -> Button:
 	var button := make_button(id, caption, action)
 	if gold:
-		shop_button_skin(button, "gold_button", 42, MARKET_INK)
+		ornate_gold_button(button, 42)
+	else:
 		screen_gold_focus(button)
 	market_place(page, button, area)
 	return button
@@ -4402,6 +4429,61 @@ func shop_style(stem: String, tint := Color.WHITE, padding := 0) -> StyleBoxText
 		style.set_texture_margin(side, margins[side])
 		style.set_content_margin(side, padding)
 	return style
+
+
+var ornate_gold_face: Texture2D
+
+
+func get_ornate_gold_face() -> Texture2D:
+	if ornate_gold_face != null:
+		return ornate_gold_face
+	var frame := market_texture("button_normal")
+	if frame == null or not shop_art.has("gold_button"):
+		return null
+	var face := frame.get_image().duplicate() as Image
+	var gold: Image = shop_art["gold_button"].get_image()
+	var center := face.get_size() / 2
+	var teal := face.get_pixelv(center)
+	var fill := gold.get_pixelv(gold.get_size() / 2)
+	# Tint only the connected teal interior. The original frame, ornaments and alpha stay intact.
+	var pending: Array[Vector2i] = [center]
+	var bounds := Rect2i(Vector2i.ZERO, face.get_size())
+	while not pending.is_empty():
+		var pixel := pending.pop_back() as Vector2i
+		if not bounds.has_point(pixel):
+			continue
+		var color := face.get_pixelv(pixel)
+		if color.a8 < 241 or color.b <= color.r:
+			continue
+		var gold_pixel := fill.lightened(clampf((color.g - teal.g) * 2.0, 0.0, 1.0)) if color.g >= teal.g \
+			else fill.darkened(clampf((teal.g - color.g) * 4.0, 0.0, 1.0))
+		gold_pixel.a = color.a
+		face.set_pixelv(pixel, gold_pixel)
+		for direction in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+			pending.append(pixel + direction)
+	face.generate_mipmaps()
+	ornate_gold_face = ImageTexture.create_from_image(face)
+	return ornate_gold_face
+
+
+func ornate_gold_button(button: Button, points: int) -> void:
+	button.add_theme_font_size_override("font_size", points)
+	var texture := get_ornate_gold_face()
+	if texture == null:
+		return
+	var tints := {"normal": Color.WHITE, "hover": Color(1.12, 1.12, 1.08),
+		"pressed": Color(0.85, 0.83, 0.79), "hover_pressed": Color(0.94, 0.92, 0.88)}
+	for mode in tints:
+		var face := button.get_theme_stylebox(mode).duplicate() as StyleBoxTexture
+		face.texture = texture
+		face.modulate_color = tints[mode]
+		button.add_theme_stylebox_override(mode, face)
+		# Brighten the whole face on keyboard focus; a sliced overlay would highlight rectangular strips.
+		button.focus_entered.connect(face.set_modulate.bind(tints[mode] * Color(1.24, 1.18, 1.1)))
+		button.focus_exited.connect(face.set_modulate.bind(tints[mode]))
+	button.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for color in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		button.add_theme_color_override(color, MARKET_INK)
 
 
 func shop_button_skin(button: Button, stem: String, points: int, ink := MARKET_CREAM, lit := false) -> void:
@@ -5441,8 +5523,7 @@ func show_market_pause(bg: Control) -> void:
 		var button := make_button(item[0], item[1], item[2])
 		actions.add_child(button)
 		if item[0] == "Continue":
-			shop_button_skin(button, "gold_button", 38, MARKET_INK)
-			screen_gold_focus(button)
+			ornate_gold_button(button, 38)
 			button.grab_focus()
 		button.custom_minimum_size.y = 82
 	var speed_panel := shop_panel(body, "class_strip", Rect2(77, 576, 434, 130))

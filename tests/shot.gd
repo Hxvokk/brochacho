@@ -9,6 +9,7 @@ var failures := 0
 # --frontend captures and audits the nine T29 screens at 720p and 1080p.
 # --t29-polish refreshes the pause, shared shop stats and kill detail captures.
 # --ui captures menu, options, help, pause and the three selection screens at both sizes.
+# --ornate-actions captures the menu, mode selection and pause at 720p, 1080p and 1260p.
 # BROCHACHO_OPTIONS_CAPTURES_ONLY=1 limits --ui to Options and its open FPS dropdown.
 # --props-telegraph captures the green warnings alongside one revealed prop.
 # --levelup-cards captures cards, shop and pause stats at both sizes.
@@ -56,7 +57,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
-	if "--frontend" in args or "--t29-polish" in args or "--hud-options" in args:
+	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -68,6 +69,8 @@ func _initialize() -> void:
 	await process_frame
 	if "--frontend" in args:
 		await snap_frontend(m)
+	elif "--ornate-actions" in args:
+		await snap_ornate_actions(m)
 	elif "--t29-polish" in args:
 		await snap_frontend(m, true)
 		await snap_t29_pause_and_shop(m)
@@ -373,6 +376,27 @@ func snap_frontend(m, details_only := false) -> void:
 			if tab == "controls":
 				m.ui.find_child("Key_pause", true, false).pressed.emit()
 			await snap_frontend_page(m, "options_" + tab, target)
+
+
+func snap_ornate_actions(m) -> void:
+	m.set_process(false)
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		m.menu_card_index = 0
+		m.show_menu()
+		await snap_frontend_page(m, "main_menu_v3", target)
+		await snap_frontend_page(m, "ui_menu", target)
+		m.menu_card_index = 2
+		m.show_menu()
+		await snap_frontend_page(m, "ui_menu_hero3", target)
+		m.ui.find_child("Play", true, false).pressed.emit()
+		await snap_frontend_page(m, "mode_select", target)
+		m.new_run("burrito", "", 2)
+		m.set_run_paused(true)
+		m.ui.find_child("Speed1_5", true, false).pressed.emit()
+		await snap_frontend_page(m, "ui_pause", target)
+		m.ui.find_child("Speed1", true, false).pressed.emit()
+		m.set_run_paused(false)
 
 
 func snap_t29_pause_and_shop(m) -> void:

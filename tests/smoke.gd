@@ -1984,6 +1984,29 @@ func check_stat_margins(m, tab: int, caption: String) -> void:
 		caption + ": every visible stat value has a right gutter")
 
 
+func same_button_silhouette(dark: Image, gold: Image) -> bool:
+	for y in dark.get_height():
+		for x in dark.get_width():
+			if dark.get_pixel(x, y).a8 != gold.get_pixel(x, y).a8:
+				return false
+	return true
+
+
+func check_ornate_action(m, button: Button, peer: Button, target: Vector2i) -> void:
+	var normal := button.get_theme_stylebox("normal") as StyleBoxTexture
+	var textured: bool = normal != null and normal.texture != m.market_texture("button_normal")
+	for mode in ["normal", "hover", "pressed", "hover_pressed"]:
+		var face := button.get_theme_stylebox(mode) as StyleBoxTexture
+		textured = textured and face != null and face.texture == normal.texture
+		for side in 4:
+			textured = textured and face.get_texture_margin(side) == Data.UI_BUTTON_MARGINS[side]
+	var focus := button.get_theme_stylebox("focus")
+	var centered: bool = button.alignment == HORIZONTAL_ALIGNMENT_CENTER
+	var same_size := peer == null or button.size.is_equal_approx(peer.size)
+	check(textured and focus is StyleBoxEmpty and centered and same_size,
+		"%s uses the ornate gold face in all active states without covering its frame at %s" % [button.name, target])
+
+
 func test_text_overflow(m) -> void:
 	var original_size := root.size
 	var original_best: int = m.best
@@ -1998,6 +2021,13 @@ func test_text_overflow(m) -> void:
 			m.menu_card_index = i
 			m.show_menu()
 			await audit_text(m, "menu " + Data.CHARACTERS[i].id)
+		var play := m.ui.find_child("Play", true, false) as Button
+		var options := m.ui.find_child("Options", true, false) as Button
+		check_ornate_action(m, play, options, target)
+		play.pressed.emit()
+		await audit_text(m, "mode select")
+		check_ornate_action(m, m.ui.find_child("ModeNext", true, false), null, target)
+		m.show_menu()
 		m.show_options()
 		await audit_text(m, "options")
 		for option: OptionButton in m.ui.find_children("*", "OptionButton", true, false):
@@ -2023,6 +2053,9 @@ func test_text_overflow(m) -> void:
 			m.stats_tab = tab
 			m.show_pause()
 			await audit_text(m, "pause tab %d" % tab)
+			if tab == 0:
+				check_ornate_action(m, m.ui.find_child("Continue", true, false),
+					m.ui.find_child("Restart", true, false), target)
 			check_stat_margins(m, tab, "pause tab %d at %s" % [tab, target])
 			m.close_pause()
 		for i in Data.UPGRADES.size():
@@ -2138,7 +2171,7 @@ func test_market_screens(m) -> void:
 		check(summary.text.contains("Burrito Tanque") and summary.text.contains("Serrano")
 			and summary.get_global_rect().position.y >= ribbon.get_global_rect().end.y + 8,
 			"pause subtitle clears the ribbon tails at %s" % target)
-		var gold := resume.get_theme_stylebox("pressed") as StyleBoxTexture
+		var gold: Texture2D = m.shop_art["gold_button"]
 		var initial := (pause.find_child("Speed1", true, false) as Button).size
 		for item in [["Speed1_5", 1.5], ["Speed2", 2.0], ["Speed1", 1.0]]:
 			var speed := pause.find_child(item[0], true, false) as Button
@@ -2147,8 +2180,8 @@ func test_market_screens(m) -> void:
 			check(Engine.time_scale == item[1] and speed.button_pressed, "pause selects %sx" % item[1])
 			var pressed := speed.get_theme_stylebox("pressed") as StyleBoxTexture
 			var hover_pressed := speed.get_theme_stylebox("hover_pressed") as StyleBoxTexture
-			check(pressed != null and hover_pressed != null and pressed.texture == gold.texture
-				and hover_pressed.texture == gold.texture and speed.size == initial,
+			check(pressed != null and hover_pressed != null and pressed.texture == gold
+				and hover_pressed.texture == gold and speed.size == initial,
 				"pause %sx uses the gold skin without resizing at %s" % [item[1], target])
 		pause.find_child("PauseOptions", true, false).pressed.emit()
 		m.ui.find_child("CloseOptions", true, false).pressed.emit()
@@ -2486,13 +2519,20 @@ func test_menu_skin(m) -> void:
 	check(play != null and play.has_focus(), "JUGAR has focus when the menu opens")
 	check(play != null and play.find_valid_focus_neighbor(SIDE_BOTTOM) == m.ui.find_child("HowTo", true, false),
 		"down from JUGAR moves to CÓMO JUGAR")
+	var normal_face: Image = m.market_texture("button_normal").get_image()
+	var face := play.get_theme_stylebox("normal") as StyleBoxTexture
+	var gold_face := face.texture.get_image() if face != null else null
+	check(gold_face != null and gold_face.get_size() == normal_face.get_size()
+		and gold_face.get_pixel(192, 33) != normal_face.get_pixel(192, 33)
+		and same_button_silhouette(normal_face, gold_face), "Gold button shares the dark button silhouette but has a different face")
 	for asset in ["panel", "button_normal", "button_focused", "button_pressed", "button_disabled",
 			"papel_picado_banner", "lottery_frame", "title_plaque", "cards/pastor_portrait"]:
 		var relative: String = asset if "/" in asset else "skin/" + asset
 		var path := "res://assets/ui/%s.png" % relative
 		check(FileAccess.file_exists(path) and not Image.load_from_file(path).is_empty(), "skin texture loads: " + asset)
+	var how_to := m.ui.find_child("HowTo", true, false) as Button
 	for mode in ["normal", "focus", "pressed", "disabled"]:
-		var style := play.get_theme_stylebox(mode) as StyleBoxTexture if play != null else null
+		var style := how_to.get_theme_stylebox(mode) as StyleBoxTexture if how_to != null else null
 		check(slices_fit(style), "button factory provides valid 9-slice: " + mode)
 	if m.has_method("make_panel") and m.has_method("make_button"):
 		var panel: Panel = m.make_panel("panel")
@@ -2994,12 +3034,37 @@ func keeps_music(m, stem: String, path: String, stream: AudioStream, playback: A
 		and m.music_plays == plays and m.music_loads == loads
 
 
+func resumed_music_at(m, path: String, position: float) -> bool:
+	var resumed: float = m.music_player.get_playback_position()
+	return m.music_path == path and m.music_player.playing and position > 0.12 \
+		and resumed >= position - 0.03 and resumed <= position + 0.16
+
+
+func check_pause_music_cycles(m, cycles: int, caption: String) -> void:
+	var path: String = m.music_path
+	var position: float = m.music_player.get_playback_position()
+	var stable := true
+	for i in cycles:
+		var key := InputEventKey.new()
+		key.keycode = KEY_ESCAPE if i % 2 == 0 else KEY_P
+		key.pressed = true
+		m._unhandled_input(key)
+		stable = stable and m.paused and m.music_stem == "music_select_weapon"
+		m._unhandled_input(key)
+		stable = stable and not m.paused and m.music_path == path
+	check(stable, "%s round keeps one variant through %d Esc/P pause cycles" % [caption, cycles])
+	await create_timer(0.05).timeout
+	check(resumed_music_at(m, path, position), "%s round keeps its position through rapid pause cycles (%.3f → %.3f)"
+		% [caption, position, m.music_player.get_playback_position()])
+
+
 func test_screen_audio(m) -> void:
 	var dir := make_temp_dir("screens-audio")
 	var original_dir: String = m.music_dir
 	m.music_dir = dir
-	for name in ["music_lobby", "music_select_weapon_var1", "music_select_weapon_var2",
-			"music_select", "music_select_mode", "music_select_character", "music_menu", "music"]:
+	for name in ["music_lobby_var1", "music_lobby_var2", "music_select_weapon_var1", "music_select_weapon_var2",
+			"music_select", "music_select_mode", "music_select_character", "music_menu", "music_var1", "music_var2",
+			"music_boss_var1", "music_boss_var2"]:
 		write_silent_wav(dir.path_join(name + ".wav"), 8.0)
 	for name in ["jingle_defeat_var2", "jingle_victory"]:
 		write_silent_wav(dir.path_join(name + ".wav"), 0.12)
@@ -3009,7 +3074,7 @@ func test_screen_audio(m) -> void:
 	var lobby: AudioStream = m.music_player.stream
 	var plays: int = m.music_plays
 	var loads: int = m.music_loads
-	await create_timer(0.2).timeout
+	await create_timer(0.45).timeout
 	var lobby_playback: AudioStreamPlayback = m.music_player.get_stream_playback()
 	var lobby_path: String = m.music_path
 	for step in [["HowTo", "help"], ["CloseHelp", "menu"], ["Statistics", "stats_summary"],
@@ -3019,6 +3084,7 @@ func test_screen_audio(m) -> void:
 		m.ui.find_child(step[0], true, false).pressed.emit()
 		check(m.state == step[1] and keeps_music(m, "music_lobby", lobby_path, lobby, lobby_playback,
 			position, plays, loads), "Lobby music continues through %s → %s" % step)
+	var lobby_position: float = m.music_player.get_playback_position()
 	m.ui.find_child("Play", true, false).pressed.emit()
 	var select: AudioStream = m.music_player.stream
 	var select_path: String = m.music_path
@@ -3027,7 +3093,7 @@ func test_screen_audio(m) -> void:
 		and select_path.get_file() in ["music_select_weapon_var1.wav", "music_select_weapon_var2.wav"]
 		and select != null and select != lobby and m.music_fade_player.stream == lobby and m.music_fade_player.playing
 		and m.music_plays == plays + 1 and m.music_loads == loads + 1, "Selection starts one weapon variant and fades out lobby")
-	await create_timer(0.2).timeout
+	await create_timer(0.45).timeout
 	var playback: AudioStreamPlayback = m.music_player.get_stream_playback()
 	plays = m.music_plays
 	loads = m.music_loads
@@ -3037,28 +3103,35 @@ func test_screen_audio(m) -> void:
 		m.ui.find_child(step[0], true, false).pressed.emit()
 		check(m.state == step[1] and keeps_music(m, "music_select_weapon", select_path, select, playback,
 			position, plays, loads), "Selection music continues through %s → %s" % step)
+	var select_position: float = m.music_player.get_playback_position()
 	m.ui.find_child("Back", true, false).pressed.emit()
 	check(m.state == "menu" and m.music_stem == "music_lobby" and m.music_player.stream == lobby
 		and m.music_fade_player.stream == select and m.music_fade_player.playing
 		and m.music_plays == plays + 1 and m.music_loads == loads, "Leaving selection fades back to cached lobby music")
+	await create_timer(0.05).timeout
+	check(resumed_music_at(m, lobby_path, lobby_position), "Lobby resumes its variant and position after Jugar → Atrás (%.3f → %.3f, %s → %s)"
+		% [lobby_position, m.music_player.get_playback_position(), lobby_path.get_file(), m.music_path.get_file()])
 	for id in ["Play", "ModeNext", "pastor", "Next", "Next"]:
 		m.ui.find_child(id, true, false).pressed.emit()
 	var second_select: AudioStream = m.music_player.stream
-	check(m.music_stem == "music_select_weapon" and second_select != select,
-		"Reentering selection picks a different weapon variant")
+	await create_timer(0.05).timeout
+	check(m.music_stem == "music_select_weapon" and resumed_music_at(m, select_path, select_position),
+		"Reentering selection resumes its weapon variant and position")
 	m.ui.find_child("Begin", true, false).pressed.emit()
 	check(m.state == "wave" and m.music_stem == "music" and m.music_player.playing
 		and m.music_fade_player.stream == second_select and m.music_fade_player.playing,
 		"Starting the run fades from selection into combat music")
-	await create_timer(0.2).timeout
+	await create_timer(0.45).timeout
 	var combat: AudioStream = m.music_player.stream
 	var combat_playback: AudioStreamPlayback = m.music_player.get_stream_playback()
+	var combat_path: String = m.music_path
+	var combat_position: float = m.music_player.get_playback_position()
 	plays = m.music_plays
 	m.set_run_paused(true)
 	var pause_track: AudioStream = m.music_player.stream
 	var pause_path: String = m.music_path
 	check(m.paused and m.desired_music_stem() == "music_select_weapon" and m.music_stem == "music_select_weapon"
-		and pause_path == select_path and pause_track != null and m.music_player.playing
+		and pause_path in m.music_catalog["music_select_weapon"] and pause_track != null and m.music_player.playing
 		and m.music_fade_player.stream == combat and m.music_fade_player.playing
 		and m.music_plays == plays + 1, "Pause picks a selection variant and fades out combat music")
 	await create_timer(0.2).timeout
@@ -3076,16 +3149,27 @@ func test_screen_audio(m) -> void:
 		options_position, plays + 1, loads), "Closing Options returns to Pause without restarting the selection playback")
 	m.ui.find_child("Continue", true, false).pressed.emit()
 	check(not m.paused and m.desired_music_stem() == "music" and m.music_stem == "music"
-		and m.music_path == dir.path_join("music.wav") and m.music_player.stream == combat and m.music_player.playing
+		and m.music_path == combat_path and m.music_player.playing
 		and combat_playback != null and m.music_player.get_stream_playback() != combat_playback
 		and m.music_fade_player.stream == pause_track and m.music_fade_player.playing
-		and m.music_plays == plays + 2, "Resuming restarts combat music and fades out the pause track")
+		and m.music_plays == plays + 2, "Continuar restores the same combat variant and fades out the pause track")
+	await create_timer(0.05).timeout
+	check(resumed_music_at(m, combat_path, combat_position), "Continuar after Opciones resumes the saved combat position")
+	await check_pause_music_cycles(m, 10, "normal")
 	m.end_wave()
 	var shop: bool = m.state == "shop" and m.desired_music_stem().is_empty() and m.music_player.stream == null
 	m.run["pending_upgrades"] = [2]
 	m.run["upgrade_total"] = 1
 	m.open_upgrade_choice()
 	check(shop and m.desired_music_stem().is_empty() and m.music_player.stream == null, "S33: shop and level-up are silent")
+	m.start_wave()
+	check(m.music_path in m.music_catalog["music"] and m.music_path != combat_path,
+		"Next round chooses a fresh combat variant without repeating the previous round")
+	m.run["wave"] = m.active_rounds_total() - 1
+	m.start_wave()
+	check(m.music_stem == "music_boss", "Boss round starts with the boss variant group")
+	await create_timer(0.45).timeout
+	await check_pause_music_cycles(m, 10, "boss")
 	for victory in [false, true]:
 		m.new_run("pastor")
 		var cue := "jingle_victory" if victory else "jingle_defeat"
