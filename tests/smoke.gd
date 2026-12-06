@@ -1046,7 +1046,7 @@ func test_weapon_classes(m) -> void:
 		var c: Dictionary = classes.get(id, {})
 		var rule: Array = expected[id]
 		metadata_ok = metadata_ok and c.get("id") == id and c.get("name") == rule[0] \
-			and not str(c.get("emoji", "")).is_empty() and c.get("color") is Color \
+			and not c.has("emoji") and c.get("color") is Color \
 			and not str(c.get("desc", "")).is_empty() and c.get("stat") == rule[1] and c.get("bonuses") == rule[2]
 	check(metadata_ok, "T25: six classes have metadata and exact, ascending 2/4/6 bonuses")
 	var assigned := {}
@@ -1112,9 +1112,9 @@ func test_weapon_classes(m) -> void:
 	m.show_shop()
 	var card := m.ui.find_child("WeaponClassTag", true, false) as Label
 	var count_label := m.ui.find_child("ShopClass_utensilios", true, false) as Control
-	var class_heading := count_label.get_node_or_null("Copy/ClassName") as Label if count_label else null
+	var class_heading := count_label.find_child("ClassName", true, false) as Label if count_label else null
 	var class_bonus := count_label.find_child("ClassBonus", true, false) as Label if count_label else null
-	var bonus_caption := Data.mod_text("melee_dmg", 0.06)
+	var bonus_caption := "%s Daño C. a C." % Data.stat_value("melee_dmg", 0.06)
 	var number := m.ui.find_child("StatValue_melee_dmg", true, false) as Label
 	var slot := m.ui.find_child("WeaponSlot0", true, false) as Button
 	if slot != null:
@@ -2225,7 +2225,16 @@ func check_class_chips(m, panel_name: String, prefix: String, count: int) -> voi
 		seen.append(chip_rect)
 		if not panel_rect.encloses(chip_rect):
 			failures.append("%s %s outside %s" % [chip.name, chip_rect, panel_rect])
-		var heading := chip.get_node_or_null("Copy/ClassName") as Label
+		var icon := chip.find_child("ClassIcon", true, false) as TextureRect
+		var id := String(chip.name).trim_prefix(prefix)
+		var icon_path := "res://assets/icons/classes/%s.png" % id
+		if icon == null or icon.texture == null or icon.texture.resource_path != icon_path:
+			failures.append("%s missing class icon" % chip.name)
+		else:
+			var icon_rect := icon.get_global_transform() * Rect2(Vector2.ZERO, icon.size)
+			if not chip_rect.grow(-6.0 * ui_scale + 0.5).encloses(icon_rect) or icon_rect.size.x < 40.0 * ui_scale - 0.5:
+				failures.append("%s class icon is too small or lacks padding" % chip.name)
+		var heading := chip.find_child("ClassName", true, false) as Label
 		if heading == null or heading.get_theme_font_size("font_size") < 22:
 			failures.append("%s missing readable heading" % chip.name)
 		var padded := chip_rect.grow(-6.0 * ui_scale + 0.5)
@@ -2246,6 +2255,10 @@ static func force_four_class_bonuses(m) -> void:
 
 
 func test_class_chip_layout(m) -> void:
+	for id: String in Data.WEAPON_CLASSES:
+		var path := "res://assets/icons/classes/%s.png" % id
+		var texture := load(path) as Texture2D if ResourceLoader.exists(path) else null
+		check(texture != null and texture.get_size() == Vector2(128, 128), "%s has a loadable 128×128 class icon" % id)
 	var original_size := root.size
 	m.set_process(false)
 	m.selected_character = "pastor"
@@ -2253,8 +2266,9 @@ func test_class_chip_layout(m) -> void:
 	m.show_weapon_select()
 	var preview_class := m.ui.find_child("WeaponStat3", true, false) as Label
 	var preview_labels: Array = preview_class.get_parent().find_children("*", "Label", true, false) if preview_class else []
-	check(preview_labels.size() == 1 and preview_class.text.contains("CALLEJERAS"),
-		"weapon preview class chip has one readable text label instead of a glyph")
+	check(preview_labels.size() == 1 and preview_class.text.contains("CALLEJERAS")
+		and preview_class.get_parent().has_node("ClassIcon"),
+		"weapon preview class chip has a readable text label and a class icon")
 	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
 		root.size = target
 		var weapons := overflow_run(m)
@@ -3302,31 +3316,41 @@ func test_a2_music(m) -> void:
 	check(generic and combat and m.music_stem.is_empty() and m.music_path.is_empty()
 		and m.music_player.stream == null, "A2: boss fallback is generic boss, combat, then silence")
 	m.scan_music()
-	m.music_rng.seed = 422
-	var seen := {}
-	var no_repeat := true
-	var previous := ""
-	for i in 30:
-		if i == 0 or m.run["wave"] == Data.WAVES - 1:
+	var original_total: int = m.rounds_total
+	for count in [7, 10]:
+		if count == 10:
+			for i in range(8, 11):
+				write_silent_wav(dir.path_join("music_var%d.wav" % i))
+			m.scan_music()
+		for mode in ["short", "standard"]:
+			m.rounds_total = Data.MODES[mode]
 			m.new_run("pastor")
-		else:
-			m.start_wave()
-		no_repeat = no_repeat and not m.music_path.is_empty() and m.music_path != previous
-		seen[m.music_path] = true
-		previous = m.music_path
-	check(m.MUSIC_MAX_VARIANTS == 8 and no_repeat and seen.size() == 7,
-		"A2: nine consecutive rounds do not repeat and thirty seeded rounds use all seven combat variants")
-	var full: Array = m.music_catalog["music"].duplicate()
+			var expected: Array = [1, 2, 3, 4, 5, 6, 7, 1, 2, 0] if count == 7 else [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]
+			for round_number in range(1, m.rounds_total + 1):
+				if round_number != 1:
+					m.start_wave()
+				var variant: int = expected[(round_number - 1) % 10]
+				var track: String = m.music_path.get_file()
+				var correct: bool = track == "music_var%d.wav" % variant if variant != 0 else (
+					track.begins_with(bosses[m.current_boss_id()] + ".") or track.begins_with(bosses[m.current_boss_id()] + "_var"))
+				check(correct, "A2: %s N=%d round %d uses the expected track (%s)" % [mode, count, round_number, track])
+			m.new_run("pastor")
+			check(m.music_path.get_file() == "music_var1.wav", "A2: %s N=%d restart returns to variant one" % [mode, count])
+	m.rounds_total = original_total
+	for i in range(1, 6):
+		write_silent_wav(dir.path_join("music_lobby_var%d.wav" % i))
+	m.scan_music()
+	var full: Array = m.music_catalog["music_lobby"].duplicate()
 	for size in [5, 1, 2]:
 		var draws: Array = []
 		for sample in 2:
 			m.scan_music()
-			m.music_catalog["music"] = full.slice(0, size)
+			m.music_catalog["music_lobby"] = full.slice(0, size)
 			m.music_rng.seed = 741
+			m.state = "menu"
 			var sequence: Array[String] = []
 			for i in 2 * size:
-				m.run["wave"] = 0
-				m.start_wave()
+				m.sync_music(true)
 				sequence.append(m.music_path.get_file())
 			draws.append(sequence)
 		var sequence: Array = draws[0]
@@ -3335,7 +3359,7 @@ func test_a2_music(m) -> void:
 			valid = valid and sequence.slice(0, size).count(file.get_file()) == 1 and sequence.slice(size).count(file.get_file()) == 1
 		for i in range(1, sequence.size()):
 			valid = valid and ((sequence[i] == sequence[i - 1]) == (size == 1))
-		check(valid, "music: two complete deterministic bags with %d variants (%s)" % [size, sequence])
+		check(valid, "music: two complete deterministic lobby bags with %d variants (%s)" % [size, sequence])
 	m.music_rng.state = saved_rng
 	m.music_dir = original_dir
 	m.scan_music()
@@ -3601,10 +3625,10 @@ func test_media(m) -> void:
 	check(chooser_ok, "variant chooser never repeats the previous variant and reaches every other one")
 
 	# Discovery and per-variant extension priority, without touching the disk.
-	var available := ["music_var2.mp3", "music_var2.wav", "music_var1.wav", "music_var7.ogg", "music_var7.wav", "music_var9.ogg", "music.wav", "music_lobby.ogg"]
+	var available := ["music_var2.mp3", "music_var2.wav", "music_var1.wav", "music_var7.ogg", "music_var7.wav", "music_var8.wav", "music_var9.ogg", "music_var10.ogg", "music_var11.ogg", "music.wav", "music_lobby.ogg"]
 	var exists := func(path: String) -> bool: return path.get_file() in available
 	var root: String = m.music_dir + "/"
-	check(m.discover_music("music", exists) == [root + "music.wav", root + "music_var1.wav", root + "music_var2.mp3", root + "music_var7.ogg"], "music discovery lists the plain file and variants 1-8 with ogg > mp3 > wav per variant")
+	check(m.discover_music("music", exists) == [root + "music.wav", root + "music_var1.wav", root + "music_var2.mp3", root + "music_var7.ogg", root + "music_var8.wav", root + "music_var9.ogg", root + "music_var10.ogg"], "music discovery lists the plain file and variants 1-10 with ogg > mp3 > wav per variant")
 	check(m.discover_music("music_lobby", exists) == [root + "music_lobby.ogg"] and m.discover_music("music_boss", exists).is_empty(), "stems are discovered independently")
 
 	# Real temp folder with tiny WAVs: 3 combat tracks, 1 lobby track, no boss track.
@@ -3630,18 +3654,13 @@ func test_media(m) -> void:
 	check(menu_states and m.music_loads == loads and m.music_plays == plays and m.music_player.stream == stream, "lobby screens never reload or restart the right track")
 	m.new_run("pastor")
 	check(m.desired_music_stem() == "music" and m.music_path in combat, "a round plays a combat variant")
-	var previous: String = m.music_path
-	var no_repeat := true
-	var seen := {previous: true}
+	var ordered: bool = m.music_path == combat[1]
 	var cache_bounded := true
-	for i in 30:
-		m.run["wave"] = 1
+	for i in range(1, 9):
 		m.start_wave()
-		no_repeat = no_repeat and m.music_path != previous and m.music_path in combat
+		ordered = ordered and m.music_path == combat[1 + i % 2]
 		cache_bounded = cache_bounded and m.music_cache.size() <= 2 and m.music_cache.has(m.music_path)
-		previous = m.music_path
-		seen[previous] = true
-	check(no_repeat and seen.size() == 3, "each round start picks a combat variant without an immediate repeat (%d seen)" % seen.size())
+	check(ordered, "numbered combat variants are used in order, skipping gaps and ignoring the plain fallback")
 	check(cache_bounded, "at most the current and previous tracks stay loaded")
 	m.run["wave"] = Data.WAVES - 1
 	m.start_wave()

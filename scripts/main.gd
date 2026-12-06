@@ -49,7 +49,7 @@ const CHARACTER_SELECT_TITLE := "ELIGE A TU BRO"
 const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_boss",
 	"music_select_mode", "music_select_character", SELECTION_MUSIC,
 	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
-const MUSIC_MAX_VARIANTS := 8
+const MUSIC_MAX_VARIANTS := 10
 const MUSIC_VOLUME_DB := -10.0
 const SFX_BASE_DB := -11.0   # music sits above the per-cue starting levels
 const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0,
@@ -341,7 +341,7 @@ func choose_music_path(stem: String, exists: Callable) -> String:
 	return ""
 
 
-# The plain <stem> file plus <stem>_var1..8, each with ogg > mp3 > wav priority.
+# The plain <stem> file plus numbered variants, each with ogg > mp3 > wav priority.
 func discover_music(stem: String, exists: Callable) -> Array[String]:
 	var paths: Array[String] = []
 	for name in [stem] + range(1, MUSIC_MAX_VARIANTS + 1).map(func(i): return "%s_var%d" % [stem, i]):
@@ -438,7 +438,17 @@ func draw_music_path(stem: String, paths: Array, jingle: bool) -> String:
 	return path
 
 
-# new_pick: a round start draws the next variant of its stem.
+func combat_music_path(paths: Array) -> String:
+	if paths.is_empty():
+		return ""
+	# Discovery puts the unnumbered fallback first, then variants in numeric order.
+	var first: String = paths[0]
+	var offset := 1 if paths.size() > 1 and first.get_file().get_basename() == "music" else 0
+	var slot := posmod(int(run["wave"]) - 1, Data.MODES["short"])
+	return paths[offset + slot % (paths.size() - offset)]
+
+
+# new_pick: a round start selects a track instead of resuming the last round.
 func sync_music(new_pick := false) -> void:
 	var desired := desired_music_stem()
 	var jingle := desired in JINGLE_STEMS
@@ -472,7 +482,7 @@ func sync_music(new_pick := false) -> void:
 		if resumed_stream != null:
 			play_music(saved_path, resumed_stream, false, saved["position"])
 			return
-	var path := draw_music_path(stem, paths, jingle)
+	var path := combat_music_path(paths) if stem == "music" else draw_music_path(stem, paths, jingle)
 	if path.is_empty():
 		play_music("", null, jingle)
 		return
@@ -4071,7 +4081,7 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 	var lines := [["dmg", "", "Daño: %s" % w["dmg"], MARKET_CREAM],
 		["atk_speed", "◷", "Recarga: %.2f s" % w["cd"], MARKET_CREAM],
 		["", "◎", "Alcance: %s px" % w["range"], MARKET_CREAM],
-		[kind["stat"], "", "CLASE: %s" % kind["name"].to_upper(), MARKET_CREAM]]
+		["", "", "CLASE: %s" % kind["name"].to_upper(), MARKET_CREAM]]
 	for i in lines.size():
 		var info: Array = lines[i]
 		var row := HBoxContainer.new()
@@ -4086,7 +4096,9 @@ func show_market_weapon_preview(preview: VBoxContainer, w: Dictionary) -> void:
 			chip.add_theme_stylebox_override("panel", style)
 		preview.add_child(chip)
 		chip.add_child(row)
-		if info[0] != "":
+		if i == lines.size() - 1:
+			add_class_icon(row, w["class"], 27)
+		elif info[0] != "":
 			add_stat_icon(row, info[0], 27)
 		else:
 			add_label(row, info[1], 25)
@@ -4991,9 +5003,32 @@ func class_caption(weapon_class: Dictionary) -> String:
 	return weapon_class["name"]
 
 
+func add_class_icon(row: HBoxContainer, id: String, points: float) -> void:
+	var path := Data.class_icon_path(id)
+	if not ResourceLoader.exists(path, "Texture2D"):
+		return
+	var texture := load(path) as Texture2D
+	if texture == null:
+		return
+	var icon := TextureRect.new()
+	icon.name = "ClassIcon"
+	icon.texture = texture
+	icon.custom_minimum_size = Vector2.ONE * points
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+
+
 func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> void:
 	var weapon_class: Dictionary = Data.WEAPON_CLASSES[w["class"]]
-	shop_line(parent, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 5)
+	parent.add_child(row)
+	add_class_icon(row, w["class"], 16)
+	shop_line(row, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
 
 
 func class_chip_style(vertical_padding: int) -> StyleBox:
@@ -5036,16 +5071,26 @@ func add_class_summary(parent: Control, active_only: bool, textured := false) ->
 		if textured:
 			chip.custom_minimum_size = Vector2(floorf((parent.size.x - column_gap) / 2.0), 70)
 		chips.add_child(chip)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(row)
+		add_class_icon(row, id, 44 if textured else 40)
 		var copy := VBoxContainer.new()
+		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		copy.name = "Copy"
 		copy.alignment = BoxContainer.ALIGNMENT_CENTER
 		copy.add_theme_constant_override("separation", 0)
-		chip.add_child(copy)
+		row.add_child(copy)
 		var label := shop_line(copy, caption, 22 if textured else 14, MARKET_CREAM)
 		label.name = "ClassName"
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if bonus > 0.0 and textured:
-			var effect := shop_line(copy, Data.mod_text(weapon_class["stat"], bonus), 18, MARKET_GOLD)
+			var stat: String = weapon_class["stat"]
+			var bonus_text := Data.mod_text(stat, bonus)
+			if stat == "melee_dmg":
+				bonus_text = "%s Daño C. a C." % Data.stat_value(stat, bonus)
+			var effect := shop_line(copy, bonus_text, 18, MARKET_GOLD)
 			effect.name = "ClassBonus"
 			effect.add_theme_font_override("font", ui_theme.default_font)
 			effect.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

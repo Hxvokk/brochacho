@@ -160,19 +160,24 @@ const CHARACTERS := [
 ]
 
 const WEAPON_CLASSES := {
-	"utensilios": {"id": "utensilios", "name": "Utensilios", "emoji": "🍴", "color": Color("ffd17d"), "desc": "Herramientas de cocina.",
+	"utensilios": {"id": "utensilios", "name": "Utensilios", "color": Color("ffd17d"), "desc": "Herramientas de cocina.",
 		"stat": "melee_dmg", "bonuses": {2: 0.06, 4: 0.12, 6: 0.20}},
-	"picantes": {"id": "picantes", "name": "Picantes", "emoji": "🌶️", "color": Color("ff9a83"), "desc": "Especias, llamas y explosiones.",
+	"picantes": {"id": "picantes", "name": "Picantes", "color": Color("ff9a83"), "desc": "Especias, llamas y explosiones.",
 		"stat": "crit", "bonuses": {2: 0.04, 4: 0.08, 6: 0.12}},
-	"callejeras": {"id": "callejeras", "name": "Callejeras", "emoji": "🌮", "color": Color("8adcf3"), "desc": "Proyectiles de comida callejera.",
+	"callejeras": {"id": "callejeras", "name": "Callejeras", "color": Color("8adcf3"), "desc": "Proyectiles de comida callejera.",
 		"stat": "ranged_dmg", "bonuses": {2: 0.06, 4: 0.12, 6: 0.20}},
-	"pesadas": {"id": "pesadas", "name": "Pesadas", "emoji": "🔨", "color": Color("e2b7ff"), "desc": "Armas de gran impacto.",
+	"pesadas": {"id": "pesadas", "name": "Pesadas", "color": Color("e2b7ff"), "desc": "Armas de gran impacto.",
 		"stat": "armor", "bonuses": {2: 2.0, 4: 4.0, 6: 7.0}},
-	"curativas": {"id": "curativas", "name": "Curativas", "emoji": "🧀", "color": Color("9be5ae"), "desc": "Queso y armas de apoyo.",
+	"curativas": {"id": "curativas", "name": "Curativas", "color": Color("9be5ae"), "desc": "Queso y armas de apoyo.",
 		"stat": "regen", "bonuses": {2: 1.0, 4: 2.0, 6: 3.0}},
-	"veloces": {"id": "veloces", "name": "Veloces", "emoji": "⚡", "color": Color("f9e677"), "desc": "Filos ágiles y fuego rápido.",
+	"veloces": {"id": "veloces", "name": "Veloces", "color": Color("f9e677"), "desc": "Filos ágiles y fuego rápido.",
 		"stat": "atk_speed", "bonuses": {2: 0.05, 4: 0.10, 6: 0.16}},
 }
+
+
+static func class_icon_path(id: String) -> String:
+	return "res://assets/icons/classes/%s.png" % id
+
 
 # melee: range (px), arc (degrees), kb = knockback
 # ranged: speed (px/s), pellets, spread (deg), pierce, explode (radius), range (px)
