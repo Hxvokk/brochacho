@@ -15,7 +15,7 @@ Pruebas: `bash tools/run_smoke.sh`. Para regenerar y auditar las 18 capturas del
 - `scripts/`, `tests/`: lógica del juego (incluye `stats.gd` y `bindings.gd`), pruebas y generación de capturas; las imágenes salen en `captures/`.
 - `assets/`: recursos que carga Godot (`sprites/`, `icons/`, `ui/`, `fx/`, `backgrounds/`, `audio/`, `fonts/`).
 - `source_art/`: originales de arte y referencias; Godot no los importa. No se versiona: vive solo en el disco del autor. `tools/` contiene las herramientas de preparación y las lee de esa carpeta.
-- `docs/prompts/` y `docs/planes/`: material de trabajo local (prompts de arte y música, planes); tampoco se versionan. En el repositorio, `docs/` solo conserva la documentación (`documentacion.md`, `gdd/`, `proyecto/`).
+- `docs/prompts/` y `docs/planes/`: material de trabajo local (prompts de arte y música, planes); tampoco se versionan. En el repositorio, `docs/` solo conserva `documentacion.md`; `gdd/` y `proyecto/` también son locales.
 - `docs/`: documentación, planes, prompts, GDD y material del proyecto; `odd/` contiene el seguimiento de tareas.
 
 Usa nombres técnicos en inglés y `snake_case`; conserva los IDs de contenido como `latigo_churro` y `molcajete`. Escribe la documentación en español. Guarda arte nuevo sin procesar en `source_art/` según las guías de [sprites](docs/prompts/sprites.md), [armas](docs/prompts/armas.md) e [interfaz](docs/prompts/ui.md). Guarda las pistas OGG en `assets/audio/music/` y los efectos WAV en `assets/audio/sfx/`; consulta la [guía de audio](docs/prompts/musica.md).
