@@ -59,6 +59,12 @@ const CAMERA_ZOOM := 1.0
 const ENTITY_VISUAL_SCALE := 1.2
 # Soft caps trigger same-type elites; reservations (live + warnings) share a hard ceiling.
 const BOSS_ROUND_SOFT_CAP := 70
+const BOSS_TRICKLE_MULT := 0.4
+const SPIT_WINDUP := 0.35
+const SPIT_DANGER_PERIOD_STEP := 0.10
+const SPIT_RADIUS := 17.6
+const SPIT_COLOR := Color("adff47")
+const SPIT_INK := Color("172611")
 const TIMED_ROUND_SOFT_CAP := 120
 const ENEMY_HARD_CAP := 300
 const PRESSURE_ELITE_HP := 1.8
@@ -343,7 +349,7 @@ const ENEMIES := {
 	"bloater": {"name": "Hinchado", "hp": 45.0, "late_hp_delta": 9.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
 	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "late_hp_delta": 28.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
 	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 55.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
-		"shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
+		"shot_near": 165.0, "shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
 	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
 		"group_size": 3, "group_offset": 20.0},
 	"looter": {"name": "Zombi Costalero", "hp": 18.0, "speed": 120.0, "dmg": 0, "size": 15.0, "coin": 8, "xp": 3,

@@ -15,6 +15,8 @@ const WINDOW_RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(
 const DEFAULT_RESOLUTION := 0
 const VIEW_MODES := ["follow", "full"]
 const VIEW_LABELS := ["Seguir al jugador", "Mapa completo"]
+const AIM_MODES := ["auto", "manual"]
+const AIM_LABELS := ["Automático", "Manual (mouse)"]
 const ARENA_BORDER := 10.0
 
 var state := "menu"          # menu | select_* | wave | shop | over
@@ -55,15 +57,15 @@ const SFX_BASE_DB := -11.0   # music sits above the per-cue starting levels
 const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0,
 	"thrust_light": -5.0, "melee_heavy": -3.0, "throw_light": -5.0, "launch_heavy": -3.0, "impact_crit": -1.0,
 	"click": -3.0, "buy": -3.0, "error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0,
-	"cursor": -4.0, "confirm": -2.0, "back": -4.0}
+	"cursor": -4.0, "confirm": -2.0, "back": -4.0, "spit": -11.0}
 const SFX_MIN_GAP_MS := {"thrust_light": 90, "swing": 100, "melee_heavy": 130, "throw_light": 105,
 	"shoot": 105, "launch_heavy": 140, "explosion": 150, "hit": 85, "impact_crit": 125,
-	"zombie_die": 60, "hurt": 120, "cursor": 40, "confirm": 120, "back": 120}
+	"zombie_die": 60, "hurt": 120, "cursor": 40, "confirm": 120, "back": 120, "spit": 230}
 const SFX_PITCH_VARIATION := ["hit", "zombie_die", "shoot", "swing", "thrust_light", "throw_light", "melee_heavy", "launch_heavy"]
 const ATTACK_SFX := {"C": "thrust_light", "B": "swing", "G": "melee_heavy", "L": "throw_light", "D": "shoot", "H": "launch_heavy"}
-const COMBAT_SFX_PRIORITY := {"hit": 1, "thrust_light": 2, "swing": 2, "throw_light": 2, "shoot": 2,
+const COMBAT_SFX_PRIORITY := {"hit": 1, "spit": 1, "thrust_light": 2, "swing": 2, "throw_light": 2, "shoot": 2,
 	"melee_heavy": 3, "launch_heavy": 3, "zombie_die": 4, "impact_crit": 5, "explosion": 6}
-const SINGLE_VOICE_SFX := ["thrust_light", "throw_light", "shoot"]
+const SINGLE_VOICE_SFX := ["thrust_light", "throw_light", "shoot", "spit"]
 # The first four players never serve combat; the last two only serve explosion/crit.
 const NON_COMBAT_VOICES := 4
 const ORDINARY_COMBAT_END := 10
@@ -296,6 +298,8 @@ func setup_audio() -> void:
 		var path := "res://assets/audio/sfx/%s.wav" % n
 		if ResourceLoader.exists(path):
 			sfx[n] = load(path)
+	if sfx.has("throw_light"):
+		sfx["spit"] = sfx["throw_light"]
 	var sfx_bus := AudioServer.get_bus_index("SFX")
 	if AudioServer.get_bus_effect_count(sfx_bus) == 0:
 		var limiter := AudioEffectLimiter.new()
@@ -539,7 +543,11 @@ func load_settings() -> void:
 	var danger: Variant = cfg.get_value("gameplay", "danger", 0)
 	if not (danger is int and danger >= 0 and danger < Data.DANGER.size()):
 		danger = 0
+	var aim_mode: Variant = cfg.get_value("gameplay", "aim_mode", AIM_MODES[0])
+	if not (aim_mode is String and aim_mode in AIM_MODES):
+		aim_mode = AIM_MODES[0]
 	settings = {
+		"aim_mode": aim_mode,
 		"danger": danger,
 		"resolution": resolution,
 		"view": view,
@@ -570,6 +578,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "resolution", settings["resolution"])
 	cfg.set_value("display", "view", settings["view"])
 	cfg.set_value("gameplay", "danger", settings["danger"])
+	cfg.set_value("gameplay", "aim_mode", settings["aim_mode"])
 	var result := cfg.save(settings_path)
 	if result != OK:
 		push_warning("No se pudieron guardar las opciones: " + error_string(result))
@@ -715,7 +724,9 @@ func flush_combat_sfx(now := -1) -> void:
 
 
 func combat_sfx_family(name: String) -> String:
-	return "hit" if name == "impact_crit" else name
+	if name == "impact_crit":
+		return "hit"
+	return "throw_light" if name == "spit" else name
 
 
 func combat_sfx_voice(name: String, priority: int) -> AudioStreamPlayer:
@@ -1350,12 +1361,35 @@ func nearest_target(targets: Array, reach := INF, melee := false) -> Dictionary:
 	return {"e": best_e, "d": bd}
 
 
-func fire_weapons(dt: float) -> void:
+func show_manual_crosshair() -> bool:
+	return state == "wave" and not paused and settings.get("aim_mode") == "manual"
+
+
+func sync_mouse_mode() -> void:
+	var mode := Input.MOUSE_MODE_HIDDEN if show_manual_crosshair() else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != mode:
+		Input.mouse_mode = mode
+
+
+func manual_aim_angle(cursor: Vector2) -> float:
+	# Canvas-local mouse coordinates already account for window/content stretch.
+	var world := world_transform().affine_inverse() * cursor - shake_offset()
+	return (world - run["p"]["pos"]).angle()
+
+
+func fire_weapons(dt: float, cursor := Vector2.INF) -> void:
 	var near := nearest_enemy()
 	var pp: Vector2 = run["p"]["pos"]
 	var aspd := maxf(0.1, 1.0 + effective_stat("atk_speed"))
 	var idle_aim: float = PI if run["p"]["face"] < 0.0 else 0.0
-	run["aim"] = idle_aim if near.is_empty() else (near["e"]["pos"] - pp).angle()
+	var manual: bool = settings.get("aim_mode") == "manual"
+	var manual_aim := manual_aim_angle(get_local_mouse_position() if cursor == Vector2.INF else cursor) if manual else 0.0
+	run["aim"] = manual_aim if manual else (idle_aim if near.is_empty() else (near["e"]["pos"] - pp).angle())
+	var boss := {}
+	for enemy in run["enemies"]:
+		if enemy["type"] == "boss" and enemy["hp"] > 0.0:
+			boss = enemy
+			break
 	var slots: Array = run["weapons"]
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
@@ -1365,15 +1399,20 @@ func fire_weapons(dt: float) -> void:
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot.get("tier", 1))
 		var melee: bool = w["type"] == "melee"
 		var target := near
-		if target.is_empty() or target["d"] > w["range"] + (target["e"]["t"]["size"] if melee else 0.0):
+		var boss_in_range: bool = not melee and not boss.is_empty() and pp.distance_to(boss["pos"]) <= w["range"]
+		if manual and melee:
+			target = nearest_target(run["enemies"] + run["props"], w["range"], true)
+		elif not manual and boss_in_range:
+			target = {"e": boss, "d": pp.distance_to(boss["pos"])}
+		elif target.is_empty() or target["d"] > w["range"] + (target["e"]["t"]["size"] if melee else 0.0):
 			target = nearest_target(run["props"], w["range"], melee)
 			# Do not retarget to scenery when a larger enemy still overlaps melee reach.
 			if not target.is_empty() and melee and not near.is_empty() and not nearest_target(run["enemies"], w["range"], true).is_empty():
 				continue
 		if target.is_empty():
 			continue
-		var aim: float = (target["e"]["pos"] - pp).angle()
-		if near.is_empty():
+		var aim: float = manual_aim if manual else (target["e"]["pos"] - pp).angle()
+		if not manual and near.is_empty():
 			run["aim"] = aim
 		slot["t"] = w["cd"] / aspd
 		var cue: String = ATTACK_SFX[w["sfx"]]
@@ -1390,7 +1429,7 @@ func fire_weapons(dt: float) -> void:
 				if d > w["range"] + e["t"]["size"]:
 					continue
 				var ang: float = (e["pos"] - pp).angle()
-				if half < PI and d > e["t"]["size"] + 15.0 and absf(angle_difference(aim, ang)) > half:
+				if half < PI and (manual or d > e["t"]["size"] + 15.0) and absf(angle_difference(aim, ang)) > half:
 					continue
 				var impact_scale := 1.18 if not contact and w["sfx"] == "G" else 1.0
 				hit_with_weapon(e, weapon_damage(w), Vector2.from_angle(ang) * w["kb"], w, Vector2.INF, false, impact_scale)
@@ -1409,9 +1448,14 @@ func fire_weapons(dt: float) -> void:
 			var offset := weapon_slot_offset(i, slots.size()) + Vector2.from_angle(aim) * (MUZZLE_DISTANCE - RECOIL_DISTANCE)
 			for pellet in w["pellets"]:
 				var a: float = aim + deg_to_rad(randf_range(-w["spread"], w["spread"]))
-				run["bullets"].append({"pos": pp, "vel": Vector2.from_angle(a) * w["speed"], "dmg": weapon_damage(w),
+				var direction := Vector2.from_angle(a)
+				var toward_boss: bool = boss_in_range and w["explode"] == 0.0
+				if toward_boss and manual:
+					var closest := Geometry2D.get_closest_point_to_segment(boss["pos"], pp, pp + direction * float(w["range"]))
+					toward_boss = closest.distance_to(boss["pos"]) <= boss["t"]["size"] + 6.0
+				run["bullets"].append({"pos": pp, "vel": direction * w["speed"], "dmg": weapon_damage(w),
 					"pierce": w["pierce"], "explode": w["explode"], "left": w["range"], "age": 0.0, "visual_offset": offset, "color": projectile_color(w),
-					"weapon": w, "returning": false, "hit": []})
+					"weapon": w, "returning": false, "hit": [], "boss_shot": toward_boss})
 
 
 func explode_at(b: Dictionary) -> void:
@@ -1452,22 +1496,34 @@ func update_bullets(dt: float) -> void:
 			b["pos"] += b["vel"] * dt
 			b["left"] -= b["vel"].length() * dt
 		var p: Vector2 = b["pos"]
+		var boss_shot: bool = b.get("boss_shot", false) and not b["returning"]
 		var turn := false
 		if not b["returning"] and (b["left"] <= 0 or p != p.clamp(bounds.position, bounds.end)):
 			turn = returns
 			dead = not returns
 		for e in targets:
-			if dead:
+			var boss_contact: bool = boss_shot and e["type"] == "boss"
+			if dead and not boss_contact:
+				if boss_shot:
+					continue
 				break
-			if e["hp"] <= 0 or p.distance_to(e["pos"]) > e["t"]["size"] + 6.0 or b["hit"].has(e["id"]):
+			# Keep scenery collision and return-flight behavior unchanged.
+			if boss_shot and not boss_contact and e["id"] > 0:
+				continue
+			var contact := p
+			if boss_contact:
+				var previous: Vector2 = p - b["vel"] * dt
+				var end: Vector2 = p + b["vel"].normalized() * minf(0.0, b["left"])
+				contact = Geometry2D.get_closest_point_to_segment(e["pos"], previous, end)
+			if e["hp"] <= 0 or contact.distance_to(e["pos"]) > e["t"]["size"] + 6.0 or b["hit"].has(e["id"]):
 				continue
 			b["hit"].append(e["id"])
 			if b["explode"] > 0:
 				explode_at(b)
 				dead = true
 			else:
-				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w, p)
-				emit_hit_sparks(p, e["id"], 5, Color("fff3c4"), true)
+				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w, contact)
+				emit_hit_sparks(contact, e["id"], 5, Color("fff3c4"), true)
 				if not returns:
 					b["pierce"] -= 1
 					if b["pierce"] < 0:
@@ -1597,6 +1653,7 @@ func _process(dt: float) -> void:
 		advance_banner(dt / Engine.time_scale)
 	update(dt)
 	flush_combat_sfx()
+	sync_mouse_mode()
 	queue_redraw()
 
 
@@ -1645,11 +1702,18 @@ func update_enemy_bullets(dt: float) -> void:
 		var next: Vector2 = b["pos"] + b["vel"] * dt
 		if player.distance_to(Geometry2D.get_closest_point_to_segment(player, b["pos"], next)) <= 19.0:
 			hurt_player(b["dmg"])
+			add_acid_splash(b, Geometry2D.get_closest_point_to_segment(player, b["pos"], next))
 			bullets.remove_at(i)
 		elif not Data.ARENA_RECT.has_point(next):
+			add_acid_splash(b, next.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end))
 			bullets.remove_at(i)
 		else:
 			b["pos"] = next
+
+
+func add_acid_splash(b: Dictionary, at: Vector2) -> void:
+	if b["kind"] == "spit":
+		add_combat_fx({"kind": "acid_splash", "pos": at, "life": 0.85, "max": 0.85})
 
 
 func boss_enraged(e: Dictionary) -> bool:
@@ -1882,6 +1946,49 @@ func update_charger(e: Dictionary, dt: float, move_ratio: float) -> void:
 	e["charge_cd"] = maxf(0.0, cooldown)
 
 
+func spitter_travel(e: Dictionary, to: Vector2, moving_time: float, travel: float) -> Vector2:
+	var t: Dictionary = e["t"]
+	var distance := to.length()
+	var direction := Vector2.RIGHT if to.is_zero_approx() else to.normalized()
+	var approach := maxf(0.0, distance - t["shot_range"])
+	var elapsed: float = e.get("shot_elapsed", 0.0)
+	var windup: float = e.get("spit_windup", 0.0)
+	var period: float = t["shot_period"] - run["danger"] * Data.SPIT_DANGER_PERIOD_STEP
+	var to_windup := period - Data.SPIT_WINDUP
+	var available := moving_time
+	if windup <= 0.0 and approach > 0.0:
+		if approach >= travel:
+			return direction * travel
+		available *= 1.0 - approach / travel
+	var origin: Vector2 = e["pos"] + direction * minf(approach, travel)
+	while available > 0.000001:
+		if windup <= 0.0:
+			var charge := minf(available, maxf(0.0, to_windup - elapsed))
+			elapsed += charge
+			available -= charge
+			if elapsed + 0.000001 < to_windup:
+				break
+			windup = Data.SPIT_WINDUP
+			e["spit_direction"] = direction
+		var advance := minf(windup, available)
+		windup -= advance
+		available -= advance
+		if windup <= 0.000001:
+			var from: Vector2 = e["pos"] if e.get("spit_windup", 0.0) > 0.0 else origin
+			add_enemy_bullet(from, e["spit_direction"], t["shot_speed"], e["dmg"] * t["shot_damage"], "spit")
+			request_combat_sfx("spit")
+			windup = 0.0
+			elapsed = 0.0
+			if distance > t["shot_range"]:
+				break
+	e["shot_elapsed"] = elapsed
+	e["spit_windup"] = windup
+	if windup > 0.0 and approach > travel:
+		return Vector2.ZERO
+	var retreat := maxf(0.0, t["shot_near"] - distance)
+	return direction * (minf(approach, travel) - minf(retreat, travel))
+
+
 func update_summoner(e: Dictionary, dt: float, bounds: Rect2) -> void:
 	var t: Dictionary = e["t"]
 	var elapsed: float = e.get("summon_elapsed", 0.0) + dt
@@ -1929,9 +2036,10 @@ func step(dt: float, dir: Vector2) -> void:
 	run["spawn_clock"] += dt
 	var params: Dictionary = run["spawn_params"]
 	if run["time_left"] > 0.0:
+		var trickle := Data.BOSS_TRICKLE_MULT if Data.wave_untimed(run["wave"], active_rounds_total()) else 1.0
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
-			var budget: float = params["rate"] * params["interval"] + run["spawn_carry"]
+			var budget: float = trickle * params["rate"] * params["interval"] + run["spawn_carry"]
 			var slots := floori(budget + 0.000001)
 			run["spawn_carry"] = maxf(0.0, budget - slots)
 			spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
@@ -1998,17 +2106,8 @@ func step(dt: float, dir: Vector2) -> void:
 				travel = minf(travel, t["near"] - distance)
 			else:
 				travel = minf(travel, maxf(0.0, distance - t["far"]))
-		elif e["type"] == "spitter":
-			var to_range := maxf(0.0, to.length() - t["shot_range"])
-			if to_range <= travel:
-				var aiming_time := moving_time if to_range == 0.0 else moving_time * (1.0 - to_range / travel)
-				var elapsed: float = e.get("shot_elapsed", 0.0) + aiming_time
-				while elapsed >= t["shot_period"]:
-					elapsed -= t["shot_period"]
-					add_enemy_bullet(e["pos"] + direction * to_range, direction, t["shot_speed"], e["dmg"] * t["shot_damage"], "spit")
-				e["shot_elapsed"] = elapsed
-				travel = to_range
-		e["pos"] += direction * travel + e["kb"] * moving_time
+		var movement := spitter_travel(e, to, moving_time, travel) if e["type"] == "spitter" else direction * travel
+		e["pos"] += movement + e["kb"] * moving_time
 		e["pos"] = e["pos"].clamp(enemy_bounds.position, enemy_bounds.end)
 		e["kb"] *= pow(0.001, dt)
 		if e["type"] == "summoner":
@@ -3121,6 +3220,10 @@ func show_options() -> void:
 	var hint := market_label(gameplay, "Acerca la cámara al personaje o encuadra toda la arena.",
 		Rect2(29, 132, 1100, 54), 28, MARKET_INK)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	market_selector(gameplay, "AimMode", "Apuntado", 210, PackedStringArray(AIM_LABELS),
+		AIM_MODES.find(settings.get("aim_mode", "auto")), func(index: int):
+			settings["aim_mode"] = AIM_MODES[index]
+			save_settings())
 	build_binding_table(page.find_child("TabControlsContent", true, false))
 	selection_button(page, "ResetBindings", "Restablecer", reset_binding_options, Rect2(1390, 971, 362, 82))
 	var back := selection_button(page, "CloseOptions", "Atrás", close_options, Rect2(164, 971, 266, 82))
@@ -6522,7 +6625,7 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot.get("tier", 1))
 		var orbit := weapon_slot_offset(i, slots.size())
 		var pos := pp + orbit
-		var aim: float = run["aim"]
+		var aim: float = manual_aim_angle(get_local_mouse_position()) if show_manual_crosshair() else run["aim"]
 		var swing: float = slot.get("swing", 0.0)
 		var recoil: float = slot.get("recoil", 0.0)
 		var muzzle: float = slot.get("muzzle", 0.0)
@@ -6708,9 +6811,16 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 
 func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	var at: Vector2 = b["pos"] + offset
-	var color := Color("f58de8") if b["kind"] == "note" else Color("ff956f")
 	if b["kind"] == "spit":
-		color = Color("a6df57")
+		var direction: Vector2 = b["vel"].normalized()
+		for i in range(3, 0, -1):
+			var tail := at - direction * (Data.SPIT_RADIUS * 0.8 * i)
+			draw_circle(tail, 10.0 - 2.0 * i, Color(Data.SPIT_COLOR, 0.82 - 0.16 * i), true, -1.0, true)
+		draw_circle(at, Data.SPIT_RADIUS, Data.SPIT_INK, true, -1.0, true)
+		draw_circle(at, Data.SPIT_RADIUS - 3.0, Data.SPIT_COLOR, true, -1.0, true)
+		draw_circle(at + Vector2(-4, -5), 4.0, Color("f3ffbb"), true, -1.0, true)
+		return
+	var color := Color("f58de8") if b["kind"] == "note" else Color("ff956f")
 	draw_circle(at, 11, Color("30172c"), true, -1.0, true)
 	draw_circle(at, 10, color, false, 1.5, true)
 	var icon: Texture2D = tex.get("proj_" + b["kind"])
@@ -6719,8 +6829,6 @@ func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	elif b["kind"] == "note":
 		draw_circle(at + Vector2(-2, 4), 3, color, true, -1.0, true)
 		draw_polyline(PackedVector2Array([at + Vector2(0, 4), at + Vector2(0, -6), at + Vector2(5, -3)]), color, 2, true)
-	elif b["kind"] == "spit":
-		draw_circle(at, 6, color, true, -1.0, true)
 	else:
 		var vertices := PackedVector2Array()
 		for i in 10:
@@ -6772,6 +6880,15 @@ func _draw() -> void:
 
 	# Only the combat plane shakes; the arena frame, HUD and menus stay fixed.
 	var offset := shake_offset()
+	for f in run["fx"]:
+		if f["kind"] == "acid_splash":
+			var at: Vector2 = f["pos"] + offset
+			var alpha: float = minf(1.0, f["life"] * 2.5)
+			draw_circle(at, 17.0, Color(Data.SPIT_INK, alpha), true, -1.0, true)
+			draw_circle(at, 13.0, Color(Data.SPIT_COLOR, alpha * 0.85), true, -1.0, true)
+			for i in 5:
+				var splat := at + Vector2.from_angle(i * TAU / 5.0) * (16.0 + 2.5 * i)
+				draw_circle(splat, 5.0 - i * 0.65, Color(Data.SPIT_COLOR, alpha), true, -1.0, true)
 	for p in run["props"]:
 		draw_prop(p, offset)
 	var clock: float = run["spawn_clock"]
@@ -6796,6 +6913,11 @@ func _draw() -> void:
 			var end := charge_end(at, e["charge_dir"], t["dash_speed"] * t["dash_time"], charger_bounds(e))
 			var pulse := 0.5 + 0.5 * sin(e["charge_left"] * 19.0)
 			draw_charge_lane(at + offset, end + offset, t["size"], Color(0.53, 0.035, 0.065, 0.42 + 0.16 * pulse), Color("ff7d78"))
+		elif e.get("spit_windup", 0.0) > 0.0:
+			var at: Vector2 = e["pos"] + offset
+			var end: Vector2 = at + e["spit_direction"] * e["t"]["shot_range"]
+			draw_line(at, end, Color(Data.SPIT_INK, 0.85), 5.0, true)
+			draw_line(at, end, Color(Data.SPIT_COLOR, 0.80), 2.0, true)
 	for ring in run["shockwaves"]:
 		draw_circle(ring["pos"] + offset, ring["r"], Color(0.55, 0.03, 0.10, 0.55), false, 18.0, true)
 		draw_circle(ring["pos"] + offset, ring["r"], Color("ff9c87"), false, 3.0, true)
@@ -6831,11 +6953,18 @@ func _draw() -> void:
 			draw_sprite(et, pos, eh, pp.x < e["pos"].x, anim_t + e["ph"], tint, true)
 		else:
 			txt(pos, "🧟", roundi(eh / 1.7), tint)
+		if e.get("spit_windup", 0.0) > 0.0:
+			var glow: Vector2 = pos + e["spit_direction"] * 9.0 + Vector2(0, -9)
+			var charge: float = 1.0 - e["spit_windup"] / Data.SPIT_WINDUP
+			draw_circle(glow, 10.0 + 7.0 * charge, Color(Data.SPIT_INK, 0.9), true, -1.0, true)
+			draw_circle(glow, 7.0 + 7.0 * charge, Color(Data.SPIT_COLOR, 0.7 + 0.3 * charge), true, -1.0, true)
 	for i in run["bullets"].size():
 		draw_projectile(run["bullets"][i], offset, i)
 	for b in run["enemy_bullets"]:
 		draw_enemy_bullet(b, offset)
 	for f in run["fx"]:
+		if f["kind"] == "acid_splash":
+			continue
 		var al: float = maxf(0.0, f["life"] / f["max"])
 		var pos: Vector2 = f["pos"] + offset
 		if f["kind"] == "impact":
@@ -6907,3 +7036,10 @@ func _draw() -> void:
 	draw_set_transform_matrix(hud_transform())
 	draw_hud()
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+	if show_manual_crosshair():
+		var at := get_local_mouse_position()
+		for axis in [Vector2.RIGHT, Vector2.DOWN]:
+			for side in [-1.0, 1.0]:
+				var tip: Vector2 = axis * side
+				draw_line(at + tip * 3.0, at + tip * 11.0, Color("241c16"), 4.0, true)
+				draw_line(at + tip * 4.0, at + tip * 10.0, Color("fff2cc"), 2.0, true)

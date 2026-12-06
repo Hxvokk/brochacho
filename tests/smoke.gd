@@ -23,9 +23,11 @@ func setup_boss(m, id: String, danger := 0, activate := true) -> Dictionary:
 	m.run["spawn_t"] = first_batch
 	return m.run["enemies"][0]
 
-func equip_reference(m) -> void:
+func equip_reference(m, ranged_only := false) -> void:
 	m.run["weapons"].clear()
-	for id in ["cuchillo", "machete_adobo", "trompo_giratorio", "pinas", "dardos_cilantro", "escopeta_tortillas"]:
+	# Use only weapons sold to Pastor; duplicate slots are legal at tier IV.
+	var extra := ["bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"] if ranged_only else ["cuchillo", "machete_adobo", "trompo_giratorio"]
+	for id in extra + ["pinas", "dardos_cilantro", "escopeta_tortillas"]:
 		m.run["weapons"].append(m.weapon_slot(id, 4, 0))
 	m.recompute_weapon_classes()
 	for item in Data.ITEMS:
@@ -34,14 +36,136 @@ func equip_reference(m) -> void:
 				m.run["bonus"][key] += item["mods"][key]
 
 
-func reference_boss_dps(m) -> float:
+func reference_boss_dps(m, ranged_only := false) -> float:
 	m.new_run("pastor")
-	equip_reference(m)
+	equip_reference(m, ranged_only)
 	var dps := 0.0
 	for slot in m.run["weapons"]:
 		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot["tier"])
 		dps += m.weapon_damage(w) * (1.0 + m.effective_stat("crit")) * maxf(0.1, 1.0 + m.effective_stat("atk_speed")) * w.get("pellets", 1) / w["cd"]
 	return dps
+
+
+func test_playtest_combat(m) -> void:
+	m.set_mode("short")
+	var hp := Data.boss_health("boss", 10, 10, 0)
+	var mixed := hp / reference_boss_dps(m)
+	var ranged := hp / reference_boss_dps(m, true)
+	check(mixed >= 25.0 and mixed <= 35.0 and ranged >= 20.0 and ranged <= 2.2 * mixed,
+		"Round 10 Suave Carnicero modeled TTK: mixed %.2fs; ranged %.2fs (%.2fx)" % [mixed, ranged, ranged / mixed])
+	for id in ["ballesta_ligera", "pinas", "cuchillo"]:
+		var boss := setup_boss(m, "boss")
+		m.run["enemies"] = [boss]
+		m.run["props"].clear()
+		m.run["weapons"] = [m.weapon_slot(id, 1, 0)]
+		var pp: Vector2 = m.run["p"]["pos"]
+		boss["pos"] = pp + Vector2(205, 0)
+		m.spawn_enemy("armored", "", pp + (Vector2(85, 0) if id == "pinas" else Vector2(48, 0)))
+		m.spawn_enemy("armored", "", pp + Vector2(0, -36))
+		var escort: Dictionary = m.run["enemies"][1]
+		var nearest: Dictionary = m.run["enemies"][2]
+		var boss_hp: float = boss["hp"]
+		m.fire_weapons(0.01)
+		for tick in 70:
+			m.update_bullets(0.01)
+		if id == "ballesta_ligera":
+			check(boss["hp"] < boss_hp and escort["hp"] == escort["max_hp"] and nearest["hp"] == nearest["max_hp"], "ranged targets boss over closer threats and crosses escort unharmed")
+		elif id == "pinas":
+			check(boss["hp"] == boss_hp and escort["hp"] < escort["max_hp"] and m.run["bullets"].is_empty(), "boss-directed explosive detonates on the first escort")
+		else:
+			check(nearest["hp"] < nearest["max_hp"] and boss["hp"] == boss_hp, "melee still targets the closest enemy")
+	setup_normal_enemies(m, 8)
+	m.run["weapons"] = [m.weapon_slot("ballesta_ligera", 1, 0)]
+	var origin: Vector2 = m.run["p"]["pos"]
+	m.spawn_enemy("armored", "", origin + Vector2(60, 0))
+	var normal_target: Dictionary = m.run["enemies"][0]
+	m.fire_weapons(0.01)
+	m.update_bullets(0.1)
+	check(normal_target["hp"] < normal_target["max_hp"], "non-boss rounds preserve normal projectile collision")
+	for wave in [8, 10]:
+		setup_normal_enemies(m, wave)
+		if wave == 10:
+			setup_boss(m, "boss")
+		m.run["spawn_t"] = 0.01
+		m.run["spawn_params"]["mix"] = ["zombie"]
+		m.run["weapons"].clear()
+		var before: int = m.run["spawn_count"]
+		var params: Dictionary = m.run["spawn_params"]
+		m.step(0.05, Vector2.ZERO)
+		var expected := floori(params["rate"] * params["interval"] * (0.4 if wave == 10 else 1.0))
+		check(m.run["spawn_count"] - before == expected, "round %d continuous spawn batch spends %d slots" % [wave, expected])
+	var has_manual: bool = m.has_method("manual_aim_angle") and m.has_method("show_manual_crosshair")
+	check(has_manual, "manual mode exposes aim direction and crosshair state")
+	if has_manual:
+		var original_size := root.size
+		var previous_view: String = m.settings["view"]
+		setup_normal_enemies(m, 4)
+		m.run["weapons"] = [m.weapon_slot("ballesta_ligera", 1, 0), m.weapon_slot("cuchillo", 1, 0)]
+		m.settings["aim_mode"] = "manual"
+		for size in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(1600, 900)]:
+			root.size = size
+			for view in ["follow", "full"]:
+				m.settings["view"] = view
+				var pp := Data.ARENA_RECT.get_center() + Vector2(220, -100)
+				m.run["p"]["pos"] = pp
+				for direction in [Vector2.LEFT, Vector2.DOWN, Vector2(1, -1).normalized()]:
+					var cursor: Vector2 = m.world_transform() * (pp + direction * 100.0)
+					check(Vector2.from_angle(m.manual_aim_angle(cursor)).is_equal_approx(direction), "manual aim in %s at %s toward %s" % [view, size, direction])
+		var pp: Vector2 = m.run["p"]["pos"]
+		var cursor: Vector2 = m.world_transform() * (pp + Vector2.UP * 100.0)
+		m.fire_weapons(0.01, cursor)
+		check(m.run["bullets"].is_empty(), "manual ranged stays silent in an empty arena")
+		m.spawn_enemy("armored", "", pp + Vector2(500, 0))
+		m.fire_weapons(0.01, cursor)
+		check(m.run["bullets"].is_empty(), "manual ranged stays silent with only an out-of-range enemy")
+		m.run["enemies"].clear()
+		m.spawn_enemy("armored", "", pp + Vector2(55, 0))
+		m.spawn_enemy("armored", "", pp + Vector2(0, -65))
+		var right: Dictionary = m.run["enemies"][0]
+		var up: Dictionary = m.run["enemies"][1]
+		m.fire_weapons(0.01, cursor)
+		check(m.run["bullets"].size() == 1 and m.run["bullets"][0]["vel"].normalized().is_equal_approx(Vector2.UP)
+			and right["hp"] == right["max_hp"] and up["hp"] < up["max_hp"], "manual bullet and melee arc follow cursor rather than nearest enemy")
+		check(m.show_manual_crosshair(), "manual wave shows crosshair")
+		m.set_run_paused(true)
+		check(not m.show_manual_crosshair(), "pause hides crosshair")
+		m.set_run_paused(false)
+		m.settings["aim_mode"] = "auto"
+		m.run["weapons"][0]["t"] = 0.0
+		m.fire_weapons(0.01, cursor)
+		check(not m.show_manual_crosshair() and m.run["bullets"].back()["vel"].normalized().is_equal_approx(Vector2.RIGHT), "auto hides crosshair and still targets the nearest enemy")
+		m.settings["view"] = previous_view
+		root.size = original_size
+
+	var periods: Array[float] = []
+	for danger in Data.DANGER.size():
+		setup_normal_enemies(m, 4, danger)
+		var pp: Vector2 = m.run["p"]["pos"]
+		m.spawn_enemy("spitter", "", pp + Vector2(200, 0))
+		var e: Dictionary = m.run["enemies"][0]
+		var warning := false
+		var shot_at := 0.0
+		for i in 300:
+			m.step(0.01, Vector2.ZERO)
+			if not m.run["enemy_bullets"].is_empty():
+				shot_at = (i + 1) * 0.01
+				break
+			warning = warning or e.get("spit_windup", 0.0) > 0.0
+		check(warning and shot_at > 0.0, "spitter telegraphs then fires within 3 s at danger %d" % danger)
+		periods.append(shot_at)
+	var accelerating := periods[0] >= 2.2 and periods[0] <= 3.0
+	for i in range(1, periods.size()):
+		accelerating = accelerating and periods[i] < periods[i - 1]
+	check(accelerating, "spitter shot periods accelerate with danger: %s" % [periods])
+	setup_normal_enemies(m, 4)
+	var player: Vector2 = m.run["p"]["pos"]
+	m.spawn_enemy("spitter", "", player + Vector2(95, 0))
+	m.step(1.5, Vector2.ZERO)
+	check(is_equal_approx(m.run["enemies"][0]["pos"].distance_to(player), 165.0), "spitter retreats to the inner limit of its preferred range")
+	var data_script: Script = Data
+	var constants := data_script.get_script_constant_map()
+	check(is_equal_approx(constants.get("SPIT_RADIUS", 0.0), 17.6) and constants.get("SPIT_COLOR", Color.BLACK).g > 0.95,
+		"acid has a 1.6x visual radius and a bright green core")
 
 
 func test_reference_roles(m) -> void:
@@ -388,16 +512,17 @@ func test_normal_variants(m) -> void:
 		var approached: bool = is_equal_approx(e["pos"].distance_to(p["pos"]), 275.0 - 0.5 * 55.0 * 1.04)
 		m.step(0.5, Vector2.ZERO)
 		var bullets: Array = m.run["enemy_bullets"]
-		for i in 21:
+		for i in 20:
 			m.step(0.1, Vector2.ZERO)
 		cadence_ok = approached and is_equal_approx(e["pos"].distance_to(p["pos"]), 230.0) and bullets.is_empty()
 		m.step(0.12, Vector2.ZERO)
 		var damage := 4.0 * (1.12 + 0.45 / 7.0) * 1.25 * 1.5
 		cadence_ok = (cadence_ok and bullets.size() == 1 and bullets[0]["vel"].is_equal_approx(Vector2(-150, 0))
 			and is_equal_approx(bullets[0]["dmg"], damage))
-		for i in 22:
+		for i in 21:
 			m.step(0.1, Vector2.ZERO)
-		hit_once = bullets.is_empty() and is_equal_approx(p["hp"], hp - damage)
+		hit_once = bullets.is_empty() and is_equal_approx(p["hp"], hp - damage) \
+			and m.run["fx"].any(func(effect): return effect["kind"] == "acid_splash")
 		m.step(0.2, Vector2.ZERO)
 		cadence_ok = cadence_ok and bullets.size() == 1 and is_equal_approx(p["hp"], hp - damage)
 		if bullets.size() == 1:
@@ -413,7 +538,7 @@ func test_normal_variants(m) -> void:
 			for i in 25:
 				m.step(0.1, Vector2.ZERO)
 			capped = bullets.size() == Data.ENEMY_BULLET_CAP and bullets.all(func(b): return b["kind"] == "note")
-	check(cadence_ok, "spitter approaches to 230 px and fires one scaled 150 px/s shot per 2.4 s")
+	check(cadence_ok, "spitter approaches to 230 px and fires one scaled 150 px/s shot per 2.3 s at danger 1")
 	check(hit_once and expires and capped, "spitter shot hits once, expires at the edge on a miss and respects the cap")
 
 	setup_normal_enemies(m, 3)
@@ -828,7 +953,8 @@ func _initialize() -> void:
 	m.shop_rng.seed = 2389
 	m.combat_rng.seed = 2389
 	await process_frame
-	check(m.sfx.size() == m.SFX_NAMES.size(), "all %d sound effects loaded" % m.SFX_NAMES.size())
+	check(m.SFX_NAMES.all(func(cue): return m.sfx.has(cue)) and m.sfx.get("spit") == m.sfx.get("throw_light"),
+		"all %d sound effects loaded; acid shares the throw stream" % m.SFX_NAMES.size())
 	check(Data.CHARACTERS[0]["name"] == "Taco al Pastor", "first character is Taco al Pastor")
 
 	# every character: start run, play through all 10 waves with an invulnerable player
@@ -975,6 +1101,7 @@ func _initialize() -> void:
 	test_s41(m)
 	await test_t28(m)
 	test_weapon_audio(m)
+	test_playtest_combat(m)
 	test_reference_roles(m)
 	m.queue_free()
 	await process_frame
@@ -1470,10 +1597,9 @@ func test_weapon_audio(m) -> void:
 		for player in m.sfx_pool:
 			if not player.playing:
 				continue
-			for cue in m.sfx:
-				if player.stream == m.sfx[cue]:
-					active[cue] = active.get(cue, 0) + 1
-					combat += 0 if cue in protected else 1
+			var cue: String = player.get_meta(&"sfx_cue")
+			active[cue] = active.get(cue, 0) + 1
+			combat += 0 if cue in protected else 1
 		for cue in protected:
 			budget_ok = budget_ok and active.get(cue, 0) == 1
 		for cue in active:
@@ -2518,6 +2644,8 @@ func test_text_overflow(m) -> void:
 		m.show_menu()
 		m.show_options()
 		await audit_text(m, "options")
+		m.select_options_tab("gameplay")
+		await audit_text(m, "options Jugabilidad")
 		for option: OptionButton in m.ui.find_children("*", "OptionButton", true, false):
 			option.show_popup()
 			await audit_text(m, "options popup " + String(option.name))
@@ -3086,7 +3214,7 @@ func test_polish(m) -> void:
 	m.settings_path = temp_dir.path_join("settings.cfg")
 	m.load_settings()
 	check(m.settings == {"Master": 100, "Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0,
-		"view": "follow", "danger": 0, "vsync": false, "fps_limit": 0, "screen_shake": true, "effects_quality": 2, "show_fps": false}, "absent settings default to full bus volume and windowed 720p")
+		"view": "follow", "aim_mode": "auto", "danger": 0, "vsync": false, "fps_limit": 0, "screen_shake": true, "effects_quality": 2, "show_fps": false}, "absent settings default to full bus volume and windowed 720p")
 	options.pressed.emit()
 	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
 	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
@@ -3126,6 +3254,12 @@ func test_polish(m) -> void:
 		m._input(f11)
 		check(not m.settings["fullscreen"] and not fullscreen.button_pressed, "F11 toggles fullscreen setting and updates the visible control")
 		check(resolution != null and not resolution.disabled and resolution.selected == 2, "returning to windowed re-enables the selected resolution")
+	var aim := m.ui.find_child("AimMode", true, false) as OptionButton
+	check(aim != null and aim.selected == 0 and aim.get_item_text(0) == "Automático"
+		and aim.get_item_text(1) == "Manual (mouse)", "Jugabilidad offers automatic aim by default and manual mouse aim")
+	if aim != null:
+		aim.select(1)
+		aim.item_selected.emit(1)
 	var view := m.ui.find_child("ViewMode", true, false) as OptionButton
 	check(view != null and view.item_count == 2 and view.selected == 0 \
 		and view.get_item_text(0) == "Seguir al jugador" and view.get_item_text(1) == "Mapa completo",
@@ -3135,6 +3269,7 @@ func test_polish(m) -> void:
 		view.item_selected.emit(1)
 	m.settings = {}
 	m.load_settings()
+	check(m.settings.get("aim_mode") == "manual", "manual aim persists alongside other settings")
 	check(m.settings.get("view") == "full" and m.settings.get("resolution") == 2, "full view persists alongside the resolution")
 	m.ui.find_child("CloseOptions", true, false).pressed.emit()
 	var invalid_cfg := ConfigFile.new()
@@ -5567,7 +5702,9 @@ func test_large_arena(m) -> void:
 	m.run["weapons"] = []
 	for i in 4:
 		m.step(m.run["spawn_t"], Vector2.ZERO)
-	check(m.run["spawn_count"] == 10, "boss round dispatches a sustained trickle on top of six initial escorts")
+	var boss_params: Dictionary = m.run["spawn_params"]
+	var boss_trickle := floori(4.0 * boss_params["rate"] * boss_params["interval"] * Data.BOSS_TRICKLE_MULT)
+	check(m.run["spawn_count"] == 6 + boss_trickle, "boss round dispatches a reduced trickle on top of six initial escorts")
 
 	m.new_run("pastor")
 	var chance: float = m.tamal_drop_chance
@@ -5653,7 +5790,8 @@ func test_arena_and_rounds(m) -> void:
 		else:
 			var params := Data.spawn_params(wave)
 			var batches := 1 + floori(1.5 / params["interval"])
-			var expected := floori(batches * params["rate"] * params["interval"] + 0.000001)
+			var trickle := Data.BOSS_TRICKLE_MULT if wave == 10 else 1.0
+			var expected := floori(batches * params["rate"] * params["interval"] * trickle + 0.000001)
 			var pending_group_slots := 2 if wave >= 3 else 0
 			check(early >= expected - pending_group_slots and early <= expected,
 				"round %d has no early horde (%d spawned)" % [wave, early])
@@ -5706,7 +5844,7 @@ func test_arena_and_rounds(m) -> void:
 		m.step(0.05, Vector2.ZERO)
 	var bosses: Array = m.run["enemies"].filter(func(e): return e.has("ai"))
 	var pressure_elites: Array = m.run["enemies"].filter(func(e): return e["elite"])
-	check(capped >= 70 and bosses.size() == 1 and pressure_elites.size() >= 60 and m.run["enemies"].size() > capped,
+	check(capped >= 70 and bosses.size() == 1 and pressure_elites.size() >= floori(60.0 * Data.BOSS_TRICKLE_MULT) and m.run["enemies"].size() > capped,
 		"boss round adds pressure elites without kills (%d -> %d)" % [capped, m.run["enemies"].size()])
 
 	# Coin pickups are silent; frequent effects are rate-limited and quieter than the music.

@@ -16,7 +16,8 @@ var failures := 0
 # --shop captures the full shop on the secondary tab at both sizes.
 # BROCHACHO_SHOP_CAPTURES_ONLY=1 refreshes only shop images in the legacy modes.
 # --arena skips UI screens and close-ups; --density prints follow-view counts.
-# --density --arena measures without overwriting captures; --new-enemies captures only T26.
+# --density --arena measures without overwriting captures; --new-enemies captures T26 and acid attacks at 1080p.
+# --gameplay-options captures and audits Jugabilidad at 720p and 1080p.
 # --full-map captures the legacy view; --coin-reserve takes only the reserve HUD shot.
 # --hud captures the two game shots plus boss and low-health HUDs at 1080p and 720p.
 # --hud-options captures Sonido at both sizes and verifies HUD placement via the windowed selector.
@@ -59,7 +60,8 @@ func _initialize() -> void:
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
 	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args \
-			or "--weapon-classes" in args or "--playtest-ui" in args or "--density" in args:
+			or "--weapon-classes" in args or "--playtest-ui" in args or "--density" in args \
+			or "--gameplay-options" in args or "--new-enemies" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -109,6 +111,9 @@ func _initialize() -> void:
 		await snap_props(m)
 	elif "--new-enemies" in args:
 		await snap_new_enemies(m)
+		await snap_spitters(m)
+	elif "--gameplay-options" in args:
+		await snap_gameplay_options(m)
 	elif "--weapon-classes" in args:
 		await snap_weapon_classes(m)
 	elif "--playtest-ui" in args:
@@ -731,6 +736,50 @@ func snap_new_enemies(m) -> void:
 	m.advance_banner(3.0)
 	m.advance_banner(3.0)
 	await unpaused_snap(m, "game_new_enemies")
+
+
+func snap_gameplay_options(m) -> void:
+	m.show_menu()
+	m.show_options()
+	m.select_options_tab("gameplay")
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080)]:
+		root.size = target
+		await snap_frontend_page(m, "options_gameplay", target)
+		var selector := m.screen_ui.find_child("AimMode", true, false) as OptionButton
+		selector.show_popup()
+		await snap_frontend_page(m, "options_gameplay_aim", target)
+		selector.get_popup().hide()
+
+
+func snap_spitters(m) -> void:
+	var target := Vector2i(1920, 1080)
+	root.size = target
+	m.new_run("pastor")
+	m.run["wave"] = 5
+	m.start_wave()
+	m.run["spawn_t"] = 99.0
+	m.run["horde_pending"] = false
+	m.run["weapons"].clear()
+	m.run["props"].clear()
+	m.run["prop_warnings"].clear()
+	var center: Vector2 = m.run["p"]["pos"]
+	m.spawn_enemy("spitter", "", center + Vector2(215, -72))
+	for i in 35:
+		m.step(0.01, Vector2.ZERO)
+	m.spawn_enemy("spitter", "", center + Vector2(-205, -58))
+	for i in 227:
+		m.step(0.01, Vector2.ZERO)
+	# Stage a third glob at impact, then move the player clear of the decal.
+	m.run["p"]["inv"] = 1.0
+	m.add_enemy_bullet(center + Vector2(0, 12), Vector2.UP, 150.0, 1.0, "spit")
+	m.update_enemy_bullets(0.01)
+	m.run["p"]["inv"] = 0.0
+	m.run["p"]["pos"] += Vector2(32, 48)
+	m.advance_banner(3.0)
+	m.advance_banner(3.0)
+	for i in m.ground_variants.size():
+		m.set_ground_variant(i)
+		await unpaused_snap(m, "spitter_ground%d" % (i + 1), target)
 
 
 func snap_loot_orbs(m) -> void:
