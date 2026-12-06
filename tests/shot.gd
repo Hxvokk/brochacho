@@ -1039,6 +1039,7 @@ func snap_weapon_classes(m) -> void:
 		m.end_wave()
 		m.run["coins"] = 240
 		OverflowFixtures.class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "latigo_churro"])
+		OverflowFixtures.force_four_class_bonuses(m)
 		var offers := []
 		for id in ["cuchillo", "escopeta_tortillas", "bomba_salsa_roja", "hacha_carnicero"]:
 			var w: Dictionary = Data.WEAPONS[id]
@@ -1048,10 +1049,10 @@ func snap_weapon_classes(m) -> void:
 		m.show_shop()
 		await snap_audited_page(m, "shop_classes" + suffix, target)
 		if target.y == 1080:
-			m.ui.find_child("WeaponSlot0", true, false).pressed.emit()
+			m.ui.find_child("WeaponSlot2", true, false).pressed.emit()
 			await snap_audited_page(m, "shop_class_detail", target)
-		OverflowFixtures.class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "canon_arroz"])
 		m.start_wave()
+		OverflowFixtures.force_four_class_bonuses(m)
 		m.set_run_paused(true)
 		await snap_audited_page(m, "pause_classes" + suffix, target)
 

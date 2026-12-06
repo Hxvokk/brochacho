@@ -4015,7 +4015,10 @@ func weapon_effects(w: Dictionary) -> PackedStringArray:
 	if w.has("slow"): effects.append("Ralentiza durante %s s." % w["slow"])
 	if w.has("heal_on_hit"): effects.append("Cura %s PS al acertar." % w["heal_on_hit"])
 	if w.get("returns", false): effects.append("Regresa e impacta de vuelta.")
-	if w.get("explode", 0) > 0: effects.append("Explosión de %s px de radio." % w["explode"])
+	if w["id"] == "pinas":
+		effects.append("Explota al primer impacto (radio: %d px)." % w["explode"])
+	elif w.get("explode", 0) > 0:
+		effects.append("Explosión de %s px de radio." % w["explode"])
 	if w.get("pierce", 0) > 0: effects.append("Perforación: %s." % w["pierce"])
 	if w["type"] == "melee" and w["arc"] == 360.0: effects.append("Golpea en un arco de 360°.")
 	return effects
@@ -4579,18 +4582,21 @@ func show_textured_shop() -> void:
 	market_place(page, inventory, Rect2(62, 888, 1240, 157))
 	shop_inventory(inventory, true)
 
-	var stats := shop_panel(page, "stats_panel", Rect2(1334, 220, 530, 570))
+	var class_height := 268 if run["class_counts"].size() > 4 else 194
+	var class_top := 980 - class_height
+	var stats_height := class_top - 230
+	var stats := shop_panel(page, "stats_panel", Rect2(1334, 220, 530, stats_height))
 	var contents := VBoxContainer.new()
-	market_place(stats, contents, Rect2(33, 28, 464, 510))
-	build_stats(contents, 464, true)
-	var classes := shop_panel(page, "class_strip", Rect2(1334, 791, 530, 160), "ShopClasses")
+	market_place(stats, contents, Rect2(33, 21, 464, stats_height - 42))
+	build_stats(contents, 464, true, 7)
+	var classes := shop_panel(page, "class_strip", Rect2(1310, class_top, 576, class_height), "ShopClasses")
 	var class_body := VBoxContainer.new()
-	market_place(classes, class_body, Rect2(12, 5, 506, 150))
+	market_place(classes, class_body, Rect2(11, 9, 554, class_height - 18))
 	add_class_summary(class_body, false, true)
 	var next := pregame_button(page, "NextWave", "Ir (Ronda %d)" % (run["wave"] + 1), func(): play_sfx("click"); start_wave(), true)
 	shop_button_skin(next, "gold_button", 32, MARKET_INK)
-	next.position = Vector2(1334, 953)
-	next.size = Vector2(530, 92)
+	next.position = Vector2(1334, 986)
+	next.size = Vector2(530, 59)
 
 
 func show_shop() -> void:
@@ -4888,13 +4894,16 @@ func add_class_summary(parent: Control, active_only: bool, textured := false) ->
 	var title := "Clases activas" if active_only else "Clases"
 	var prefix := "PauseClass_" if active_only else "ShopClass_"
 	var section := VBoxContainer.new()
-	section.add_theme_constant_override("separation", 2)
+	section.add_theme_constant_override("separation", 4 if textured else 2)
 	var heading := shop_line(section, title.to_upper(), 17 if textured else 13, MARKET_GOLD)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var chips := GridContainer.new()
 	chips.columns = 2 if textured else 1
-	chips.add_theme_constant_override("h_separation", 8)
-	chips.add_theme_constant_override("v_separation", 3)
+	if textured:
+		chips.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var column_gap := 8
+	chips.add_theme_constant_override("h_separation", column_gap)
+	chips.add_theme_constant_override("v_separation", 7 if textured else 3)
 	section.add_child(chips)
 	for id in Data.WEAPON_CLASSES:
 		var count: int = run["class_counts"].get(id, 0)
@@ -4909,27 +4918,33 @@ func add_class_summary(parent: Control, active_only: bool, textured := false) ->
 			caption += "  %d/%d" % [count, Data.MAX_WEAPONS]
 		var chip := PanelContainer.new()
 		chip.name = prefix + id
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.add_theme_stylebox_override("panel", class_chip_style(1))
+		chip.size_flags_horizontal = Control.SIZE_FILL if textured else Control.SIZE_EXPAND_FILL
+		chip.add_theme_stylebox_override("panel", shop_style("class_chip", Color.WHITE, 7) if textured else class_chip_style(1))
+		if textured:
+			chip.custom_minimum_size = Vector2(floorf((parent.size.x - column_gap) / 2.0), 70)
 		chips.add_child(chip)
 		var copy := VBoxContainer.new()
 		copy.name = "Copy"
 		copy.alignment = BoxContainer.ALIGNMENT_CENTER
-		copy.add_theme_constant_override("separation", -3 if textured else 0)
+		copy.add_theme_constant_override("separation", 0)
 		chip.add_child(copy)
 		var label := shop_line(copy, caption, 22 if textured else 14, MARKET_CREAM)
 		label.name = "ClassName"
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if bonus > 0.0:
+		if bonus > 0.0 and textured:
+			var effect := shop_line(copy, Data.mod_text(weapon_class["stat"], bonus), 18, MARKET_GOLD)
+			effect.name = "ClassBonus"
+			effect.add_theme_font_override("font", ui_theme.default_font)
+			effect.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		elif bonus > 0.0:
 			var effect := HBoxContainer.new()
 			effect.alignment = BoxContainer.ALIGNMENT_CENTER
 			effect.add_theme_constant_override("separation", 2)
 			copy.add_child(effect)
-			var icon := add_stat_icon(effect, weapon_class["stat"], 15 if textured else 11)
+			var icon := add_stat_icon(effect, weapon_class["stat"], 11)
 			if icon != null:
 				icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			shop_line(effect, Data.mod_text(weapon_class["stat"], bonus),
-				16 if textured else 11, MARKET_GOLD).name = "ClassBonus"
+			shop_line(effect, Data.mod_text(weapon_class["stat"], bonus), 11, MARKET_GOLD).name = "ClassBonus"
 	if chips.get_child_count() > 0:
 		parent.add_child(section)
 	else:
@@ -5156,7 +5171,7 @@ func inventory_tile(grid: GridContainer, ref: Dictionary, icon: Texture2D, detai
 		stack.position = Vector2(5, 50) if textured else Vector2(2, 19)
 
 
-func build_stats(panel: Control, width: float, textured := false) -> void:
+func build_stats(panel: Control, width: float, textured := false, textured_spacing := 11) -> void:
 	var stats := VBoxContainer.new()
 	stats.custom_minimum_size.x = width
 	panel.add_child(stats)
@@ -5191,7 +5206,7 @@ func build_stats(panel: Control, width: float, textured := false) -> void:
 	for i in groups.size():
 		var entries := VBoxContainer.new()
 		entries.name = ["Principal", "Secundaria"][i]
-		entries.add_theme_constant_override("separation", 11 if textured else 8)
+		entries.add_theme_constant_override("separation", textured_spacing if textured else 8)
 		tabs.add_child(entries)
 		if textured:
 			var gap := Control.new()
@@ -5575,31 +5590,35 @@ func show_market_pause(bg: Control) -> void:
 	market_place(speed_panel, speeds, Rect2(0, 43, 434, 60))
 	build_speed_buttons(speeds, true)
 
-	var weapons := shop_panel(body, "inventory_panel", Rect2(551, 125, 515, 426))
+	var weapons := shop_panel(body, "inventory_panel", Rect2(551, 125, 515, 384), "PauseWeapons")
 	screen_ribbon(weapons, "ARMAS (%d/%d)" % [run["weapons"].size(), Data.MAX_WEAPONS],
 		Rect2(109, -24, 297, 65), 29).name = "WeaponHeading"
 	for i: int in run["weapons"].size():
 		var slot: Dictionary = run["weapons"][i]
 		var w: Dictionary = Data.WEAPONS[slot["id"]]
-		var pitch := mini(90, 371 / maxi(1, run["weapons"].size()))
-		var y := 42 + i * pitch
-		var tall := pitch - 8
-		var name_plate := market_art(weapons, "WeaponPlate", shop_art["scroll_title"], Rect2(65, y, 424, tall))
+		var pitch := mini(78, 330 / maxi(1, run["weapons"].size()))
+		var tall := pitch - 7
+		var row := Control.new()
+		row.name = "WeaponRow%d" % i
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		market_place(weapons, row, Rect2(24, 42 + i * pitch, 465, tall))
+		var name_plate := market_art(row, "WeaponPlate", shop_art["scroll_title"], Rect2(82, 0, 383, tall))
 		name_plate.stretch_mode = TextureRect.STRETCH_SCALE
 		var tier: int = slot.get("tier", 1) - 1
 		var tile := Panel.new()
+		tile.name = "WeaponTile"
 		tile.add_theme_stylebox_override("panel", market_flat(MARKET_TEAL, Data.RARITY_COLORS[tier]))
-		market_place(weapons, tile, Rect2(24, y, tall, tall))
+		market_place(row, tile, Rect2(0, 0, tall, tall))
 		pregame_art(tile, weapon_icons.get(w["id"]), w["emoji"], Vector2.ONE * tall)
 		var weapon_name: String = w["name"].to_upper()
-		var caption := market_label(weapons, weapon_name, Rect2(112, y, 303, tall),
-			fit_font_size(weapon_name, 303, 23, 14, weapons.get_theme_font("font")), MARKET_INK)
+		var caption := market_label(row, weapon_name, Rect2(111, 0, 280, tall),
+			fit_font_size(weapon_name, 280, 23, 14, weapons.get_theme_font("font")), MARKET_INK)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		market_label(weapons, Data.WEAPON_TIERS[tier], Rect2(421, y, 46, tall), 23, MARKET_INK).name = "TierBadge"
-	var class_panel := shop_panel(body, "class_strip", Rect2(551, 565, 515, 145), "PauseClasses")
+		market_label(row, Data.WEAPON_TIERS[tier], Rect2(397, 0, 46, tall), 23, MARKET_INK).name = "TierBadge"
+	var class_panel := shop_panel(body, "class_strip", Rect2(521, 520, 576, 192), "PauseClasses")
 	var classes := VBoxContainer.new()
-	market_place(class_panel, classes, Rect2(16, 8, 483, 129))
+	market_place(class_panel, classes, Rect2(11, 9, 554, 174))
 	add_class_summary(classes, true, true)
 	var stats := shop_panel(body, "stats_panel", Rect2(1107, 111, 477, 595))
 	var stat_host := VBoxContainer.new()

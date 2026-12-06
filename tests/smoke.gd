@@ -831,6 +831,7 @@ func _initialize() -> void:
 	test_timed_enemy_cap(m)
 	await test_t24(m)
 	test_props(m)
+	test_pineapple_explosion(m)
 	await test_weapon_classes(m)
 	await test_hud_screen_positions(m)
 	await test_text_overflow(m)
@@ -1147,6 +1148,27 @@ func buy_class_test_weapon(m, w: Dictionary) -> bool:
 	return m.buy(0)
 
 
+func test_pineapple_explosion(m) -> void:
+	var weapon: Dictionary = Data.WEAPONS["pinas"]
+	check(weapon["explode"] == 60.0 and weapon["pierce"] == 0,
+		"Lanzapiñas has a 60 px explosion and no pierce")
+	m.new_run("pastor", "pinas")
+	var start: Vector2 = m.run["p"]["pos"]
+	var impact := start + Vector2(100, 0)
+	for point in [impact, impact + Vector2(40, 40), impact + Vector2(40, -40), impact + Vector2(100, 0)]:
+		m.spawn_enemy("zombie", "", point)
+		m.run["enemies"].back()["hp"] = 100.0
+	m.fire_weapons(0.01)
+	m.update_bullets(100.0 / weapon["speed"])
+	m.update_bullets(0.1)
+	var health: Array = m.run["enemies"].map(func(enemy): return enemy["hp"])
+	var booms: Array = m.run["fx"].filter(func(fx): return fx["kind"] == "boom")
+	check(health == [80.0, 80.0, 80.0, 100.0] and m.run["bullets"].is_empty(),
+		"Lanzapiñas stops at the first enemy and damages each nearby enemy exactly once")
+	check(booms.size() == 1 and booms[0]["pos"].is_equal_approx(impact) and booms[0]["r"] == 60.0,
+		"Lanzapiñas creates exactly one boom at first impact")
+
+
 func reveal_test_props(m) -> void:
 	m.activate_prop_warnings(m.run["spawn_clock"] + 2.5)
 
@@ -1201,7 +1223,7 @@ func test_props(m) -> void:
 		m.spawn_props()
 	check(m.run.has("props") and randi() == next and m.combat_rng.state == combat_state and m.tamal_rng.state == tamal_state
 		and m.ground_rng.state == ground_state and m.music_rng.state == music_state, "props: placement leaves gameplay, tamal, ground and music RNG untouched")
-	var flags := {"warning": false, "melee": false, "shot": false, "pierce": false, "explosion": false,
+	var flags := {"warning": false, "melee": false, "shot": false, "pineapple_blast": false, "explosion": false,
 		"aim": false, "enemy": false, "movement": false, "pause": false, "restart": false, "loot": false, "cap": false}
 	reveal_test_props(m)
 	if not m.run.get("props", []).is_empty():
@@ -1251,12 +1273,10 @@ func exercise_props(m, expected: Dictionary, flags: Dictionary) -> Dictionary:
 		m.fire_weapons(0.01)
 		if m.run["bullets"].is_empty():
 			continue
-		var bullet: Dictionary = m.run["bullets"][0]
 		m.update_bullets(80.0 / Data.WEAPONS[id]["speed"])
 		var hit: bool = prop["hp"] == 100.0 - Data.WEAPONS[id]["dmg"]
 		if id == "pinas":
-			m.update_bullets(0.0)
-			flags["pierce"] = hit and prop["hp"] == 80.0 and m.run["bullets"].size() == 1 and bullet["pierce"] == 4
+			flags["pineapple_blast"] = hit and m.run["bullets"].is_empty() and m.run["fx"].back()["kind"] == "boom"
 		elif id == "pistola_queso":
 			flags["shot"] = hit and m.run["bullets"].is_empty() and not prop.has("slow_left")
 		else:
@@ -2025,19 +2045,42 @@ func check_class_chips(m, panel_name: String, prefix: String, count: int) -> voi
 	var failures := PackedStringArray()
 	if chips.size() != count:
 		failures.append("found %d" % chips.size())
+	var seen: Array[Rect2] = []
 	for chip: PanelContainer in chips:
 		var panel_rect := panel.get_global_transform() * Rect2(Vector2.ZERO, panel.size)
 		var chip_rect := chip.get_global_transform() * Rect2(Vector2.ZERO, chip.size)
+		# The headless viewport may keep canvas units independent of window size.
+		var ui_scale := panel.get_global_transform().y.length()
+		if chip_rect.size.y < 64.0 * ui_scale - 0.5 or chip_rect.size.y > 72.0 * ui_scale + 0.5:
+			failures.append("%s height %s" % [chip.name, chip_rect.size.y])
+		var index := seen.size()
+		if index > 0 and absf(chip_rect.size.x - seen[0].size.x) > 0.5:
+			failures.append("%s unequal width (%s vs %s)" % [chip.name, chip_rect.size.x, seen[0].size.x])
+		if index % 2 == 1 and (absf(chip_rect.position.y - seen[index - 1].position.y) > 0.5 or chip_rect.position.x <= seen[index - 1].end.x):
+			failures.append("%s not beside its peer" % chip.name)
+		if index >= 2 and (absf(chip_rect.position.x - seen[index - 2].position.x) > 0.5 or chip_rect.position.y <= seen[index - 2].end.y):
+			failures.append("%s not below its peer" % chip.name)
+		seen.append(chip_rect)
 		if not panel_rect.encloses(chip_rect):
 			failures.append("%s %s outside %s" % [chip.name, chip_rect, panel_rect])
 		var heading := chip.get_node_or_null("Copy/ClassName") as Label
 		if heading == null or heading.get_theme_font_size("font_size") < 22:
 			failures.append("%s missing readable heading" % chip.name)
+		var padded := chip_rect.grow(-6.0 * ui_scale + 0.5)
 		for label: Label in chip.find_children("*", "Label", true, false):
+			if label.name == "ClassBonus" and label.get_theme_font_size("font_size") * label.get_global_transform().y.length() < 18.0 * ui_scale - 0.1:
+				failures.append("%s undersized bonus" % chip.name)
+			if not padded.encloses(label.get_global_transform() * Rect2(Vector2.ZERO, label.size)):
+				failures.append("%s lacks padding for %s" % [chip.name, label.name])
 			if allowed.search(label.text) == null:
 				failures.append("unexpected text: %s" % label.text)
 	check(failures.is_empty(), "%s: %d readable, emoji-free class chips inside panel at %s: %s"
 		% [panel_name, count, root.size, "; ".join(failures)])
+
+
+# Four bonuses would normally require eight slots. Stress the UI independently of class rules.
+static func force_four_class_bonuses(m) -> void:
+	m.run["class_counts"] = {"utensilios": 2, "callejeras": 2, "pesadas": 2, "veloces": 2}
 
 
 func test_class_chip_layout(m) -> void:
@@ -2058,7 +2101,26 @@ func test_class_chip_layout(m) -> void:
 		await audit_text(m, "three active classes in pause")
 		check_class_chips(m, "PauseClasses", "PauseClass_", 3)
 		m.close_pause()
-		class_fixture(m, ["cuchillo", "sarten", "pinas", "frijolera", "hacha_carnicero", "latigo_churro"])
+		force_four_class_bonuses(m)
+		m.show_pause()
+		await audit_text(m, "four active classes and six weapons in pause")
+		check_class_chips(m, "PauseClasses", "PauseClass_", 4)
+		var weapons_panel := m.ui.find_child("PauseWeapons", true, false) as Control
+		var panel := m.ui.find_child("PauseClasses", true, false) as Control
+		var rows: Array = weapons_panel.find_children("WeaponRow*", "Control", false, false) if weapons_panel else []
+		var fits := rows.size() == 6 and panel != null and weapons_panel.get_global_rect().end.y <= panel.get_global_rect().position.y
+		var bottom := 0.0
+		for row: Control in rows:
+			var bounds := row.get_global_rect()
+			var icon := row.get_node("WeaponTile") as Control
+			var badge := row.get_node("TierBadge") as Control
+			var plate := row.get_node("WeaponPlate") as Control
+			fits = fits and bounds.position.y >= bottom and weapons_panel.get_global_rect().encloses(bounds) \
+				and bounds.encloses(icon.get_global_rect()) and plate.get_global_rect().encloses(badge.get_global_rect()) \
+				and icon.get_global_rect().end.x < plate.get_global_rect().position.x
+			bottom = bounds.end.y
+		check(fits, "six pause weapon rows contain their icons and tier badges without overlap at %s" % target)
+		m.close_pause()
 		m.state = "shop"
 		overflow_offers(m, weapons, 0)
 		await audit_text(m, "four weapon classes in shop")
@@ -2067,6 +2129,10 @@ func test_class_chip_layout(m) -> void:
 		m.show_shop()
 		await audit_text(m, "five weapon classes in shop")
 		check_class_chips(m, "ShopClasses", "ShopClass_", 5)
+		class_fixture(m, ["cuchillo", "cuchillo", "sarten", "sarten", "pinas", "frijolera"])
+		m.show_shop()
+		await audit_text(m, "two-digit class bonus in shop")
+		check_class_chips(m, "ShopClasses", "ShopClass_", 2)
 	root.size = original_size
 	m.set_process(true)
 
