@@ -86,6 +86,7 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
   Cada carta usa `assets/icons/upgrades/<id>.png` si existe; de lo contrario muestra el emoji de la mejora.
 - **Tienda:** cuatro ofertas distintas de armas propias u objetos. Haz clic en una tarjeta para comprarla. **Bloquear** conserva la oferta, posición y precio al repetir o pasar a la siguiente tienda; no devuelve monedas gastadas. **Repetir** cambia las demás ofertas y cuesta `2 + ronda + repeticiones`; las repeticiones se restablecen al abrir la siguiente tienda. **Ir** empieza la siguiente ronda. Se pueden equipar hasta seis armas. Las tarjetas y el detalle de armas indican la clase; el panel de armas muestra las clases equipadas, su conteo y sus bonos activos. Los objetos se apilan salvo los de límite explícito; Agua de Jamaica se consume al comprarla.
 - **Niveles de armas:** I (gris), II (azul), III (morado) y IV (naranja). El arma inicial es de nivel I. En las rondas 1 a 3 casi todas las armas de tienda son I; desde la ronda 4 pueden salir III y IV, y la suerte aumenta la probabilidad de niveles superiores. Por nivel, el daño se multiplica por ×1 / ×1,6 / ×2,4 / ×3,6, la recarga por ×1 / ×0,92 / ×0,85 / ×0,78 y el precio base por ×1 / ×1,9 / ×3 / ×4,6 (redondeado antes del ajuste por ronda). Los niveles III y IV tienen +10 % de alcance. Por cada nivel después de I, se añade un 25 % de la duración base de aturdimiento, quemadura y ralentización, o de la curación base. No cambian los proyectiles por disparo ni la perforación.
+- Las ofertas de armas muestran su clase centrada con un icono. La ficha de inventario usa el marco de la tienda; **Cancelar** o **Esc** cierran la ficha sin cambios.
 - **Combinar:** en la tienda, pulsa un arma equipada y elige **Combinar**. Se consumen dos copias de la misma arma y nivel para producir una del siguiente nivel en el primer hueco del par; se libera el otro. El nivel IV no se combina. Con seis armas, la compra de una copia compatible combina automáticamente; sin pareja, no se cobra.
 - **Reciclar:** en el mismo menú, **Reciclar +N monedas** libera el hueco y devuelve el 50 % del precio pagado, redondeado hacia abajo, con mínimo de 1 moneda. Para un arma inicial o combinada se usa el precio nominal de su nivel al obtenerla. No se puede reciclar la última arma.
 - **Rareza de objetos:** común (gris claro), raro (azul), épico (morado) y legendario (naranja), con precios base de 15/30/50/80 monedas. Armas y objetos suben un 8 % del precio base por ronda. Las rondas posteriores y la suerte mejoran la frecuencia de rarezas superiores; para el cálculo la suerte se limita entre −25 % y +100 %.
@@ -212,12 +213,12 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 | P o Esc | Abrir la pausa o continuar durante una ronda |
 | Esc | Atrás en la selección, Estadísticas, Opciones y Cómo jugar. En Controles, cancela primero la captura de una tecla. No hace nada en el menú principal. Desde Opciones abiertas en pausa, vuelve a Pausa. |
 | F11 | Alternar el modo de pantalla completa |
-| Opciones (menú principal o pausa) | **Sonido:** volumen general, música y efectos. **Video:** pantalla completa, resolución, FPS, VSync, sacudida y calidad de efectos. **Jugabilidad:** vista de la arena. Estos ajustes se aplican al instante y se guardan en `user://settings.cfg`. **Controles:** pulsa la tecla en pantalla y luego la nueva tecla; **Restablecer** recupera los valores originales. Solo hay un jugador; los cambios se guardan en `user://bindings.json`. |
+| Opciones (menú principal o pausa) | **Sonido:** volumen general, música y efectos. **Video:** pantalla completa, resolución, límite de FPS y Mostrar FPS. **Jugabilidad:** vista de la arena. Estos ajustes se aplican al instante y se guardan en `user://settings.cfg`. **Controles:** pulsa la tecla en pantalla y luego la nueva tecla; **Restablecer** recupera los valores originales. Solo hay un jugador; los cambios se guardan en `user://bindings.json`. |
 | Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
 
 Los controles de movimiento y pausa del jugador usan `InputMap`. `main.bindings.set_key(acción, tecla)` cambia la tecla primaria y, si pertenece a otra acción, intercambia las dos teclas. `reset_defaults()` recupera WASD/flechas y Esc/P. Se guardan en `user://bindings.json`; Esc para volver y F11 para pantalla completa mantienen su función. En Controles se edita la tecla primaria; la alternativa se consulta al pasar el cursor sobre la tecla.
 
-El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus niveles relativos. La pestaña **Video** permite activar o desactivar **VSync** (activado por defecto), limitar a **30, 60, 120 FPS** o **Sin límite** (sin tope del motor por defecto; VSync puede seguir limitando la presentación), y desactivar la **sacudida de pantalla** sin tocar la breve pausa de impacto.
+El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus niveles relativos. En **Video**, elige **30, 60, 120 FPS** o **Sin límite** (predeterminado) y activa **Mostrar FPS** para ver el contador en la esquina inferior derecha tanto en partida como en los menús. VSync queda desactivado y la calidad de efectos mantiene su valor predeterminado (Alto). Las siguientes calidades son presupuestos internos, no opciones del menú.
 
 | Calidad de efectos | Partículas | Estelas de proyectil | Piezas de confeti | Detalles de explosión y números de daño |
 |---|---:|---:|---:|---|
@@ -226,6 +227,8 @@ El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus ni
 | Alto (predeterminado) | 200 | 48 | 32 | Detalles completos y duración normal |
 
 La deformación por impacto, los sprites de tajo y fogonazo, y el efecto principal de la explosión se mantienen en todos los niveles.
+
+Los doce iconos de **Estadísticas → Zombis eliminados** usan los sprites de pie del juego. `python tools/ui/prepare_ui.py --enemy-portraits` regenera solo esos iconos.
 
 ## 6. Preparación e Instalación
 1. Instalar Godot: abrir PowerShell y ejecutar `winget install GodotEngine.GodotEngine`.

@@ -77,7 +77,8 @@ const MUSIC_FADE_TIME := 0.6
 var settings_path := "user://settings.cfg"
 const AUDIO_BUSES := ["Master", "Music", "SFX"]
 const FPS_LIMITS := [30, 60, 120, 0]
-const PERFORMANCE_DEFAULTS := {"vsync": true, "fps_limit": 0, "screen_shake": true, "effects_quality": 2}
+const PERFORMANCE_DEFAULTS := {"vsync": false, "fps_limit": 0, "screen_shake": true, "effects_quality": 2, "show_fps": false}
+var fps_counter: Label
 var settings := {}
 var options_from_pause := false
 var ui_theme: Theme
@@ -196,6 +197,7 @@ func _ready() -> void:
 	load_fx_art()
 	prepare_arena()
 	setup_audio()
+	create_fps_counter()
 	load_settings()
 	show_intro()
 
@@ -549,12 +551,10 @@ func load_settings() -> void:
 		apply_volume(bus)
 	for key in PERFORMANCE_DEFAULTS:
 		var fallback: Variant = PERFORMANCE_DEFAULTS[key]
-		var value: Variant = cfg.get_value("performance", key, fallback)
+		var value: Variant = cfg.get_value("performance", key, fallback) if key not in ["vsync", "effects_quality"] else fallback
 		var valid := typeof(value) == typeof(fallback)
 		if key == "fps_limit":
 			valid = valid and value in FPS_LIMITS
-		elif key == "effects_quality":
-			valid = valid and value >= 0 and value < Data.EFFECTS_QUALITY.size()
 		settings[key] = value if valid else fallback
 	apply_fullscreen()
 	apply_quality()
@@ -590,8 +590,36 @@ func effective_effects() -> Dictionary:
 	return Data.EFFECTS_QUALITY[settings["effects_quality"]]
 
 
+func create_fps_counter() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+	fps_counter = Label.new()
+	fps_counter.name = "FpsCounter"
+	fps_counter.theme = ui_theme
+	fps_counter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fps_counter.add_theme_font_size_override("font_size", 20)
+	fps_counter.add_theme_color_override("font_color", MARKET_CREAM)
+	fps_counter.add_theme_color_override("font_outline_color", Color("101917"))
+	fps_counter.add_theme_constant_override("outline_size", 5)
+	layer.add_child(fps_counter)
+	fps_counter.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	fps_counter.offset_left = -132
+	fps_counter.offset_right = -12
+	fps_counter.offset_top = -40
+	fps_counter.offset_bottom = -9
+
+
+func update_fps_counter() -> void:
+	fps_counter.text = "%d FPS" % Engine.get_frames_per_second()
+
+
 func apply_quality() -> void:
 	Engine.max_fps = settings["fps_limit"]
+	fps_counter.visible = settings["show_fps"]
+	if fps_counter.visible:
+		update_fps_counter()
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(vsync_mode())
 	if run.has("particles"):
@@ -1560,6 +1588,8 @@ func shake_offset() -> Vector2:
 
 # ------------------------------------------------------------------ update
 func _process(dt: float) -> void:
+	if fps_counter.visible:
+		update_fps_counter()
 	advance_menu_card(dt)
 	dt = minf(dt, 0.05 * Engine.time_scale)
 	if not paused:
@@ -3072,25 +3102,18 @@ func show_options() -> void:
 	for y in [122, 254]:
 		frontend_line(audio, Vector2(29, y), Vector2(1354, 2))
 	var display := page.find_child("TabVideoContent", true, false) as Control
-	for y in [68, 140, 212, 284, 356]:
+	for y in [113, 209, 305]:
 		frontend_line(display, Vector2(29, y), Vector2(1354, 2))
-	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", 0, settings["fullscreen"], set_fullscreen)
+	market_toggle(display, "Fullscreen", "Pantalla completa (F11)", 35, settings["fullscreen"], set_fullscreen)
 	var sizes := PackedStringArray()
 	for size in WINDOW_RESOLUTIONS:
 		sizes.append("%dx%d" % [size.x, size.y])
-	var selector := market_selector(display, "Resolution", "Resolución de ventana", 72,
+	var selector := market_selector(display, "Resolution", "Resolución de ventana", 131,
 		sizes, settings["resolution"], set_resolution)
 	selector.disabled = settings["fullscreen"]
-	market_selector(display, "FpsLimit", "Límite de FPS", 144, PackedStringArray(["30", "60", "120", "Sin límite"]),
+	market_selector(display, "FpsLimit", "Límite de FPS", 227, PackedStringArray(["30", "60", "120", "Sin límite"]),
 		FPS_LIMITS.find(settings["fps_limit"]), func(index: int): set_quality(FPS_LIMITS[index], "fps_limit"))
-	market_toggle(display, "VSync", "VSync", 216, settings["vsync"], set_quality.bind("vsync"))
-	market_toggle(display, "ScreenShake", "Sacudida de pantalla", 288,
-		settings["screen_shake"], set_quality.bind("screen_shake"))
-	var labels := PackedStringArray()
-	for preset in Data.EFFECTS_QUALITY:
-		labels.append(preset["label"])
-	market_selector(display, "EffectsQuality", "Calidad de efectos", 360, labels,
-		settings["effects_quality"], set_quality.bind("effects_quality"))
+	market_toggle(display, "ShowFps", "Mostrar FPS", 323, settings["show_fps"], set_quality.bind("show_fps"))
 	var gameplay := page.find_child("TabGameplayContent", true, false) as Control
 	market_selector(gameplay, "ViewMode", "Vista de la arena", 50, PackedStringArray(VIEW_LABELS),
 		VIEW_MODES.find(settings["view"]), set_view_mode)
@@ -4917,7 +4940,7 @@ func shop_card(parent: Control, i: int, textured := false) -> void:
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if is_weapon:
 		shop_line(body, weapon_tier_tag(ref, tier), 12, accent).name = "WeaponTierTag"
-		add_weapon_class_tag(body, ref, "WeaponClassTag")
+		add_weapon_class_tag(body, ref, "WeaponClassTag", 34 if textured else 20)
 	else:
 		var kind := shop_line(body, "Objeto · %s" % Data.RARITY_NAMES[ref["rarity"] - 1], 13, accent)
 		if textured:
@@ -4960,11 +4983,15 @@ func shop_card(parent: Control, i: int, textured := false) -> void:
 	if textured:
 		shop_button_skin(lock_button, "lock_button", 20, MARKET_CREAM, locked)
 		lock_button.text = "Bloqueado" if locked else "Bloquear"
-		lock_button.icon = shop_art["padlock"]
-		lock_button.add_theme_constant_override("icon_max_width", 26)
-		lock_button.add_theme_color_override("icon_normal_color", Color.WHITE if locked else Color(0.8, 0.8, 0.8))
+		for mode in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var face := lock_button.get_theme_stylebox(mode)
+			face.content_margin_left = 38
+			face.content_margin_right = 10
 		lock_button.size = Vector2(156, 42)
 		lock_button.position = Data.SHOP_CARD_AREAS["lock"] * card.size - lock_button.size * 0.5
+		var padlock := market_art(lock_button, "LockIcon", shop_art["padlock"], Rect2(13, 10, 22, 22))
+		padlock.self_modulate = Color(0.55, 0.55, 0.55) if lock_button.disabled else (
+			Color.WHITE if locked else Color(0.8, 0.8, 0.8))
 
 
 func shop_card_ink(body: VBoxContainer, title: Label, stats: VBoxContainer) -> void:
@@ -4974,7 +5001,9 @@ func shop_card_ink(body: VBoxContainer, title: Label, stats: VBoxContainer) -> v
 	for line in body.find_children("*", "Label", true, false):
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var tint: Color = line.get_theme_color("font_color")
-		if line.name in [&"WeaponClassTag", &"ShopItemTag"]:
+		if line.name == &"WeaponClassTag":
+			continue
+		if line.name == &"ShopItemTag":
 			line.add_theme_stylebox_override("normal", shop_style("class_chip", Color.WHITE, 2))
 		else:
 			line.add_theme_color_override("font_color", Color("245d31") if tint == STAT_POSITIVE else (
@@ -5068,14 +5097,27 @@ func add_class_icon(row: HBoxContainer, id: String, points: float) -> void:
 	row.add_child(icon)
 
 
-func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String) -> void:
+func add_weapon_class_tag(parent: Control, w: Dictionary, tag_name: String, icon_size: int) -> void:
 	var weapon_class: Dictionary = Data.WEAPON_CLASSES[w["class"]]
+	var chip := PanelContainer.new()
+	chip.name = tag_name + "Chip"
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var face := market_flat(MARKET_TEAL.darkened(0.36), MARKET_GOLD.darkened(0.32), 2)
+	face.content_margin_left = 10
+	face.content_margin_right = 12
+	face.content_margin_top = 2
+	face.content_margin_bottom = 2
+	chip.add_theme_stylebox_override("panel", face)
+	parent.add_child(chip)
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 5)
-	parent.add_child(row)
-	add_class_icon(row, w["class"], 16)
-	shop_line(row, class_caption(weapon_class), 13, weapon_class["color"]).name = tag_name
+	row.add_theme_constant_override("separation", 6)
+	chip.add_child(row)
+	add_class_icon(row, w["class"], icon_size)
+	var caption := shop_line(row, class_caption(weapon_class), 18 if icon_size >= 32 else 13, weapon_class["color"])
+	caption.name = tag_name
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
 func class_chip_style(vertical_padding: int) -> StyleBox:
@@ -5271,27 +5313,34 @@ func open_weapon_popup(i: int) -> void:
 	shade.color = Color(0.025, 0.04, 0.035, 0.66)
 	screen_ui.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := pause_box(shade, Color("172424"), 14)
-	var frame := panel.get_theme_stylebox("panel") as StyleBoxFlat
-	frame.border_color = accent
-	frame.set_border_width_all(2)
+	var panel := PanelContainer.new()
+	panel.name = "WeaponDetailPanel"
+	shade.add_child(panel)
+	panel.scale = Vector2.ONE / UI_SCALE
+	var frame := market_slice("panel", Data.UI_PANEL_MARGINS, MARKET_TEAL)
+	for side in 4:
+		frame.set_content_margin(side, 34)
+	panel.add_theme_stylebox_override("panel", frame)
 	var body := VBoxContainer.new()
-	body.custom_minimum_size.x = 228
-	body.add_theme_constant_override("separation", 8)
+	body.custom_minimum_size.x = 360
+	body.add_theme_constant_override("separation", 10)
 	panel.add_child(body)
 	var heading := HBoxContainer.new()
-	heading.add_theme_constant_override("separation", 10)
+	heading.add_theme_constant_override("separation", 16)
 	body.add_child(heading)
-	tier_weapon_art(heading, w, tier, Vector2(46, 42))
+	pregame_art(heading, large_weapon_icon(w["id"]), w["emoji"], Vector2(114, 114))
 	var titles := VBoxContainer.new()
+	titles.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	heading.add_child(titles)
-	shop_line(titles, w["name"], 16, Color.WHITE)
-	shop_line(titles, weapon_tier_tag(w, tier), 13, accent)
-	add_weapon_class_tag(titles, w, "WeaponDetailClass")
+	shop_line(titles, w["name"], 30, MARKET_CREAM)
+	shop_line(titles, weapon_tier_tag(w, tier), 23, accent)
+	add_weapon_class_tag(titles, w, "WeaponDetailClass", 34)
 	var stats := VBoxContainer.new()
 	stats.add_theme_constant_override("separation", 2)
 	body.add_child(stats)
 	add_weapon_stats(stats, w)
+	for line in stats.get_children():
+		line.add_theme_font_size_override("font_size", 23)
 
 	# A wrapper keeps the tooltip accessible even when the button is disabled.
 	var hint := VBoxContainer.new()
@@ -5311,12 +5360,14 @@ func open_weapon_popup(i: int) -> void:
 		sell.tooltip_text = "No puedes reciclar tu última arma."
 	var cancel := pregame_button(body, "CancelWeapon", "Cancelar", func():
 		shade.queue_free()
-		ui.remove_child(shade)
+		screen_ui.remove_child(shade)
 		anchor.grab_focus()
 	)
 	for button in [merge, sell, cancel]:
-		button.custom_minimum_size.y = 33
-		button.add_theme_font_size_override("font_size", 15)
+		skin_button(button)
+		button.custom_minimum_size.y = 58
+		button.add_theme_font_size_override("font_size", 25)
+	ornate_gold_button(merge, 25)
 	var buttons := [sell, cancel] if merge.disabled else [merge, sell, cancel]
 	for j in buttons.size():
 		var button: Button = buttons[j]
@@ -5327,8 +5378,8 @@ func open_weapon_popup(i: int) -> void:
 		button.focus_neighbor_left = button.focus_previous
 		button.focus_neighbor_right = button.focus_next
 	cancel.grab_focus()
-	var extent := panel.get_combined_minimum_size()
-	panel.size = extent
+	panel.size = panel.get_combined_minimum_size()
+	var extent := panel.size / UI_SCALE
 	var to_overlay := shade.get_global_transform().affine_inverse() * anchor.get_global_transform()
 	var at := to_overlay * Rect2(Vector2.ZERO, anchor.size)
 	var highlight := Panel.new()
@@ -5876,6 +5927,8 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
 		var id: String = "CloseOptions" if options_from_pause else ESCAPE_BACK_BUTTONS.get(state, "")
+		if state == "shop" and screen_ui.has_node("WeaponPopup"):
+			id = "CancelWeapon"
 		if not id.is_empty():
 			var back := screen_ui.find_child(id, true, false) as Button
 			if back != null and not back.disabled:

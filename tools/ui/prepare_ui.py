@@ -1,6 +1,6 @@
 """Prepare the night-market UI and resize upgrade icons in place (Pillow).
 
-Run: python tools/ui/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante, --results or --frontend
+Run: python tools/ui/prepare_ui.py (UI and legacy icons), --new-upgrades, --card-frames, --hud, --shop, --portraits, --heroes, --screens, --picante, --results, --frontend or --enemy-portraits
 """
 from argparse import ArgumentParser
 from collections import deque
@@ -303,36 +303,34 @@ def prepare_frontend():
 
 
 def prepare_enemy_portraits():
-    sheet = source("pieces/enemy_icons")
-    width, height = sheet.width // 4, sheet.height // 3
-    # Face crops (left, top, square size), measured on a 500×500 reference cell.
-    # Keep each face legible at row size without pulling in neighboring cells.
-    crops = (
-        ("zombie", 40, 25, 430), ("runner", 75, 26, 420),
-        ("bloater", 40, 12, 422), ("armored", 50, 20, 432),
-        ("spitter", 75, 34, 420), ("swarm", 60, 56, 418),
-        ("looter", 98, 25, 400), ("charger", 55, 18, 435),
-        ("summoner", 25, 34, 430), ("boss", 35, 22, 450),
-        ("mariachi", 16, 29, 470), ("luchador", 47, 29, 430),
-    )
-    # Paint at 4× so the thin ring and both circular edges downsample cleanly.
+    # Same groups and IDs as Data.sprite_folder. The unnumbered sprite is the
+    # standing frame loaded by the game, not a crop from the concept sheet.
+    groups = {
+        "enemies": ("zombie", "runner", "bloater", "armored", "spitter",
+                    "swarm", "looter", "charger", "summoner"),
+        "bosses": ("boss", "mariachi", "luchador"),
+    }
     extent = (512, 512)
     outer = Image.new("L", extent)
     inner = Image.new("L", extent)
     ImageDraw.Draw(outer).ellipse((4, 4, 507, 507), fill=255)
     ImageDraw.Draw(inner).ellipse((16, 16, 495, 495), fill=255)
     gold = Image.new("RGBA", extent, "#d5ac59")
-    for i, (name, left, top, side) in enumerate(crops):
-        y, x = divmod(i, 4)
-        crop = sheet.crop((x * width + round(left * width / 500),
-                           y * height + round(top * height / 500),
-                           x * width + round((left + side) * width / 500),
-                           y * height + round((top + side) * height / 500)))
-        portrait = Image.new("RGBA", extent, "#242421")
-        portrait.alpha_composite(crop.resize((480, 480), RESAMPLE), (16, 16))
-        badge = Image.composite(portrait, gold, inner)
-        badge.putalpha(outer)
-        save(badge, "frontend/enemy_" + name, (128, 128))
+    for group, names in groups.items():
+        for name in names:
+            with Image.open(ROOT / "assets" / "sprites" / group / f"{name}.png") as im:
+                sprite = trim(im.convert("RGBA"))
+            width, height = sprite.size
+            alpha = sprite.getchannel("A").load()
+            radius_squared = max((x + 0.5 - width / 2) ** 2 + (y + 0.5 - height / 2) ** 2
+                                 for y in range(height) for x in range(width) if alpha[x, y] > 20)
+            scale = 227 / radius_squared ** 0.5
+            sprite = sprite.resize((round(width * scale), round(height * scale)), RESAMPLE)
+            portrait = Image.new("RGBA", extent, "#242421")
+            portrait.alpha_composite(sprite, ((512 - sprite.width) // 2, (512 - sprite.height) // 2))
+            badge = Image.composite(portrait, gold, inner)
+            badge.putalpha(outer)
+            save(badge, "frontend/enemy_" + name, (128, 128))
 
 
 def main():
@@ -368,6 +366,7 @@ if __name__ == "__main__":
         "hud": prepare_hud, "shop": prepare_shop, "portraits": prepare_portraits,
         "heroes": prepare_heroes, "results": prepare_results, "screens": prepare_screens,
         "picante": prepare_picante, "frontend": prepare_frontend,
+        "enemy-portraits": prepare_enemy_portraits,
     }
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)

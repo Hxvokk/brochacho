@@ -24,6 +24,7 @@ var failures := 0
 # --loot-orbs captures all three token sizes on each ground at follow-camera scale.
 # BROCHACHO_SHOT_T24=1 captures only the harvest/dodge shop and its stats tab.
 # --weapon-classes captures and audits the class shop and pause at 720p, 1080p and 1260p, plus weapon detail at 1080p.
+# --playtest-ui captures and audits shop, inventory detail and Video at three sizes and kill details at two.
 # --weapon-anim saves six weapons x six frames; --before names the baseline sheet.
 func snap(name: String, expected := Vector2i.ZERO) -> void:
 	await process_frame
@@ -58,7 +59,7 @@ func _initialize() -> void:
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
 	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args \
-			or "--weapon-classes" in args or "--density" in args:
+			or "--weapon-classes" in args or "--playtest-ui" in args or "--density" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -110,6 +111,11 @@ func _initialize() -> void:
 		await snap_new_enemies(m)
 	elif "--weapon-classes" in args:
 		await snap_weapon_classes(m)
+	elif "--playtest-ui" in args:
+		await snap_weapon_classes(m, true)
+		load_generated_portraits(m)
+		await snap_frontend(m, true)
+		await snap_video_playtest(m)
 	elif "--density" in args and "--arena" in args:
 		measure_density(m)
 	elif OS.get_environment("BROCHACHO_SHOT_T24") == "1":
@@ -1033,7 +1039,7 @@ func snap_gameplay(m) -> void:
 	await snap("boss")
 
 
-func snap_weapon_classes(m) -> void:
+func snap_weapon_classes(m, playtest := false) -> void:
 	m.set_process(false)
 	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
 		root.size = target
@@ -1049,15 +1055,52 @@ func snap_weapon_classes(m) -> void:
 			offers.append(m.make_offer("weapon", w, w["price"]))
 		m.run["offers"] = offers
 		m.run["msg"] = ""
+		if playtest:
+			m.toggle_lock(0)
+			m.run["msg"] = ""
 		m.show_shop()
 		await snap_audited_page(m, "shop_classes" + suffix, target)
-		if target.y == 1080:
+		if target.y == 1080 or playtest:
 			m.ui.find_child("WeaponSlot2", true, false).pressed.emit()
-			await snap_audited_page(m, "shop_class_detail", target)
+			await snap_audited_page(m, "shop_class_detail" + suffix, target)
+		if playtest:
+			continue
 		m.start_wave()
 		OverflowFixtures.force_four_class_bonuses(m)
 		m.set_run_paused(true)
 		await snap_audited_page(m, "pause_classes" + suffix, target)
+
+
+# Script-mode Godot does not reimport an edited PNG. Audit the generated files
+# even when the editor's import cache still contains the preceding portraits.
+func load_generated_portraits(m) -> void:
+	for id in Data.ENEMIES.keys() + Data.BOSSES.keys():
+		var stem := "frontend/enemy_" + String(id)
+		var source := Image.load_from_file("res://assets/ui/" + stem + ".png")
+		if source == null or source.is_empty():
+			failures += 1
+			push_error("Missing generated portrait: " + stem)
+			continue
+		source.generate_mipmaps()
+		m.market_textures[stem] = ImageTexture.create_from_image(source)
+
+
+func snap_video_playtest(m) -> void:
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		# No saved settings in this fixture; show the enabled state and overlay at 1080p.
+		m.settings["show_fps"] = target.y == 1080
+		m.apply_quality()
+		m.show_menu()
+		m.show_options()
+		m.select_options_tab("video")
+		await snap_frontend_page(m, "options_video", target)
+		if target.y != 1260:
+			var fps := m.ui.find_child("FpsLimit", true, false) as OptionButton
+			fps.show_popup()
+			await snap_audited_page(m, "options_popup_" + ("large" if target.y == 1080 else "small"), target)
+			fps.get_popup().hide()
+		m.close_options()
 
 
 func snap_harvest_shop(m) -> void:

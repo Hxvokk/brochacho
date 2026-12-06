@@ -1241,7 +1241,26 @@ func test_weapon_classes(m) -> void:
 	var ability_active: bool = m.weapon_damage(knife) > prior
 	m.run["offers"] = [m.make_offer("weapon", knife, 0)]
 	m.show_shop()
+	await process_frame
+	await process_frame
 	var card := m.ui.find_child("WeaponClassTag", true, false) as Label
+	var offer_button := m.ui.find_child("Offer0", true, false) as Button
+	var chip := m.ui.find_child("WeaponClassTagChip", true, false) as PanelContainer
+	var icon := chip.find_child("ClassIcon", true, false) as TextureRect if chip else null
+	check(chip != null and icon != null and icon.size.x >= 32 and icon.size.x <= 36
+		and absf(chip.get_global_rect().get_center().x - offer_button.get_global_rect().get_center().x) <= 2.0
+		and chip.get_global_rect().encloses(icon.get_global_rect()), "Shop class chip centers its enlarged icon and caption")
+	for locked in [false, true]:
+		var lock_button := m.ui.find_child("Lock0", true, false) as Button
+		var padlock := lock_button.find_child("LockIcon", true, false) as TextureRect
+		check(padlock != null and lock_button.button_pressed == locked
+			and lock_button.get_global_rect().grow(-6).encloses(padlock.get_global_rect())
+			and absf(lock_button.get_global_rect().get_center().y - padlock.get_global_rect().get_center().y) <= 2.0,
+			"Shop padlock stays padded and vertically centered (locked=%s)" % locked)
+		if not locked:
+			lock_button.pressed.emit()
+			await process_frame
+			card = m.ui.find_child("WeaponClassTag", true, false) as Label
 	var count_label := m.ui.find_child("ShopClass_utensilios", true, false) as Control
 	var class_heading := count_label.find_child("ClassName", true, false) as Label if count_label else null
 	var class_bonus := count_label.find_child("ClassBonus", true, false) as Label if count_label else null
@@ -1251,6 +1270,17 @@ func test_weapon_classes(m) -> void:
 	if slot != null:
 		slot.pressed.emit()
 	var detail := m.ui.find_child("WeaponDetailClass", true, false) as Label
+	var panel := m.ui.find_child("WeaponDetailPanel", true, false) as PanelContainer
+	var combine := m.ui.find_child("CombineWeapon", true, false) as Button
+	var cancel := m.ui.find_child("CancelWeapon", true, false) as Button
+	check(panel != null and panel.get_theme_stylebox("panel") is StyleBoxTexture
+		and combine != null and combine.disabled and combine.get_theme_stylebox("normal") is StyleBoxTexture
+		and cancel != null and cancel.get_theme_stylebox("normal") is StyleBoxTexture
+		and combine.get_theme_stylebox("normal").texture != cancel.get_theme_stylebox("normal").texture
+		and combine.get_theme_color("font_disabled_color") != combine.get_theme_color("font_color"),
+		"Weapon detail uses an ornate panel, gold primary action and dark secondary action")
+	for id in Data.ENEMIES.keys() + Data.BOSSES.keys():
+		check(FileAccess.file_exists("res://assets/ui/frontend/enemy_%s.png" % id), "Statistics portrait exists for " + id)
 	var color: Color = classes.get("utensilios", {}).get("color", Color.TRANSPARENT)
 	check(card != null and card.text.contains("Utensilios") and card.get_theme_color("font_color") == color \
 		and class_heading != null and class_heading.text == "UTENSILIOS  2/6" \
@@ -1258,6 +1288,12 @@ func test_weapon_classes(m) -> void:
 		and detail != null and detail.text == card.text and detail.get_theme_color("font_color") == color \
 		and slot.tooltip_text.contains(card.text) and number != null and number.text == Data.stat_value("melee_dmg", 0.061),
 		"T25: shop card, tooltip, detail, Clases strip and effective stats expose the class and bonus")
+	var coins_before: int = m.run["coins"]
+	var count_before: int = m.run["weapons"].size()
+	s34_escape()
+	check(not m.screen_ui.has_node("WeaponPopup") and root.gui_get_focus_owner() == slot
+		and m.run["coins"] == coins_before and m.run["weapons"].size() == count_before,
+		"Esc closes weapon detail, restores slot focus and leaves inventory and coins unchanged")
 	m.start_wave()
 	m.set_run_paused(true)
 	var pause_class := m.ui.find_child("PauseClass_utensilios", true, false) as Control
@@ -2004,7 +2040,7 @@ func test_textured_shop(m) -> void:
 		and amount.get_theme_color("font_color").r > amount.get_theme_color("font_color").g * 2,
 		"affordable shop price stays bright and unaffordable price dims with a red amount")
 	var lock := m.ui.find_child("Lock0", true, false) as Button
-	check(lock.button_pressed and "Bloqueado" in lock.text and lock.icon != null, "locked shop offer has a pressed padlock and caption")
+	check(lock.button_pressed and "Bloqueado" in lock.text and lock.has_node("LockIcon"), "locked shop offer has a pressed padlock and caption")
 	var slots := m.ui.find_child("ShopWeaponSlots", true, false) as GridContainer
 	var tile := m.ui.find_child("WeaponSlot0", true, false) as Button
 	var border := tile.get_theme_stylebox("normal") as StyleBoxFlat
@@ -3050,7 +3086,7 @@ func test_polish(m) -> void:
 	m.settings_path = temp_dir.path_join("settings.cfg")
 	m.load_settings()
 	check(m.settings == {"Master": 100, "Music": 100, "SFX": 100, "fullscreen": false, "resolution": 0,
-		"view": "follow", "danger": 0, "vsync": true, "fps_limit": 0, "screen_shake": true, "effects_quality": 2}, "absent settings default to full bus volume and windowed 720p")
+		"view": "follow", "danger": 0, "vsync": false, "fps_limit": 0, "screen_shake": true, "effects_quality": 2, "show_fps": false}, "absent settings default to full bus volume and windowed 720p")
 	options.pressed.emit()
 	var music := m.ui.find_child("MusicVolume", true, false) as HSlider
 	var effects := m.ui.find_child("SFXVolume", true, false) as HSlider
@@ -3284,10 +3320,7 @@ func test_a2_options(m) -> void:
 		master_ok = master_ok and m.settings.get("Master") == 41 and not AudioServer.is_bus_mute(bus) \
 			and is_equal_approx(AudioServer.get_bus_volume_db(bus), linear_to_db(0.41))
 	check(master_ok, "A2: Master slider has percent defaults, mutes the entire mix and round-trips")
-	var vsync := m.ui.find_child("VSync", true, false) as CheckButton
 	var fps := m.ui.find_child("FpsLimit", true, false) as OptionButton
-	var shake := m.ui.find_child("ScreenShake", true, false) as CheckButton
-	var effects := m.ui.find_child("EffectsQuality", true, false) as OptionButton
 	var max_fps_ok := fps != null and Engine.max_fps == 0 and fps.selected == 3 and fps.item_count == 4
 	if max_fps_ok:
 		for i in 4:
@@ -3297,40 +3330,44 @@ func test_a2_options(m) -> void:
 			max_fps_ok = max_fps_ok and fps.get_item_text(i) == ["30", "60", "120", "Sin límite"][i] and Engine.max_fps == cap
 		fps.item_selected.emit(2)
 	check(max_fps_ok, "A2: FPS dropdown applies every engine cap and defaults to uncapped")
-	var vsync_ok: bool = vsync != null and vsync.button_pressed and m.has_method("vsync_mode")
-	if vsync_ok:
-		vsync_ok = m.vsync_mode() == DisplayServer.VSYNC_ENABLED
-		vsync.button_pressed = false
-		vsync_ok = vsync_ok and m.vsync_mode() == DisplayServer.VSYNC_DISABLED
-	check(vsync_ok, "A2: VSync is on by default and the toggle controls the window mode request")
-	var shake_ok := shake != null and shake.button_pressed
-	if shake_ok:
+	m.select_options_tab("video")
+	var show_fps := m.ui.find_child("ShowFps", true, false) as CheckButton
+	var counter := m.find_child("FpsCounter", true, false) as Label
+	check(m.ui.find_child("VSync", true, false) == null and m.ui.find_child("ScreenShake", true, false) == null
+		and m.ui.find_child("EffectsQuality", true, false) == null and m.vsync_mode() == DisplayServer.VSYNC_DISABLED,
+		"Video omits legacy controls and defaults to VSync off")
+	var counter_ok := show_fps != null and counter != null and not counter.visible and not show_fps.button_pressed
+	if counter_ok:
+		show_fps.button_pressed = true
+		counter_ok = counter.visible and counter.text.ends_with(" FPS")
+		m.settings["show_fps"] = false
+		m.load_settings()
+		counter_ok = counter_ok and m.settings["show_fps"] and counter.visible
 		m.new_run("pastor")
+		counter_ok = counter_ok and counter.is_visible_in_tree()
 		m.set_run_paused(true)
 		m.ui.find_child("PauseOptions", true, false).pressed.emit()
-		shake = m.ui.find_child("ScreenShake", true, false) as CheckButton
-		m.run["shake"] = 0.2
-		m.run["hitstop"] = 0.04
-		shake_ok = m.shake_offset() != Vector2.ZERO
-		shake.button_pressed = false
-		shake_ok = shake_ok and m.shake_offset() == Vector2.ZERO and m.run["hitstop"] == 0.04
+		m.select_options_tab("video")
+		show_fps = m.ui.find_child("ShowFps", true, false) as CheckButton
+		counter_ok = counter_ok and show_fps != null and show_fps.button_pressed
+		if show_fps != null:
+			show_fps.button_pressed = false
+		m.load_settings()
+		counter_ok = counter_ok and not counter.visible and not m.settings["show_fps"]
 		s34_escape()
-		shake_ok = shake_ok and m.paused and m.ui.find_child("PausePanel", true, false) != null
-		m.ui.find_child("PauseOptions", true, false).pressed.emit()
-		effects = m.ui.find_child("EffectsQuality", true, false) as OptionButton
-	check(shake_ok, "A2: window shake toggles drawing offset but not hitstop; Esc returns to pause")
-	var effects_ok: bool = effects != null and effects.item_count == 3 and effects.selected == 2 and m.has_method("effective_effects")
+		counter_ok = counter_ok and m.paused and m.ui.find_child("PausePanel", true, false) != null
+	check(counter_ok, "Mostrar FPS updates immediately, persists both states, survives screen changes and preserves Esc")
+	m.new_run("pastor")
+	var effects_ok: bool = m.settings.get("effects_quality") == 2 and m.has_method("effective_effects")
 	if effects_ok:
 		for i in 3:
-			effects.select(i)
-			effects.item_selected.emit(i)
+			m.set_quality(i, "effects_quality")
 			var caps: Dictionary = m.effective_effects()
 			var trail_cap: int = [16, 32, 48][i]
 			m.run["particles"].clear()
 			m.emit_hit_sparks(Vector2.ZERO, 0, 240)
 			m.add_floater(Vector2.ZERO, "1")
-			effects_ok = effects_ok and effects.get_item_text(i) == ["Bajo", "Medio", "Alto"][i] \
-				and m.run["particles"].size() == [60, 120, 200][i] and caps["confetti"] == [12, 24, 32][i] \
+			effects_ok = effects_ok and m.run["particles"].size() == [60, 120, 200][i] and caps["confetti"] == [12, 24, 32][i] \
 				and m.projectile_trail_rect(Vector2.RIGHT * 800, 0.1, 5.0, trail_cap).size == Vector2.ZERO \
 				and m.projectile_trail_rect(Vector2.RIGHT * 800, 0.1, 5.0, trail_cap - 1).has_area() \
 				and caps["explosion_details"] == (i != 0) \
@@ -3341,11 +3378,10 @@ func test_a2_options(m) -> void:
 			m.end_run(true)
 			var confetti: Control = m.ui.find_child("ResultConfetti", true, false)
 			effects_ok = effects_ok and confetti != null and confetti.papers.size() == [12, 24, 32][i]
-		m.set_quality(1, "effects_quality")
-	check(effects_ok, "A2: each quality preset applies particle, trail, confetti and explosion budgets")
+	check(effects_ok, "A2: internal quality presets still apply particle, trail, confetti and explosion budgets")
 	m.load_settings()
-	check(m.settings.get("vsync") == false and Engine.max_fps == 120 and m.settings.get("screen_shake") == false
-		and m.settings.get("effects_quality") == 1, "A2: performance changes persist and reload")
+	check(Engine.max_fps == 120 and m.settings.get("effects_quality") == 2,
+		"Video retains FPS cap persistence and uses the default effects quality")
 	var cfg := ConfigFile.new()
 	cfg.load(m.settings_path)
 	cfg.set_value("audio", "master", "invalid")
@@ -3355,7 +3391,7 @@ func test_a2_options(m) -> void:
 	cfg.set_value("performance", "effects_quality", -1)
 	cfg.save(m.settings_path)
 	m.load_settings()
-	check(m.settings.get("Master") == 100 and not AudioServer.is_bus_mute(bus) and m.settings.get("vsync") == true
+	check(m.settings.get("Master") == 100 and not AudioServer.is_bus_mute(bus) and m.settings.get("vsync") == false
 		and m.settings.get("screen_shake") == true and m.settings.get("effects_quality") == 2
 		and Engine.max_fps == 0, "A2: malformed settings fall back to safe defaults")
 	var clamped := true
@@ -3373,7 +3409,7 @@ func test_a2_options(m) -> void:
 		m.show_options()
 		await check_screen_layout(m, "A2 options at %s" % target)
 		await audit_text(m, "A2 options")
-		for id in ["Resolution", "ViewMode", "FpsLimit", "EffectsQuality"]:
+		for id in ["Resolution", "ViewMode", "FpsLimit"]:
 			m.select_options_tab("gameplay" if id == "ViewMode" else "video")
 			var selector := m.ui.find_child(id, true, false) as OptionButton
 			selector.show_popup()
