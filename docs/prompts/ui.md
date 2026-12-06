@@ -554,9 +554,9 @@ Screen 1: Credits screen. A red-and-gold title banner "CRÉDITOS" at the top, th
 Screen 2: How-to-play screen. Red-and-gold title banner "CÓMO JUGAR", papel picado strip on top. A large cream parchment panel in the center with six numbered rows, each row with a round icon on the left and one short line of text: 1 "MUÉVETE CON WASD O LAS FLECHAS", 2 "TUS ARMAS ATACAN SOLAS", 3 "RECOGE LAS FICHAS DORADAS: DAN MONEDAS Y EXPERIENCIA", 4 "SUBE DE NIVEL Y ELIGE UNA MEJORA", 5 "COMPRA ARMAS Y OBJETOS EN LA TIENDA", 6 "SOBREVIVE 10 RONDAS Y VENCE AL JEFE". A wide "ATRÁS" button at the bottom center. Same style as defined.
 ```
 
-#### ~~3. Elige tu personaje → `source_art/ui/mockups/character_select.png`~~
+#### ~~3. Elige a tu bro → `source_art/ui/mockups/character_select.png`~~
 ```
-Screen 3: Character select. Red-and-gold title banner "ELIGE TU PERSONAJE", papel picado strip on top. In the middle, a row of 5 tall lotería-style hero cards numbered 1 to 5 with name ribbons (EL TACO AL PASTOR, EL BURRITO TANQUE, EL CHURRO VELOZ, EL ELOTE FRANCOTIRADOR, LA QUESADILLA CURATIVA); the first card is selected: slightly raised with a gold glow, the others dimmer. Hero illustrations are placeholder dark silhouettes. Below the cards, a framed panel for the selected hero with a short description line and a row of four stat chips with small icons (health, speed, damage, armor). Bottom buttons: "ATRÁS" on the left, "ALEATORIO" in the middle and a large gold "SIGUIENTE" on the right. Same style as defined.
+Screen 3: Character select. Red-and-gold title banner "ELIGE A TU BRO", papel picado strip on top. In the middle, a row of 5 tall lotería-style hero cards numbered 1 to 5 with name ribbons (EL TACO AL PASTOR, EL BURRITO TANQUE, EL CHURRO VELOZ, EL ELOTE FRANCOTIRADOR, LA QUESADILLA CURATIVA); the first card is selected: slightly raised with a gold glow, the others dimmer. Hero illustrations are placeholder dark silhouettes. Below the cards, a framed panel for the selected hero with a short description line and a row of four stat chips with small icons (health, speed, damage, armor). Bottom buttons: "ATRÁS" on the left, "ALEATORIO" in the middle and a large gold "SIGUIENTE" on the right. Same style as defined.
 ```
 
 #### ~~4. Elige tu arma → `source_art/ui/mockups/weapon_select.png`~~

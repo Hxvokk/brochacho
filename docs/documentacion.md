@@ -20,7 +20,7 @@
 - **Tienda:** cabecera de mercado, cartas de pergamino por rareza, precios dorados y ranuras visibles. `python tools/ui/prepare_ui.py --shop` genera las 19 piezas; si falta alguna, se conserva la interfaz plana. Usa `tests/shot.gd -- --shop` para capturar la tienda completa a 1080p y 720p.
 - **Cómo jugar y Pausa:** seis instrucciones ilustradas y una pausa con columnas de acciones, armas y estadísticas. `python tools/ui/prepare_ui.py --screens` genera los iconos; `tests/shot.gd -- --ui` captura ambas pantallas a 1080p y 720p.
 - **Listones e iconos de armas:** los títulos siguen la curva del listón. Las vistas grandes usan iconos de 256×256 con mipmaps (`python -B tools/icons/export_weapon_icons.py --hires`); las pequeñas conservan los de 96×96.
-- **Selección de personaje, arma inicial y Picante:** cartas de lotería, fichas de estadísticas y seis niveles de Picante en una sola fila. `python tools/ui/prepare_ui.py --picante` genera los seis emblemas; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
+- **ELIGE A TU BRO, arma inicial y Picante:** cartas de lotería, fichas de estadísticas y seis niveles de Picante en una sola fila. `python tools/ui/prepare_ui.py --picante` genera los seis emblemas; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
 - **Ilustraciones de héroes:** el menú y la selección usan `assets/ui/cards/<id>_card.png`, con respaldo al retrato y luego al sprite del juego. `python tools/ui/prepare_ui.py --heroes` genera las cinco cartas de 520×780 desde `source_art/sprites/heroes/<id>_card_art.png` sin modificar los originales.
 - **Marcos de mejora I–IV:** `python tools/ui/prepare_ui.py --card-frames` corta la hoja original y prepara cuatro marcos de 360×540 en `assets/ui/cards/`; si falta uno, se dibuja la tarjeta anterior.
 - **Texturas de interfaz:** `python tools/ui/prepare_ui.py` prepara las piezas de `source_art/ui/pieces/`. Con `--new-upgrades` genera `salsa`, `monedero` y `paso_ligero` a 256×256 en `assets/icons/upgrades/` sin modificar los originales. `python tools/icons/export_stat_icons.py` corta la hoja de 16 en `assets/icons/stats/<stat_id>.png`; si falta un archivo, solo se muestra el texto. Usa `-- --levelup-cards` con `tests/shot.gd` para capturar cartas, tienda y pausa en ambas resoluciones.
@@ -167,13 +167,10 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 
   | Pantalla | Grupo de pistas | Alternativa si falta |
   |---|---|---|
-  | Menú, Cómo jugar y Estadísticas | `music_lobby` | Silencio |
-  | Selección de modo | `music_select_mode` | `music_select` |
-  | Selección de personaje | `music_select_character` | `music_select` |
-  | Selección de arma y Picante | `music_select_weapon` | `music_select` |
-  | Selección: grupo compartido | `music_select` | Silencio |
+  | Menú, Cómo jugar, Estadísticas (resumen y detalle) y Opciones del menú | `music_lobby` | Silencio |
+  | Selección de modo, bro, arma y Picante | `music_select_weapon` (`_var1` / `_var2`) | Silencio |
   | Portada inicial | `music_intro` | Silencio |
-  | Pausa y Opciones | `music_menu` | Silencio |
+  | Pausa y Opciones abiertas desde Pausa | `music_menu` | Silencio |
   | Rondas normales | `music` | Silencio |
   | Zombi Carnicero | `music_boss_carnicero` | `music_boss` |
   | Mariachi Zombi | `music_boss_mariachi` | `music_boss` |
@@ -183,7 +180,7 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
   | Derrota | `jingle_defeat` | Pitido de derrota |
   | Victoria | `jingle_victory` | Pitido de victoria |
 
-  Los jingles suenan una sola vez y la pantalla queda en silencio al terminar. Al reanudar desde Pausa vuelve a empezar la música de combate.
+  Al entrar en selección se elige una variante que no se interrumpe al avanzar o retroceder entre las cuatro pantallas. Los jingles suenan una sola vez y la pantalla queda en silencio al terminar. Al reanudar desde Pausa vuelve a empezar la música de combate.
 - **Efectos de selección** (bus Efectos): `cursor.wav` suena al cambiar de tarjeta, `confirm.wav` al avanzar y `back.wav` al volver. En personaje y arma, las teclas numéricas eligen la tarjeta en orden (desde 1); en picante, el número coincide con el nivel (0–5). Los WAV incluidos son provisionales, creados con `tools/audio/generate_cursor_sfx.py`. Para reemplazarlos, guarda tus WAV con esos mismos nombres en `assets/audio/sfx/` y deja que Godot los reimporte.
 - **Tipografía:** Bangers para títulos y Nunito para el cuerpo de la interfaz. Ambas son SIL Open Font License 1.1; consulta [licencia de Bangers](../assets/fonts/bangers_ofl.txt) y [licencia de Nunito](../assets/fonts/nunito_ofl.txt). Si falta una fuente, se usa la de Godot.
 - **Herramientas:** Godot, winget (instalación), asistente de IA para generar el código, ChatGPT para los sprites, Python 3 para los scripts de audio y sprites, Windows Terminal.

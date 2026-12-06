@@ -6,7 +6,7 @@ Brochacho es un juego de supervivencia por oleadas inspirado en Brotato. Elige u
 
 Abre `project.godot` en Godot 4 y pulsa F6 desde `main.tscn` o F5 para ejecutar el proyecto. Desde Git Bash en Windows también puedes usar `cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path ."` si tienes instalado ese lanzador.
 
-Al iniciar, pulsa una tecla o haz clic. **Jugar** permite elegir 10 o 20 rondas antes del personaje. **Estadísticas** muestra los totales y el desglose de bajas; **Opciones → Controles** permite reasignar el teclado para un solo jugador.
+Al iniciar, pulsa una tecla o haz clic. **Jugar** permite elegir 10 o 20 rondas antes de pasar a **ELIGE A TU BRO**. **Estadísticas** muestra los totales y el desglose de bajas; **Opciones → Controles** permite reasignar el teclado para un solo jugador.
 
 Pruebas: `bash tools/run_smoke.sh`. Para regenerar y auditar las 18 capturas del menú y las pantallas nuevas: `godot --path . --script res://tests/shot.gd -- --frontend` (sin `--headless`).
 

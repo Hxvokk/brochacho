@@ -40,11 +40,10 @@ var music_plays := 0         # number of track switches (no needless restarts)
 var music_rng := RandomNumberGenerator.new()
 var music_tween: Tween
 const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
-const SELECTION_MUSIC := {"select_mode": "music_select_mode",
-	"select_character": "music_select_character", "select_weapon": "music_select_weapon",
-	"select_danger": "music_select_weapon"}
+const SELECTION_MUSIC := "music_select_weapon"
+const CHARACTER_SELECT_TITLE := "ELIGE A TU BRO"
 const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_menu", "music_boss",
-	"music_select_mode", "music_select_character", "music_select_weapon",
+	"music_select_mode", "music_select_character", SELECTION_MUSIC,
 	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
 const MUSIC_VOLUME_DB := -10.0
@@ -369,12 +368,10 @@ func configure_music_loop(stream: AudioStream, loop := true) -> void:
 
 
 func desired_music_stem() -> String:
-	if SELECTION_MUSIC.has(state):
-		return SELECTION_MUSIC[state]
 	match state:
 		"intro": return "music_intro"
-		"menu", "help", "stats_summary", "stats_details": return "music_lobby"
-		"options": return "music_menu"
+		"menu", "help", "stats_summary", "stats_details", "options": return "music_lobby"
+		"select_mode", "select_character", "select_weapon", "select_danger": return SELECTION_MUSIC
 		"over": return "jingle_victory" if won else "jingle_defeat"
 		"wave":
 			if paused:
@@ -389,8 +386,6 @@ func desired_music_stem() -> String:
 func resolve_music_stem(stem: String) -> String:
 	if not music_catalog.get(stem, []).is_empty():
 		return stem
-	if stem in SELECTION_MUSIC.values():
-		return resolve_music_stem("music_select")
 	if stem.begins_with("music_boss_"):
 		return resolve_music_stem("music_boss")
 	if stem == "music_boss":
@@ -3638,7 +3633,7 @@ func selection_fit(label: Label, width: float, points: int, height := 0.0) -> vo
 
 
 func show_market_character_select() -> void:
-	var page := selection_page("ELIGE TU PERSONAJE", back_from_character, "Next", "Siguiente", show_weapon_select)
+	var page := selection_page(CHARACTER_SELECT_TITLE, back_from_character, "Next", "Siguiente", show_weapon_select)
 	var grid := selection_grid(page, "CharacterGrid", 5, Vector2(140, 284), 25)
 	var preview := selection_detail(page, "CharacterPreview", Rect2(342, 739, 1236, 199))
 	preview.set_meta("market_selection", true)
@@ -3706,7 +3701,7 @@ func show_character_select() -> void:
 	if selection_has_art(["lottery_frame"]) and Data.CHARACTERS.all(func(c): return hero_card_texture(c.id) != null):
 		show_market_character_select()
 		return
-	var vb := selection_layout(1, "Elige tu personaje", back_from_character)
+	var vb := selection_layout(1, CHARACTER_SELECT_TITLE, back_from_character)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	vb.add_child(row)

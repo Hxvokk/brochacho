@@ -126,9 +126,9 @@ Esta tanda es para las pantallas fuera de la partida. La música de partida y de
 
 | Pista | Cuándo suena | Archivo | Tipo |
 |---|---|---|---|
-| Lobby | Menú de inicio (también créditos y cómo jugar) | `assets/audio/music/music_lobby.ogg` | Bucle |
-| Selección | Elige personaje, elige arma y elige tu picante | `assets/audio/music/music_select.ogg` | Bucle |
-| Menú / opciones | Menú de pausa (Esc) y pantalla de opciones | `assets/audio/music/music_menu.ogg` | Bucle |
+| Lobby | Menú principal, Cómo jugar, Estadísticas y Opciones del menú | `assets/audio/music/music_lobby.ogg` | Bucle |
+| Selección | Modo, bro, arma y Picante | `music_select_weapon_var1.ogg` y `music_select_weapon_var2.ogg` | Bucle |
+| Menú / opciones | Menú de pausa (Esc) y Opciones abiertas desde Pausa | `assets/audio/music/music_menu.ogg` | Bucle |
 | Derrota | Al morir (pantalla de fin de partida) | `assets/audio/music/jingle_defeat.ogg` | Una sola vez (sin bucle) |
 | Victoria | Al ganar la partida | `assets/audio/music/jingle_victory.ogg` | Una sola vez (sin bucle) |
 
@@ -151,7 +151,8 @@ Short: dark mariachi noir title theme, 100 BPM, nylon guitar, muted trumpet melo
 Instrumental main-menu loop at 100 BPM for a Mexican street-food zombie survival game. A memorable minor-key melody played by a muted trumpet over fingerpicked nylon guitar and a deep guitarrón bass, light hand percussion and a distant string-light night-market atmosphere. Warm but dark and a little dangerous, confident, inviting the player to start. A short 4-second intro, then a steady groove with a clear melodic hook that repeats every 8 bars. 80 seconds, seamless loop, no vocals, no fade-out.
 ```
 
-## 2. Selección de personaje, arma y picante → `music_select.ogg` (bucle, ≈125 BPM, 45 a 60 s)
+## 2. Selección de personaje, arma y picante → `music_select.ogg` (reemplazada)
+Prompt histórico: esta pista ya no se usa; ver la selección compartida de la tanda ampliada.
 Inspirada en las pantallas de selección de los juegos de pelea (como The King of Fighters): ritmo marcado y con energía, que da ganas de elegir. Tiene que dejar espacio para el sonido del cursor.
 ```text
 Short: fighting game character select theme, 125 BPM, funk rock groove, brass stabs, slap bass, tight drums, mariachi trumpet hits, instrumental loop.
@@ -217,13 +218,11 @@ Esta tanda reemplaza los pedidos anteriores de música (ya no hay que usar los p
 | Pista | Cuándo suena | Archivo | Tipo |
 |---|---|---|---|
 | Introducción | Cinemática de inicio (parte tranquila) | `music_intro.ogg` | Una vez (~45 s) |
-| Lobby | Menú principal y cómo jugar, continuando la introducción | `music_lobby.ogg` | Bucle (~2 min) |
-| Selección de modo | Pantalla de modo (10 o 20 rondas) | `music_select_mode.ogg` | Bucle (~60 s) |
-| Selección de personaje | Elegir personaje | `music_select_character.ogg` | Bucle (~60 s) |
-| Selección de arma | Elegir arma y picante | `music_select_weapon.ogg` | Bucle (~60 s) |
+| Lobby | Menú principal, Cómo jugar, Estadísticas y Opciones del menú | `music_lobby.ogg` | Bucle (~2 min) |
+| Selección compartida | Modo, bro, arma y Picante; una variante por entrada al grupo, sin cortes entre pantallas | `music_select_weapon_var1.ogg` y `music_select_weapon_var2.ogg` | Bucle (~60 s) |
 | Combate | Rondas normales (5 a 7 temas que rotan) | `music_var1.ogg` … `music_var7.ogg` | Bucle (~90 s) |
 | Jefes | Ronda de jefe (2 por jefe) | `music_boss_carnicero_var1.ogg` y `_var2`, `music_boss_mariachi_var1` y `_var2`, `music_boss_luchador_var1` y `_var2` | Bucle (~90 s) |
-| Menú y opciones | Pausa, opciones y controles | `music_menu.ogg` | Bucle (~60 s) |
+| Menú y opciones | Pausa y Opciones abiertas desde Pausa (incluido Controles) | `music_menu.ogg` | Bucle (~60 s) |
 | Victoria | Al ganar | `jingle_victory.ogg` | Una vez (~10 s) |
 | Derrota | Al morir | `jingle_defeat.ogg` | Una vez (~8 s) |
 | Tienda | Sin música | (no lleva archivo) | — |
@@ -253,20 +252,22 @@ Short: warm Latin electronic chill groove, 100 BPM, A minor, nylon guitar, marim
 A 2-minute seamless instrumental loop that continues from a slow-building intro at 100 BPM in A minor. A confident, sunny-at-night Latin electronic groove: a deep rounded bass line, crisp but soft electronic drums with congas, shakers and finger snaps, a fingerpicked nylon guitar riff, a bright marimba melody, warm analog pads and occasional light trumpet or flute accents. The arrangement evolves every 16 bars (an instrument drops out, a new counter-melody appears) so it never feels repetitive over several minutes. Chill, stylish, festive without being loud. The last bar leads naturally back to the first bar. No vocals, no fade-out.
 ```
 
-## 3. Selección de modo → `music_select_mode.ogg` (≈60 s)
-Las tres pistas de selección comparten **tempo (88 BPM) y tonalidad (D menor)**, para que el cambio entre pantallas sea suave. Cambia solo la instrumentación.
+## 3. Selección de modo → `music_select_mode.ogg` (reemplazada)
+Prompt histórico: ya no se necesita una pista independiente; ver la sección 5.
 ```text
 Short: calm lo-fi cantina, 88 BPM, D minor, soft nylon guitar, brushed drums, warm upright bass, instrumental loop.
 A calm 60-second instrumental loop at 88 BPM in D minor for a mode-selection menu: soft fingerpicked nylon guitar, brushed drums, warm upright bass, a faint vibraphone shimmer. Relaxed and unhurried, no peaks, no strong lead melody. Seamless loop, no vocals, no fade-out.
 ```
 
-## 4. Selección de personaje → `music_select_character.ogg` (≈60 s)
+## 4. Selección de personaje → `music_select_character.ogg` (reemplazada)
+Prompt histórico: ya no se necesita una pista independiente; ver la sección 5.
 ```text
 Short: calm lo-fi cantina variation, 88 BPM, D minor, nylon guitar with marimba, brushed drums, upright bass, instrumental loop.
 The same calm feel as a lo-fi cantina track at 88 BPM in D minor, but a slightly warmer variation for a character-selection menu: nylon guitar playing a gentle theme with a soft marimba doubling it, brushed drums, upright bass, a touch of accordion pad. Light and inviting with no aggressive peaks. 60 seconds, seamless loop, no vocals, no fade-out.
 ```
 
-## 5. Selección de arma y picante → `music_select_weapon.ogg` (≈60 s)
+## 5. Selección compartida → `music_select_weapon_var1.ogg` y `music_select_weapon_var2.ogg` (≈60 s cada una)
+Genera dos variantes de esta pista para todo el recorrido de selección.
 ```text
 Short: calm lo-fi cantina variation with a bit more tension, 88 BPM, D minor, muted guitar, rim clicks, upright bass, instrumental loop.
 A third calm variation at 88 BPM in D minor with slightly more focus and anticipation for choosing weapons and difficulty: muted palm-muted guitar pattern, soft rim-click percussion, upright bass, a low string pad, a short repeating motif every 4 bars. Still restrained, no loud hits. 60 seconds, seamless loop, no vocals, no fade-out.
@@ -362,9 +363,7 @@ An 8-second defeat stinger: a slow mournful descending muted-trumpet phrase in a
 |---|---|
 | `assets/audio/music/music_intro.ogg` | ⏳ |
 | `assets/audio/music/music_lobby.ogg` | ⏳ |
-| `assets/audio/music/music_select_mode.ogg` | ⏳ |
-| `assets/audio/music/music_select_character.ogg` | ⏳ |
-| `assets/audio/music/music_select_weapon.ogg` | ⏳ |
+| `assets/audio/music/music_select_weapon_var1.ogg`, `music_select_weapon_var2.ogg` | ✓ |
 | `assets/audio/music/music_var1.ogg` a `music_var7.ogg` (5 a 7) | ⏳ |
 | `assets/audio/music/music_boss_carnicero_var1.ogg`, `_var2.ogg` | ⏳ |
 | `assets/audio/music/music_boss_mariachi_var1.ogg`, `_var2.ogg` | ⏳ |

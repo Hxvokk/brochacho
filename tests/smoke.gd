@@ -2903,13 +2903,15 @@ func test_a2_music(m) -> void:
 	var dir := make_temp_dir("a2-music")
 	var original_dir: String = m.music_dir
 	m.music_dir = dir
+	for stem in ["music_select", "music_select_mode", "music_select_character"]:
+		write_silent_wav(dir.path_join(stem + ".wav"))
 	m.scan_music()
 	var silent := true
 	for state in ["select_mode", "select_character", "select_weapon", "select_danger"]:
 		m.state = state
 		m.sync_music()
 		silent = silent and m.music_stem.is_empty() and m.music_player.stream == null
-	check(silent, "A2: each selection stage is silent without dedicated or shared music")
+	check(silent, "A2: legacy selection stems do not play when the shared weapon stem is absent")
 	var intro_path := dir.path_join("music_intro.wav")
 	write_silent_wav(intro_path)
 	m.scan_music()
@@ -2921,7 +2923,7 @@ func test_a2_music(m) -> void:
 	root.push_input(click)
 	check(m.state == "menu" and m.music_path.is_empty(), "T29: click continues and clears intro music")
 	var bosses := {"boss": "music_boss_carnicero", "mariachi": "music_boss_mariachi", "luchador": "music_boss_luchador"}
-	for stem in bosses.values() + ["music_boss", "music_select_character", "music_select_weapon", "music_select_mode"]:
+	for stem in bosses.values() + ["music_boss"]:
 		write_silent_wav(dir.path_join(stem + ".wav"))
 	for i in range(1, 8):
 		write_silent_wav(dir.path_join("music_var%d.wav" % i))
@@ -2963,21 +2965,6 @@ func test_a2_music(m) -> void:
 	check(generic and combat and m.music_stem.is_empty() and m.music_path.is_empty()
 		and m.music_player.stream == null, "A2: boss fallback is generic boss, combat, then silence")
 	m.scan_music()
-	m.state = "select_mode"
-	m.sync_music()
-	var mode: bool = m.music_stem == "music_select_mode"
-	m.begin_selection()
-	var character: AudioStream = m.music_player.stream
-	var character_ok: bool = m.music_stem == "music_select_character" and character != null
-	m.ui.find_child("pastor", true, false).pressed.emit()
-	m.ui.find_child("Next", true, false).pressed.emit()
-	var weapon: AudioStream = m.music_player.stream
-	var crossfade: bool = m.music_stem == "music_select_weapon" and weapon != null and weapon != character \
-		and m.music_fade_player.stream == character and m.music_fade_player.playing
-	var plays: int = m.music_plays
-	m.ui.find_child("Next", true, false).pressed.emit()
-	check(mode and character_ok and crossfade and m.music_plays == plays and m.music_player.stream == weapon,
-		"A2: selection variants route and crossfade, with weapon shared by Picante")
 	m.music_rng.seed = 422
 	var seen := {}
 	var no_repeat := true
@@ -2999,48 +2986,69 @@ func test_a2_music(m) -> void:
 	check(remove_temp_dir(dir), "A2: temporary music fixture cleaned up")
 
 
+func keeps_music(m, stem: String, path: String, stream: AudioStream, playback: AudioStreamPlayback,
+		position: float, plays: int, loads: int) -> bool:
+	return m.desired_music_stem() == stem and m.music_stem == stem and m.music_path == path \
+		and playback != null and position > 0.0 and m.music_player.playing and m.music_player.stream == stream \
+		and m.music_player.get_stream_playback() == playback and m.music_player.get_playback_position() >= position \
+		and m.music_plays == plays and m.music_loads == loads
+
+
 func test_screen_audio(m) -> void:
 	var dir := make_temp_dir("screens-audio")
 	var original_dir: String = m.music_dir
 	m.music_dir = dir
-	for name in ["music_lobby", "music_select", "music_menu", "music", "jingle_defeat_var2", "jingle_victory"]:
+	for name in ["music_lobby", "music_select_weapon_var1", "music_select_weapon_var2",
+			"music_select", "music_select_mode", "music_select_character", "music_menu", "music"]:
+		write_silent_wav(dir.path_join(name + ".wav"), 8.0)
+	for name in ["jingle_defeat_var2", "jingle_victory"]:
 		write_silent_wav(dir.path_join(name + ".wav"), 0.12)
 	m.scan_music()
 	m.show_menu()
 	var lobby: AudioStream = m.music_player.stream
 	var plays: int = m.music_plays
 	var loads: int = m.music_loads
-	m.show_how_to()
-	check(lobby != null and m.desired_music_stem() == "music_lobby"
-		and m.music_player.stream == lobby and m.music_plays == plays and m.music_loads == loads,
-		"S33: menu and help share the lobby track without restart")
-	m.show_options()
-	check(m.desired_music_stem() == "music_menu" and m.music_stem == "music_menu", "S33: options from lobby play menu music")
-	m.show_menu()
-	lobby = m.music_player.stream
+	await create_timer(0.2).timeout
+	var lobby_playback: AudioStreamPlayback = m.music_player.get_stream_playback()
+	var lobby_path: String = m.music_path
+	for step in [["HowTo", "help"], ["CloseHelp", "menu"], ["Statistics", "stats_summary"],
+			["KillsDetails", "stats_details"], ["StatsBack", "stats_summary"], ["StatsBack", "menu"],
+			["Options", "options"], ["CloseOptions", "menu"]]:
+		var position: float = m.music_player.get_playback_position()
+		m.ui.find_child(step[0], true, false).pressed.emit()
+		check(m.state == step[1] and keeps_music(m, "music_lobby", lobby_path, lobby, lobby_playback,
+			position, plays, loads), "Lobby music continues through %s → %s" % step)
+	m.ui.find_child("Play", true, false).pressed.emit()
+	var select: AudioStream = m.music_player.stream
+	var select_path: String = m.music_path
+	check(m.state == "select_mode" and m.desired_music_stem() == "music_select_weapon"
+		and m.music_stem == "music_select_weapon"
+		and select_path.get_file() in ["music_select_weapon_var1.wav", "music_select_weapon_var2.wav"]
+		and select != null and select != lobby and m.music_fade_player.stream == lobby and m.music_fade_player.playing
+		and m.music_plays == plays + 1 and m.music_loads == loads + 1, "Selection starts one weapon variant and fades out lobby")
+	await create_timer(0.2).timeout
+	var playback: AudioStreamPlayback = m.music_player.get_stream_playback()
 	plays = m.music_plays
 	loads = m.music_loads
-	m.begin_selection()
-	var select: AudioStream = m.music_player.stream
-	var switched: bool = m.desired_music_stem() == "music_select_character" and m.music_stem == "music_select" and select != null and select != lobby \
-		and m.music_fade_player.stream == lobby and m.music_plays == plays + 1 and m.music_loads == loads + 1
-	m.ui.find_child("pastor", true, false).pressed.emit()
-	m.ui.find_child("Next", true, false).pressed.emit()
-	var weapon: bool = m.desired_music_stem() == "music_select_weapon" and m.music_stem == "music_select"
-	m.ui.find_child("Next", true, false).pressed.emit()
-	check(switched and weapon and m.desired_music_stem() == "music_select_weapon" and m.music_stem == "music_select" and m.music_player.stream == select
-		and m.music_plays == plays + 1 and m.music_loads == loads + 1, "S33: selection crossfades once then keeps its track")
-	m.state = "select_mode"
-	m.sync_music()
-	check(m.desired_music_stem() == "music_select_mode" and m.music_stem == "music_select"
-		and m.music_player.stream == select and m.music_plays == plays + 1 and m.music_loads == loads + 1,
-		"A2: reserved mode shares generic selection without reloading or restarting")
-	m.state = "select_danger"
-	for i in 3:
-		m.ui.find_child("Back", true, false).pressed.emit()
-	check(m.music_player.stream == lobby and m.music_plays == plays + 2 and m.music_loads == loads + 1,
-		"S33: backing out of selection switches back to cached lobby music")
-	m.new_run("pastor")
+	for step in [["ModeNext", "select_character"], ["pastor", "select_character"], ["Next", "select_weapon"],
+			["Next", "select_danger"], ["Back", "select_weapon"], ["Back", "select_character"], ["Back", "select_mode"]]:
+		var position: float = m.music_player.get_playback_position()
+		m.ui.find_child(step[0], true, false).pressed.emit()
+		check(m.state == step[1] and keeps_music(m, "music_select_weapon", select_path, select, playback,
+			position, plays, loads), "Selection music continues through %s → %s" % step)
+	m.ui.find_child("Back", true, false).pressed.emit()
+	check(m.state == "menu" and m.music_stem == "music_lobby" and m.music_player.stream == lobby
+		and m.music_fade_player.stream == select and m.music_fade_player.playing
+		and m.music_plays == plays + 1 and m.music_loads == loads, "Leaving selection fades back to cached lobby music")
+	for id in ["Play", "ModeNext", "pastor", "Next", "Next"]:
+		m.ui.find_child(id, true, false).pressed.emit()
+	var second_select: AudioStream = m.music_player.stream
+	check(m.music_stem == "music_select_weapon" and second_select != select,
+		"Reentering selection picks a different weapon variant")
+	m.ui.find_child("Begin", true, false).pressed.emit()
+	check(m.state == "wave" and m.music_stem == "music" and m.music_player.playing
+		and m.music_fade_player.stream == second_select and m.music_fade_player.playing,
+		"Starting the run fades from selection into combat music")
 	plays = m.music_plays
 	m.set_run_paused(true)
 	var in_pause: bool = m.desired_music_stem() == "music_menu" and m.music_stem == "music_menu"
@@ -3984,6 +3992,8 @@ func test_selection_skin(m) -> void:
 	m.show_menu()
 	press_play_to_characters(m)
 	var flat_hero: bool = m.ui.find_child("CharacterGrid", true, false).get_child_count() == 6
+	check(m.ui.find_children("*", "Label", true, false).any(func(label): return label.text == "ELIGE A TU BRO"),
+		"Missing character art still shows ELIGE A TU BRO")
 	m.ui.find_child("churro", true, false).pressed.emit()
 	m.ui.find_child("Next", true, false).pressed.emit()
 	var flat_weapon: bool = m.ui.find_child("WeaponPreview", true, false) == null
@@ -4079,11 +4089,13 @@ func s34_weapon_screen(m) -> void:
 
 func test_s34_ribbons(m) -> void:
 	var original_size := root.size
-	for target in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(2240, 1260)]:
 		root.size = target
 		for screen in [["show_how_to", ["CÓMO JUGAR"]],
-				["show_character_select", ["ELIGE TU PERSONAJE"]], ["show_weapon_select", ["ELIGE TU ARMA INICIAL"]],
+				["show_character_select", ["ELIGE A TU BRO"]], ["show_weapon_select", ["ELIGE TU ARMA INICIAL"]],
 				["show_danger_select", ["ELIGE TU PICANTE"]], ["show_pause", ["PAUSA"]]]:
+			if target.y == 1260 and screen[0] != "show_character_select":
+				continue
 			s34_weapon_screen(m)
 			if screen[0] == "show_pause":
 				m.new_run("pastor", "cuchillo")
@@ -4115,6 +4127,8 @@ func test_s34_ribbons(m) -> void:
 						fits = fits and (absf(at.x) + advance * 0.5 + curve.outline) * zoom <= limit * zoom + 0.01 \
 							and expected > 0.0 and is_equal_approx(at.y - middle.at.y, expected) and at.x * glyph.angle > 0.0
 				check(fits, "S34: %s fits and follows the ribbon at %s" % [caption, target])
+			if screen[0] == "show_character_select":
+				await audit_text(m, "character select ribbon")
 			if m.paused:
 				m.set_run_paused(false)
 	root.size = original_size
