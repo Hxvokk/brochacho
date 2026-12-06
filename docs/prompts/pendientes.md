@@ -1,6 +1,6 @@
 # Checklist del arte pendiente
 
-Estado: todo el arte está integrado, incluidos los zombis nuevos. La música está pendiente hasta que haya pistas que convenzan.
+Estado: todo el arte está integrado, incluidos los zombis nuevos. Las variantes de selección ya están integradas y se reutilizan en Pausa; quedan pistas de música por añadir.
 
 ## Hecho (integrado e importado en Godot)
 - [x] **Jefes y proyectiles** — [docs/prompts/jefes.md](jefes.md). Mariachi Zombi y Luchador Zombi con sprite, caminata y poses de ataque; Carnicero con poses de ataque; iconos de nota musical y estrella de lucha.
@@ -14,7 +14,7 @@ Estado: todo el arte está integrado, incluidos los zombis nuevos. La música es
 - [x] **3 objetos destructibles** (caja, piñata, canasta) — [docs/prompts/sprites.md, sección 3d](sprites.md). Sprites estáticos integrados en `assets/sprites/props/`.
 
 ## Pendiente
-- [ ] **Música nueva** — prompts en [docs/prompts/musica.md](musica.md). Añadir a `assets/audio/music/`: `music_lobby.ogg` (menú, ayuda, estadísticas y opciones del menú), `music_select_weapon_var1.ogg` y `_var2.ogg` (modo, bro, arma y Picante), `music_menu.ogg` (pausa y sus opciones), `music.ogg` (rondas 1–9), `music_boss.ogg` (ronda 10), `jingle_defeat.ogg` y `jingle_victory.ogg` (una sola vez). Se admiten variantes `_var1` a `_var8` y formatos MP3/WAV. Tienda y subida de nivel quedan en silencio.
+- [ ] **Música nueva** — prompts en [docs/prompts/musica.md](musica.md). Añadir a `assets/audio/music/`: `music_lobby.ogg` (menú, ayuda, estadísticas y opciones del menú), `music.ogg` (rondas 1–9), `music_boss.ogg` (ronda 10), `jingle_defeat.ogg` y `jingle_victory.ogg` (una sola vez). Se admiten variantes `_var1` a `_var8` y formatos MP3/WAV. Selección (modo, bro, arma y Picante), Pausa y sus Opciones ya usan `music_select_weapon_var1.ogg` y `_var2.ogg`. Tienda y subida de nivel quedan en silencio.
 
 El resto del arte está integrado. Los prompts de abajo se conservan como referencia.
 

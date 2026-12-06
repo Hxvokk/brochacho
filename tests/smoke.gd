@@ -649,8 +649,8 @@ func _initialize() -> void:
 	test_frontend(m)
 	check(m.state == "menu", "intro continues to the menu")
 	check(["music_lobby", "music_select", "music_select_mode", "music_select_character", "music_select_weapon",
-		"music_menu", "music", "music_boss", "music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador",
-		"jingle_defeat", "jingle_victory", "music_intro"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all fourteen stems")
+		"music", "music_boss", "music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador",
+		"jingle_defeat", "jingle_victory", "music_intro"].all(func(stem): return m.music_catalog.has(stem)), "music catalog scans all thirteen supported stems")
 	check(m.ground_variants.size() == 4 and m.ground_cache.is_empty(), "4 ground variants are listed and none load before a round")
 	test_display_geometry(m)
 	await test_menu_skin(m)
@@ -2636,7 +2636,7 @@ func test_polish(m) -> void:
 	for ext in ["ogg", "mp3", "wav"]:
 		check(m.choose_music_path("music", exists) == "res://assets/audio/music/music." + ext, "music preference selects " + ext)
 		available.erase("music." + ext)
-	check(m.choose_music_path("music_menu", exists).is_empty(), "missing optional track resolves to no path")
+	check(m.choose_music_path("music_select_weapon", exists).is_empty(), "missing optional track resolves to no path")
 	for stream in [AudioStreamOggVorbis.new(), AudioStreamMP3.new(), AudioStreamWAV.new()]:
 		m.configure_music_loop(stream)
 		check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD if stream is AudioStreamWAV else stream.loop, "music loop configured for " + stream.get_class())
@@ -3004,6 +3004,7 @@ func test_screen_audio(m) -> void:
 	for name in ["jingle_defeat_var2", "jingle_victory"]:
 		write_silent_wav(dir.path_join(name + ".wav"), 0.12)
 	m.scan_music()
+	check(not m.music_catalog.has("music_menu"), "Legacy menu music is not registered even when the file exists")
 	m.show_menu()
 	var lobby: AudioStream = m.music_player.stream
 	var plays: int = m.music_plays
@@ -3049,15 +3050,36 @@ func test_screen_audio(m) -> void:
 	check(m.state == "wave" and m.music_stem == "music" and m.music_player.playing
 		and m.music_fade_player.stream == second_select and m.music_fade_player.playing,
 		"Starting the run fades from selection into combat music")
+	await create_timer(0.2).timeout
+	var combat: AudioStream = m.music_player.stream
+	var combat_playback: AudioStreamPlayback = m.music_player.get_stream_playback()
 	plays = m.music_plays
 	m.set_run_paused(true)
-	var in_pause: bool = m.desired_music_stem() == "music_menu" and m.music_stem == "music_menu"
-	m.show_options()
-	var pause_options: bool = m.desired_music_stem() == "music_menu" and m.music_plays == plays + 1
-	m.close_options()
-	m.set_run_paused(false)
-	check(in_pause and pause_options and m.music_stem == "music" and m.music_plays == plays + 2,
-		"S33: pause and its options share menu music, then resume combat music")
+	var pause_track: AudioStream = m.music_player.stream
+	var pause_path: String = m.music_path
+	check(m.paused and m.desired_music_stem() == "music_select_weapon" and m.music_stem == "music_select_weapon"
+		and pause_path == select_path and pause_track != null and m.music_player.playing
+		and m.music_fade_player.stream == combat and m.music_fade_player.playing
+		and m.music_plays == plays + 1, "Pause picks a selection variant and fades out combat music")
+	await create_timer(0.2).timeout
+	var pause_playback: AudioStreamPlayback = m.music_player.get_stream_playback()
+	var pause_position: float = m.music_player.get_playback_position()
+	loads = m.music_loads
+	m.ui.find_child("PauseOptions", true, false).pressed.emit()
+	check(m.options_from_pause and keeps_music(m, "music_select_weapon", pause_path, pause_track,
+		pause_playback, pause_position, plays + 1, loads), "Opening Options from Pause keeps the selection playback and position")
+	await create_timer(0.2).timeout
+	var options_position: float = m.music_player.get_playback_position()
+	m.ui.find_child("CloseOptions", true, false).pressed.emit()
+	check(m.paused and not m.options_from_pause and options_position > pause_position
+		and keeps_music(m, "music_select_weapon", pause_path, pause_track, pause_playback,
+		options_position, plays + 1, loads), "Closing Options returns to Pause without restarting the selection playback")
+	m.ui.find_child("Continue", true, false).pressed.emit()
+	check(not m.paused and m.desired_music_stem() == "music" and m.music_stem == "music"
+		and m.music_path == dir.path_join("music.wav") and m.music_player.stream == combat and m.music_player.playing
+		and combat_playback != null and m.music_player.get_stream_playback() != combat_playback
+		and m.music_fade_player.stream == pause_track and m.music_fade_player.playing
+		and m.music_plays == plays + 2, "Resuming restarts combat music and fades out the pause track")
 	m.end_wave()
 	var shop: bool = m.state == "shop" and m.desired_music_stem().is_empty() and m.music_player.stream == null
 	m.run["pending_upgrades"] = [2]
@@ -3177,11 +3199,11 @@ func test_media(m) -> void:
 	check(chooser_ok, "variant chooser never repeats the previous variant and reaches every other one")
 
 	# Discovery and per-variant extension priority, without touching the disk.
-	var available := ["music_var2.mp3", "music_var2.wav", "music_var1.wav", "music_var7.ogg", "music_var7.wav", "music_var9.ogg", "music.wav", "music_menu.ogg"]
+	var available := ["music_var2.mp3", "music_var2.wav", "music_var1.wav", "music_var7.ogg", "music_var7.wav", "music_var9.ogg", "music.wav", "music_lobby.ogg"]
 	var exists := func(path: String) -> bool: return path.get_file() in available
 	var root: String = m.music_dir + "/"
 	check(m.discover_music("music", exists) == [root + "music.wav", root + "music_var1.wav", root + "music_var2.mp3", root + "music_var7.ogg"], "music discovery lists the plain file and variants 1-8 with ogg > mp3 > wav per variant")
-	check(m.discover_music("music_menu", exists) == [root + "music_menu.ogg"] and m.discover_music("music_boss", exists).is_empty(), "stems are discovered independently")
+	check(m.discover_music("music_lobby", exists) == [root + "music_lobby.ogg"] and m.discover_music("music_boss", exists).is_empty(), "stems are discovered independently")
 
 	# Real temp folder with tiny WAVs: 3 combat tracks, 1 lobby track, no boss track.
 	var dir := make_temp_dir("variants")

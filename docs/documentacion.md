@@ -170,7 +170,7 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
   | Menú, Cómo jugar, Estadísticas (resumen y detalle) y Opciones del menú | `music_lobby` | Silencio |
   | Selección de modo, bro, arma y Picante | `music_select_weapon` (`_var1` / `_var2`) | Silencio |
   | Portada inicial | `music_intro` | Silencio |
-  | Pausa y Opciones abiertas desde Pausa | `music_menu` | Silencio |
+  | Pausa y Opciones abiertas desde Pausa | `music_select_weapon` (`_var1` / `_var2`) | Silencio |
   | Rondas normales | `music` | Silencio |
   | Zombi Carnicero | `music_boss_carnicero` | `music_boss` |
   | Mariachi Zombi | `music_boss_mariachi` | `music_boss` |
@@ -180,7 +180,7 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
   | Derrota | `jingle_defeat` | Pitido de derrota |
   | Victoria | `jingle_victory` | Pitido de victoria |
 
-  Al entrar en selección se elige una variante que no se interrumpe al avanzar o retroceder entre las cuatro pantallas. Los jingles suenan una sola vez y la pantalla queda en silencio al terminar. Al reanudar desde Pausa vuelve a empezar la música de combate.
+  Al entrar en selección se elige una variante que no se interrumpe al avanzar o retroceder entre las cuatro pantallas. Al entrar en Pausa se elige una variante del mismo grupo y la reproducción continúa sin reiniciarse al abrir o cerrar sus Opciones. Al reanudar desde Pausa, un fundido da paso a la música de combate, que vuelve a empezar. Los jingles suenan una sola vez y la pantalla queda en silencio al terminar.
 - **Efectos de selección** (bus Efectos): `cursor.wav` suena al cambiar de tarjeta, `confirm.wav` al avanzar y `back.wav` al volver. En personaje y arma, las teclas numéricas eligen la tarjeta en orden (desde 1); en picante, el número coincide con el nivel (0–5). Los WAV incluidos son provisionales, creados con `tools/audio/generate_cursor_sfx.py`. Para reemplazarlos, guarda tus WAV con esos mismos nombres en `assets/audio/sfx/` y deja que Godot los reimporte.
 - **Tipografía:** Bangers para títulos y Nunito para el cuerpo de la interfaz. Ambas son SIL Open Font License 1.1; consulta [licencia de Bangers](../assets/fonts/bangers_ofl.txt) y [licencia de Nunito](../assets/fonts/nunito_ofl.txt). Si falta una fuente, se usa la de Godot.
 - **Herramientas:** Godot, winget (instalación), asistente de IA para generar el código, ChatGPT para los sprites, Python 3 para los scripts de audio y sprites, Windows Terminal.

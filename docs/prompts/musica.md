@@ -42,7 +42,7 @@ Cada prompt apuesta por un género distinto. Todos son instrumentales, de 60 s y
 No vocals, no lyrics, no spoken dialogue, no cheerful cartoon music, no generic cinematic orchestral trailer music, no chiptune or 8-bit sounds, no long introductions, no fade-out, no abrupt ending.
 ```
 
-## Lobby / menú — `music_menu_var1.ogg`, `music_menu_var2.ogg`
+## Lobby / menú — `music_menu_var1.ogg`, `music_menu_var2.ogg` (nombres históricos)
 
 **Lobby A: bolero noir (≈72 BPM)**
 ```text
@@ -128,7 +128,7 @@ Esta tanda es para las pantallas fuera de la partida. La música de partida y de
 |---|---|---|---|
 | Lobby | Menú principal, Cómo jugar, Estadísticas y Opciones del menú | `assets/audio/music/music_lobby.ogg` | Bucle |
 | Selección | Modo, bro, arma y Picante | `music_select_weapon_var1.ogg` y `music_select_weapon_var2.ogg` | Bucle |
-| Menú / opciones | Menú de pausa (Esc) y Opciones abiertas desde Pausa | `assets/audio/music/music_menu.ogg` | Bucle |
+| Pausa y sus opciones | Menú de pausa (Esc) y Opciones abiertas desde Pausa | Las mismas variantes de selección | Bucle |
 | Derrota | Al morir (pantalla de fin de partida) | `assets/audio/music/jingle_defeat.ogg` | Una sola vez (sin bucle) |
 | Victoria | Al ganar la partida | `assets/audio/music/jingle_victory.ogg` | Una sola vez (sin bucle) |
 
@@ -136,7 +136,7 @@ La tienda sigue en silencio, como acordamos. Puedes dar dos variantes por pista 
 
 ## Reglas para todas
 - Instrumental, sin voces. Formato **OGG 44,1 kHz** (el cargador lo prioriza sobre WAV) y el mismo volumen entre pistas (por ejemplo -14 LUFS).
-- Los **bucles** (lobby, selección, menú) deben empatar el final con el principio, sin silencio ni fade-out. Los **jingles** (derrota y victoria) no hacen bucle: terminan con un acorde final claro y un cierre natural de 1 a 2 segundos.
+- Los **bucles** (lobby y selección) deben empatar el final con el principio, sin silencio ni fade-out. Los **jingles** (derrota y victoria) no hacen bucle: terminan con un acorde final claro y un cierre natural de 1 a 2 segundos.
 - Cada pista nueva se puede pedir en Suno, Udio o MusicFX.
 
 **Prompt negativo para todas:**
@@ -159,7 +159,8 @@ Short: fighting game character select theme, 125 BPM, funk rock groove, brass st
 Instrumental character-select loop at 125 BPM, in the spirit of a classic fighting-game roster screen but with a Mexican flavor: a tight funk-rock drum groove, slap bass line, punchy brass and mariachi trumpet stabs, a short repeating guitar riff. High anticipation, confident and energetic, with a clear steady beat and open space in the mid frequencies so small UI sounds stay audible. No long build-ups. 50 seconds, seamless loop, no vocals, no fade-out.
 ```
 
-## 3. Menú y opciones → `music_menu.ogg` (bucle, ≈80 BPM, 45 a 60 s)
+## 3. Menú y opciones → `music_menu.ogg` (reemplazada)
+Prompt histórico: Pausa y sus opciones usan la pista de selección compartida de la tanda ampliada.
 Tranquila y de fondo: suena mientras pausas o ajustas el volumen, así que no debe cansar ni tapar los sonidos de prueba.
 ```text
 Short: calm lo-fi bolero, 80 BPM, soft nylon guitar, marimba, upright bass, brushed drums, instrumental loop.
@@ -222,7 +223,7 @@ Esta tanda reemplaza los pedidos anteriores de música (ya no hay que usar los p
 | Selección compartida | Modo, bro, arma y Picante; una variante por entrada al grupo, sin cortes entre pantallas | `music_select_weapon_var1.ogg` y `music_select_weapon_var2.ogg` | Bucle (~60 s) |
 | Combate | Rondas normales (5 a 7 temas que rotan) | `music_var1.ogg` … `music_var7.ogg` | Bucle (~90 s) |
 | Jefes | Ronda de jefe (2 por jefe) | `music_boss_carnicero_var1.ogg` y `_var2`, `music_boss_mariachi_var1` y `_var2`, `music_boss_luchador_var1` y `_var2` | Bucle (~90 s) |
-| Menú y opciones | Pausa y Opciones abiertas desde Pausa (incluido Controles) | `music_menu.ogg` | Bucle (~60 s) |
+| Pausa y sus opciones | Una variante al entrar en Pausa, sin reiniciar al abrir o cerrar Opciones (incluido Controles) | Las mismas variantes de `music_select_weapon` | Bucle (~60 s) |
 | Victoria | Al ganar | `jingle_victory.ogg` | Una vez (~10 s) |
 | Derrota | Al morir | `jingle_defeat.ogg` | Una vez (~8 s) |
 | Tienda | Sin música | (no lleva archivo) | — |
@@ -267,7 +268,7 @@ The same calm feel as a lo-fi cantina track at 88 BPM in D minor, but a slightly
 ```
 
 ## 5. Selección compartida → `music_select_weapon_var1.ogg` y `music_select_weapon_var2.ogg` (≈60 s cada una)
-Genera dos variantes de esta pista para todo el recorrido de selección.
+Las dos variantes de esta pista se usan en todo el recorrido de selección y también en Pausa y sus opciones.
 ```text
 Short: calm lo-fi cantina variation with a bit more tension, 88 BPM, D minor, muted guitar, rim clicks, upright bass, instrumental loop.
 A third calm variation at 88 BPM in D minor with slightly more focus and anticipation for choosing weapons and difficulty: muted palm-muted guitar pattern, soft rim-click percussion, upright bass, a low string pad, a short repeating motif every 4 bars. Still restrained, no loud hits. 60 seconds, seamless loop, no vocals, no fade-out.
@@ -339,7 +340,8 @@ var1: Short: grinding wrestling-ring theme, 100 BPM, heavy riff, stomping drums,
 var2: Short: hard techno wrestling, 158 BPM, pounding kick, distorted acid bass, trumpet stabs, snare rolls, instrumental. A 90-second seamless instrumental boss loop at 158 BPM in D minor: hard techno with a pounding kick, distorted acid-style bass, aggressive Mexican trumpet stabs, rising snare rolls every 8 bars and metallic bell-like hits. Relentless. No vocals, no fade-out.
 ```
 
-## 8. Menú y opciones → `music_menu.ogg` (≈60 s)
+## 8. Menú y opciones → `music_menu.ogg` (reemplazada)
+Prompt histórico: ya no se necesita ni se registra esta pista. Pausa y sus opciones comparten la pista de selección de la sección 5.
 ```text
 Short: ambient lo-fi bolero for settings menus, 78 BPM, soft nylon guitar, marimba, soft pad, instrumental loop.
 A calm, discreet 60-second instrumental loop at 78 BPM in G minor for pause, options and keybind screens: soft nylon guitar chords, a gentle marimba, a quiet low pad and brushed percussion. Very low intensity, no sudden hits, no strong lead melody, so it never competes with reading menus or hearing test sounds. Seamless loop, no vocals, no fade-out.
@@ -368,7 +370,6 @@ An 8-second defeat stinger: a slow mournful descending muted-trumpet phrase in a
 | `assets/audio/music/music_boss_carnicero_var1.ogg`, `_var2.ogg` | ⏳ |
 | `assets/audio/music/music_boss_mariachi_var1.ogg`, `_var2.ogg` | ⏳ |
 | `assets/audio/music/music_boss_luchador_var1.ogg`, `_var2.ogg` | ⏳ |
-| `assets/audio/music/music_menu.ogg` | ⏳ |
 | `assets/audio/music/jingle_victory.ogg` | ⏳ |
 | `assets/audio/music/jingle_defeat.ogg` | ⏳ |
 

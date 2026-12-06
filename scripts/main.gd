@@ -42,7 +42,7 @@ var music_tween: Tween
 const JINGLE_STEMS := ["jingle_defeat", "jingle_victory"]
 const SELECTION_MUSIC := "music_select_weapon"
 const CHARACTER_SELECT_TITLE := "ELIGE A TU BRO"
-const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_menu", "music_boss",
+const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "music_boss",
 	"music_select_mode", "music_select_character", SELECTION_MUSIC,
 	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
@@ -375,7 +375,7 @@ func desired_music_stem() -> String:
 		"over": return "jingle_victory" if won else "jingle_defeat"
 		"wave":
 			if paused:
-				return "music_menu"
+				return SELECTION_MUSIC
 			if not run.is_empty():
 				if Data.wave_untimed(run["wave"], active_rounds_total()):
 					return Data.BOSSES.get(current_boss_id(), {}).get("music", "music_boss")
