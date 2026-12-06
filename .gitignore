@@ -16,3 +16,5 @@ source_art/*
 !source_art/.gdignore
 docs/gdd/
 docs/proyecto/
+odd/
+tools/restructure/
