@@ -844,6 +844,7 @@ func _initialize() -> void:
 	await test_card_scroll_titles(m)
 	test_s41(m)
 	await test_t28(m)
+	test_weapon_audio(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
@@ -1146,6 +1147,164 @@ func test_weapon_classes(m) -> void:
 func buy_class_test_weapon(m, w: Dictionary) -> bool:
 	m.run["offers"][0] = m.make_offer("weapon", w, 0)
 	return m.buy(0)
+
+
+func test_weapon_audio(m) -> void:
+	var families := {
+		"C": ["cuchillo","cuchillas_gemelas","latigo_churro","katana_caramelo","garras_canela","dagas_mazorca","tenedor_parrilla"],
+		"B": ["machete_adobo","trompo_giratorio","hoz_maiz"],
+		"G": ["hacha_carnicero","sarten","martillo_molcajete","rodillo","escudo_picos","maza_espinosa","garrote_mazorca","espatula","cucharon","plancha_caliente"],
+		"L": ["dardos_cilantro","shuriken_azucar","dardos_canela","boomerang_churro","ballesta_ligera","ballesta_nopales"],
+		"D": ["ametralladora_frijoles","ametralladora_granos","pistola_mazorca","pistola_queso"],
+		"H": ["pinas","bomba_salsa_roja","escopeta_tortillas","frijolera","canon_arroz","lanzaollas","rifle_elote","lanzagranadas_palomitas","frascos_salsa","lanzaquesos"],
+	}
+	var cues := {"C": "thrust_light", "B": "swing", "G": "melee_heavy",
+		"L": "throw_light", "D": "shoot", "H": "launch_heavy"}
+	var mapped := 0
+	for family in families:
+		for id in families[family]:
+			var cue: String = cues[family]
+			check(Data.WEAPONS[id].get("sfx") == family and cue in m.SFX_NAMES and m.sfx.has(cue),
+				id + ": attack family and imported stream match the audit")
+			mapped += 1
+	check(mapped == Data.WEAPONS.size() and mapped == 40, "all 40 weapons covered by the audio matrix")
+	for pair in [["thrust_light", 90], ["swing", 100], ["melee_heavy", 130], ["throw_light", 105],
+			["shoot", 105], ["launch_heavy", 140], ["explosion", 150], ["hit", 85], ["impact_crit", 125]]:
+		check(m.SFX_MIN_GAP_MS.get(pair[0]) == pair[1] and m.sfx.has(pair[0]), pair[0] + ": imported with audited throttle")
+	if not m.has_method("flush_combat_sfx") or not m.has_method("combat_sfx_adjustment"):
+		check(false, "combat mixer accepts one frame of requests and exposes loadout attenuation")
+		return
+	m.flush_combat_sfx(0)
+	for pair in [["thrust_light", 90], ["swing", 100], ["melee_heavy", 130], ["throw_light", 105],
+			["shoot", 105], ["launch_heavy", 140], ["explosion", 150], ["hit", 85], ["impact_crit", 125]]:
+		stop_sfx(m)
+		m.sfx_last_ms.clear()
+		var cue: String = pair[0]
+		var gap: int = pair[1]
+		var starts: int = m.sfx_counts.get(cue, 0)
+		m.request_combat_sfx(cue)
+		m.flush_combat_sfx(0)
+		stop_sfx(m)
+		m.request_combat_sfx(cue)
+		m.flush_combat_sfx(gap - 1)
+		var blocked: bool = m.sfx_counts.get(cue, 0) == starts + 1
+		m.request_combat_sfx(cue)
+		m.flush_combat_sfx(gap)
+		check(blocked and m.sfx_counts.get(cue, 0) == starts + 2, cue + ": throttle rejects just before and accepts at its boundary")
+	stop_sfx(m)
+	m.sfx_last_ms.clear()
+	for sample in [[1, 0.0], [2, -3.0103], [6, -6.0]]:
+		check(absf(m.combat_sfx_adjustment(sample[0], "shoot", 0.0) - sample[1]) < 0.001,
+			"ordinary gain follows log scaling for %d weapons" % sample[0])
+	check(m.combat_sfx_adjustment(6, "explosion", 0.0) == -2.0
+		and m.combat_sfx_adjustment(6, "impact_crit", 0.0) == -2.0
+		and m.combat_sfx_adjustment(6, "hurt", 0.0) == 0.0
+		and m.combat_sfx_adjustment(1, "shoot", 4.0) == 0.0
+		and m.combat_sfx_adjustment(1, "shoot", 4.01) == -3.0
+		and m.combat_sfx_adjustment(1, "shoot", 7.0) == -3.0
+		and m.combat_sfx_adjustment(1, "shoot", 7.01) == -5.0, "priority, UI and rate gain follow their separate thresholds")
+	m.new_run("pastor", "cuchillo")
+	var pos: Vector2 = m.run["p"]["pos"] + Vector2(35, 0)
+	m.spawn_enemy("zombie", "", pos)
+	var enemy: Dictionary = m.run["enemies"].back()
+	enemy["hp"] = 1000.0
+	var hits: int = m.sfx_counts.get("hit", 0)
+	var crits: int = m.sfx_counts.get("impact_crit", 0)
+	m.damage_enemy(enemy, 1.0, Vector2.ZERO)
+	m.flush_combat_sfx(0)
+	m.damage_enemy(enemy, 1.0, Vector2.ZERO, true)
+	m.flush_combat_sfx(1)
+	check(m.sfx_counts.get("hit", 0) == hits + 1 and m.sfx_counts.get("impact_crit", 0) == crits + 1,
+		"direct normal and critical hits play their own cue, without layering")
+	m.damage_enemy(enemy, 1.0, Vector2.ZERO)
+	m.flush_combat_sfx(84)
+	check(m.sfx_counts.get("hit", 0) == hits + 1 and enemy["hp"] == 997.0 and m.run["fx"].size() == 3
+		and m.run["fx"][0]["color"] == Color.WHITE and m.run["fx"][1]["color"] == Color("ffdc72"),
+		"throttled sound leaves hit damage and impact sprites intact")
+	stop_sfx(m) # Isolate the throttle boundary from the shared I-family voice cap.
+	m.damage_enemy(enemy, 1.0, Vector2.ZERO)
+	m.flush_combat_sfx(85)
+	check(m.sfx_counts.get("hit", 0) == hits + 2, "normal hit may play exactly at the 85 ms boundary")
+	for id in ["cuchillo", "trompo_giratorio", "machete_adobo", "sarten", "rodillo",
+			"shuriken_azucar", "pistola_mazorca", "escopeta_tortillas"]:
+		stop_sfx(m)
+		m.sfx_last_ms.clear()
+		m.run["bullets"].clear()
+		m.run["weapons"] = [m.weapon_slot(id, 1, 0.0)]
+		var cue: String = cues[Data.WEAPONS[id]["sfx"]]
+		var before: int = m.sfx_counts.get(cue, 0)
+		m.fire_weapons(0.01)
+		m.flush_combat_sfx(100)
+		var weapon: Dictionary = Data.WEAPONS[id]
+		check(m.sfx_counts.get(cue, 0) == before + 1 and (m.run["bullets"].size() == weapon["pellets"]
+			if weapon["type"] == "ranged" else m.run["weapons"][0]["swing"] > 0.0),
+			id + ": one attack cue for a complete attack or volley")
+	m.sfx_last_ms.clear()
+	for player in m.sfx_pool:
+		player.stop()
+	var blasts: int = m.sfx_counts.get("explosion", 0)
+	hits = m.sfx_counts.get("hit", 0)
+	m.run["bonus"]["crit"] = 0.0
+	for id in ["pinas", "bomba_salsa_roja", "canon_arroz", "lanzaollas", "lanzagranadas_palomitas", "frascos_salsa"]:
+		m.run["fx"].clear()
+		m.run["bullets"].clear()
+		m.run["weapons"] = [m.weapon_slot(id, 1, 0.0)]
+		m.fire_weapons(0.01)
+		m.update_bullets(35.0 / Data.WEAPONS[id]["speed"])
+		m.update_bullets(0.0)
+		check(m.run["bullets"].is_empty() and m.run["fx"].filter(func(fx): return fx["kind"] == "boom").size() == 1,
+			id + ": first contact produces exactly one boom even when the audio groups")
+	m.flush_combat_sfx(200)
+	check(m.sfx_counts.get("explosion", 0) == blasts + 1 and m.sfx_counts.get("hit", 0) == hits,
+		"same-frame detonations group and absorb their normal victim cues")
+	for player in m.sfx_pool:
+		player.stop()
+	m.sfx_last_ms.clear()
+	# Two normal impacts fill family I; a crit may replace one, but cannot stack a third.
+	m.play_sfx("hit", 0)
+	m.play_sfx("hit", 85)
+	m.play_sfx("impact_crit", 125)
+	var playing_impacts: Array = m.sfx_pool.filter(func(p): return p.playing and p.stream == m.sfx["hit"])
+	var playing_crits: Array = m.sfx_pool.filter(func(p): return p.playing and p.stream == m.sfx["impact_crit"])
+	check(playing_impacts.size() == 1 and playing_crits.size() == 1,
+		"higher-priority crit displaces a normal impact at the shared family limit")
+	stop_sfx(m)
+	m.sfx_last_ms.clear()
+	var protected := ["click", "hurt", "wave_start", "boss"]
+	for cue in protected:
+		m.play_sfx(cue)
+	m.run["weapons"] = []
+	for id in ["cuchillo", "trompo_giratorio", "sarten", "shuriken_azucar", "pistola_queso", "escopeta_tortillas"]:
+		m.run["weapons"].append(m.weapon_slot(id, 1, 0.0))
+	enemy["hp"] = 100000.0
+	var budget_ok := true
+	var peak := 0
+	for i in 180:
+		m.fire_weapons(1.0 / 60.0)
+		m.update_bullets(1.0 / 60.0)
+		if i % 9 == 0:
+			m.damage_enemy(enemy, 1.0, Vector2.ZERO, true)
+			m.explode_at({"pos": pos, "explode": 60.0, "dmg": 1.0, "weapon": Data.WEAPONS["pinas"]})
+		m.flush_combat_sfx(1000 + i * 17)
+		var active := {}
+		var combat := 0
+		for player in m.sfx_pool:
+			if not player.playing:
+				continue
+			for cue in m.sfx:
+				if player.stream == m.sfx[cue]:
+					active[cue] = active.get(cue, 0) + 1
+					combat += 0 if cue in protected else 1
+		for cue in protected:
+			budget_ok = budget_ok and active.get(cue, 0) == 1
+		for cue in active:
+			budget_ok = budget_ok and active[cue] <= (1 if cue in ["thrust_light", "throw_light", "shoot"] else 2)
+		budget_ok = budget_ok and active.get("hit", 0) + active.get("impact_crit", 0) <= 2
+		peak = maxi(peak, combat)
+	check(budget_ok and peak == 8, "three seconds at six weapons saturates at eight combat voices without stealing UI")
+	for player in m.sfx_pool:
+		player.stop()
+	m.sfx_last_ms.clear()
 
 
 func test_pineapple_explosion(m) -> void:
@@ -1476,7 +1635,8 @@ func test_t24(m) -> void:
 	check(evaded >= 560 and evaded <= 640 and randf() == next_random, "seeded 100%% dodge is capped to 60%% and uses no global RNG: %d/1000" % evaded)
 	check(evaded > 0 and feedback, "dodges do not start i-frames or play hurt audio and show ESQUIVA")
 
-	var player: AudioStreamPlayer = m.sfx_pool[0]
+	stop_sfx(m)
+	var player: AudioStreamPlayer = m.sfx_pool[m.NON_COMBAT_VOICES]
 	var combat_before: int = m.combat_rng.state
 	seed(774)
 	next_random = randf()
@@ -1498,8 +1658,10 @@ func test_t24(m) -> void:
 	m.play_sfx("swing")
 	check(m.sfx_counts.get("swing", 0) == count, "pitched SFX are still rate-limited with an idle voice")
 	m.sfx_last_ms.erase("hurt")
+	var notice_player: AudioStreamPlayer = m.sfx_pool[0]
+	notice_player.pitch_scale = 1.04
 	m.play_sfx("hurt")
-	check(player.stream == m.sfx["hurt"] and player.pitch_scale == 1.0, "unpitched SFX reset the reused voice to 1.0")
+	check(notice_player.stream == m.sfx["hurt"] and notice_player.pitch_scale == 1.0, "unpitched SFX reset the reused voice to 1.0")
 
 	for sample in [["zombie", false, false, false, 0.0], ["zombie", false, true, false, 0.0],
 			["zombie", true, false, false, 0.0], ["zombie", true, true, false, 0.04],
@@ -3350,6 +3512,7 @@ func test_screen_audio(m) -> void:
 	m.music_dir = empty
 	m.scan_music()
 	for victory in [false, true]:
+		stop_sfx(m)
 		m.new_run("pastor")
 		m.run["wave"] = Data.WAVES - 1
 		m.start_wave()
@@ -4549,12 +4712,14 @@ func test_s34_escape(m) -> void:
 			["select_danger", "Back", "select_weapon"], ["options", "CloseOptions", "menu"],
 			["help", "CloseHelp", "menu"], ["pause options", "CloseOptions", "wave"]]:
 		s34_open_back_screen(m, entry[0])
+		stop_sfx(m)
 		m.sfx_last_ms.erase("back")
 		var before: int = m.sfx_counts.get("back", 0)
 		m.ui.find_child(entry[1], true, false).pressed.emit()
 		var expected_focus := str(root.gui_get_focus_owner().name) if root.gui_get_focus_owner() != null else ""
 		var expected_sound: int = m.sfx_counts.get("back", 0) - before
 		s34_open_back_screen(m, entry[0])
+		stop_sfx(m)
 		m.sfx_last_ms.erase("back")
 		before = m.sfx_counts.get("back", 0)
 		s34_escape()

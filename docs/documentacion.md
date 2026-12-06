@@ -182,6 +182,25 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 
   Al ir y volver entre el menú y las pantallas de selección, cada grupo reanuda la misma variante desde la posición guardada. Cómo jugar, Estadísticas y Opciones del menú no interrumpen la pista del menú. Al empezar una partida se descartan esas posiciones. La pausa usa el grupo de selección y abrir o cerrar sus Opciones no lo interrumpe. Al volver con Esc, P o Continuar, la pista de combate o jefe de esa ronda se reanuda con un fundido desde la posición guardada. Los jingles suenan una sola vez y la pantalla queda en silencio al terminar.
 - **Efectos de selección** (bus Efectos): `cursor.wav` suena al cambiar de tarjeta, `confirm.wav` al avanzar y `back.wav` al volver. En personaje y arma, las teclas numéricas eligen la tarjeta en orden (desde 1); en picante, el número coincide con el nivel (0–5). Los WAV incluidos son provisionales, creados con `tools/audio/generate_cursor_sfx.py`. Para reemplazarlos, guarda tus WAV con esos mismos nombres en `assets/audio/sfx/` y deja que Godot los reimporte.
+- **Audio y efectos de armas** (bus Efectos): cada arma tiene una familia de ataque. Una descarga pide un solo sonido aunque lance varios proyectiles. El Trompo suena al iniciar su giro; los barridos suenan al conectar. El rodillo conserva su animación de estocada, pero suena contundente.
+
+  | Familia | Muestra | Intervalo mínimo / nivel inicial | Armas |
+  |---|---|---:|---|
+  | C | `thrust_light.wav` | 90 ms / -16 dB | `cuchillo`, `cuchillas_gemelas`, `latigo_churro`, `katana_caramelo`, `garras_canela`, `dagas_mazorca`, `tenedor_parrilla` |
+  | B | `swing.wav` | 100 ms / -15 dB | `machete_adobo`, `trompo_giratorio`, `hoz_maiz` |
+  | G | `melee_heavy.wav` | 130 ms / -14 dB | `hacha_carnicero`, `sarten`, `martillo_molcajete`, `rodillo`, `escudo_picos`, `maza_espinosa`, `garrote_mazorca`, `espatula`, `cucharon`, `plancha_caliente` |
+  | L | `throw_light.wav` | 105 ms / -16 dB | `dardos_cilantro`, `shuriken_azucar`, `dardos_canela`, `boomerang_churro`, `ballesta_ligera`, `ballesta_nopales` |
+  | D | `shoot.wav` | 105 ms / -16 dB | `ametralladora_frijoles`, `ametralladora_granos`, `pistola_mazorca`, `pistola_queso` |
+  | H | `launch_heavy.wav` | 140 ms / -14 dB | `pinas`, `bomba_salsa_roja`, `escopeta_tortillas`, `frijolera`, `canon_arroz`, `lanzaollas`, `rifle_elote`, `lanzagranadas_palomitas`, `frascos_salsa`, `lanzaquesos` |
+  | X | `explosion.wav` | 150 ms / −11 dB | `pinas`, `bomba_salsa_roja`, `canon_arroz`, `lanzaollas`, `lanzagranadas_palomitas`, `frascos_salsa` |
+  | I | `hit.wav` / `impact_crit.wav` | 85 / 125 ms; −16 / −12 dB | Impactos de todas las armas: el crítico sustituye al sonido normal. |
+
+  Hay **12 voces**: 4 exclusivas para interfaz, daño al jugador y avisos, 6 ordinarias de combate y 2 reservadas para detonaciones y críticos. Cada familia puede ocupar hasta dos voces simultáneas; C, L y D ocupan una como máximo. La prioridad es **explosión > crítico > baja > ataque pesado > ataque común > impacto normal**. Cada fotograma agrupa solicitudes del mismo sonido; una explosión no añade los impactos normales de sus víctimas. El sonido de baja (`zombie_die.wav`, 60 ms, −15 dB) no se superpone a un crítico letal. Los sonidos descartados no se aplazan ni cancelan daño o efectos visuales.
+
+  Con `n` armas equipadas, el volumen de combate ordinario baja `min(6, 10 × log10(n))` dB (0, 3,01 y 6 dB para 1, 2 y 6 armas). Las detonaciones y los críticos bajan como máximo 2 dB, y la interfaz y avisos no cambian. Si el arma supera 4 ataques/s, su ataque baja 3 dB adicionales; si supera 7/s, baja 5 dB en vez de 3. Las señales frecuentes varían el tono ±6 %. El limitador mantiene el techo de −2 dB.
+
+  Las estocadas mantienen el corte pequeño orientado en la punta. Los lanzamientos ligeros tienen destellos y estelas más tenues y finos; las armas pesadas muestran destellos más anchos y estelas más gruesas. El primer impacto contundente destaca por tamaño; el crítico conserva su tinte dorado y su escala. Los seis proyectiles explosivos detonan en el primer contacto, una sola vez por proyectil, con la lámina existente o su anillo de respaldo. Lanzapiñas tiene radio de 60 px y no perfora. Fallar y agotar el alcance no provoca una detonación.
+
 - **Tipografía:** Bangers para títulos y Nunito para el cuerpo de la interfaz. Ambas son SIL Open Font License 1.1; consulta [licencia de Bangers](../assets/fonts/bangers_ofl.txt) y [licencia de Nunito](../assets/fonts/nunito_ofl.txt). Si falta una fuente, se usa la de Godot.
 - **Herramientas:** Godot, winget (instalación), asistente de IA para generar el código, ChatGPT para los sprites, Python 3 para los scripts de audio y sprites, Windows Terminal.
 

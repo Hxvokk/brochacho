@@ -51,16 +51,28 @@ const MUSIC_STEMS := ["music_intro", "music", "music_lobby", "music_select", "mu
 	"music_boss_carnicero", "music_boss_mariachi", "music_boss_luchador"] + JINGLE_STEMS
 const MUSIC_MAX_VARIANTS := 8
 const MUSIC_VOLUME_DB := -10.0
-const SFX_BASE_DB := -11.0   # base level of every effect; music sits above it so combat noise never buries it
-# Per-effect offset (dB) added to SFX_BASE_DB: frequent sounds are quieter, rare cues louder.
-const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0, "click": -3.0, "buy": -3.0,
-	"error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0, "cursor": -4.0, "confirm": -2.0, "back": -4.0}
-# Minimum gap in ms between two plays of the same effect, so a horde cannot stack dozens of voices.
-const SFX_MIN_GAP_MS := {"hit": 45, "zombie_die": 60, "shoot": 50, "swing": 60, "explosion": 80, "hurt": 120, "cursor": 40, "confirm": 120, "back": 120}
-const SFX_PITCH_VARIATION := ["hit", "zombie_die", "shoot", "swing"]
+const SFX_BASE_DB := -11.0   # music sits above the per-cue starting levels
+const SFX_OFFSET_DB := {"hit": -5.0, "zombie_die": -4.0, "shoot": -5.0, "swing": -4.0,
+	"thrust_light": -5.0, "melee_heavy": -3.0, "throw_light": -5.0, "launch_heavy": -3.0, "impact_crit": -1.0,
+	"click": -3.0, "buy": -3.0, "error": -3.0, "wave_start": 2.0, "boss": 2.0, "hurt": 1.0,
+	"cursor": -4.0, "confirm": -2.0, "back": -4.0}
+const SFX_MIN_GAP_MS := {"thrust_light": 90, "swing": 100, "melee_heavy": 130, "throw_light": 105,
+	"shoot": 105, "launch_heavy": 140, "explosion": 150, "hit": 85, "impact_crit": 125,
+	"zombie_die": 60, "hurt": 120, "cursor": 40, "confirm": 120, "back": 120}
+const SFX_PITCH_VARIATION := ["hit", "zombie_die", "shoot", "swing", "thrust_light", "throw_light", "melee_heavy", "launch_heavy"]
+const ATTACK_SFX := {"C": "thrust_light", "B": "swing", "G": "melee_heavy", "L": "throw_light", "D": "shoot", "H": "launch_heavy"}
+const COMBAT_SFX_PRIORITY := {"hit": 1, "thrust_light": 2, "swing": 2, "throw_light": 2, "shoot": 2,
+	"melee_heavy": 3, "launch_heavy": 3, "zombie_die": 4, "impact_crit": 5, "explosion": 6}
+const SINGLE_VOICE_SFX := ["thrust_light", "throw_light", "shoot"]
+# The first four players never serve combat; the last two only serve explosion/crit.
+const NON_COMBAT_VOICES := 4
+const ORDINARY_COMBAT_END := 10
+const SFX_VOICES := 12
+const PRIORITY_RESERVE_MIN := 5
 var sfx_rng := RandomNumberGenerator.new()
 var sfx_last_ms := {}
 var sfx_counts := {}         # name -> number of plays that started (tests)
+var combat_sfx_frame := {}   # one request per cue, consumed within the current process frame
 const MUSIC_FADE_TIME := 0.6
 var settings_path := "user://settings.cfg"
 const AUDIO_BUSES := ["Master", "Music", "SFX"]
@@ -92,7 +104,7 @@ var weapon_icons := {}       # weapon id -> optional Texture2D
 var weapon_icons_hires := {}
 var tex := {}                # name -> Texture2D (assets/sprites by category)
 var anim_t := 0.0            # global animation clock
-const SFX_NAMES := ["hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss", "cursor", "confirm", "back"]
+const SFX_NAMES := ["thrust_light", "melee_heavy", "throw_light", "launch_heavy", "impact_crit", "hit", "swing", "shoot", "explosion", "coin", "hurt", "zombie_die", "buy", "error", "click", "wave_start", "victory", "defeat", "boss", "cursor", "confirm", "back"]
 var run := {}                # current run data
 var next_id := 1
 var ui: CanvasLayer
@@ -287,7 +299,7 @@ func setup_audio() -> void:
 		var limiter := AudioEffectLimiter.new()
 		limiter.ceiling_db = -2.0
 		AudioServer.add_bus_effect(sfx_bus, limiter)
-	for i in 12:
+	for i in SFX_VOICES:
 		var pl := AudioStreamPlayer.new()
 		pl.bus = &"SFX"
 		pl.volume_db = SFX_BASE_DB
@@ -635,21 +647,108 @@ func set_fullscreen(value: bool) -> void:
 		selector.disabled = value
 
 
-func play_sfx(name: String) -> void:
+func combat_sfx_adjustment(weapon_count: int, name: String, attacks_per_second: float) -> float:
+	var priority: int = COMBAT_SFX_PRIORITY.get(name, 0)
+	if priority == 0:
+		return 0.0
+	var limit := 2.0 if priority >= PRIORITY_RESERVE_MIN else 6.0
+	var reduction := minf(limit, 10.0 * log(clampi(weapon_count, 1, Data.MAX_WEAPONS)) / log(10.0))
+	if priority == 2 or priority == 3: # normal/heavy attack, not contact or detonation
+		reduction += 5.0 if attacks_per_second > 7.0 else (3.0 if attacks_per_second > 4.0 else 0.0)
+	return -reduction
+
+
+func request_combat_sfx(name: String, attacks_per_second := 0.0) -> void:
+	var adjustment := combat_sfx_adjustment(run.get("weapons", []).size(), name, attacks_per_second)
+	# If several weapons request the same cue, use the least attenuated attack.
+	combat_sfx_frame[name] = maxf(adjustment, combat_sfx_frame.get(name, -INF))
+
+
+func flush_combat_sfx(now := -1) -> void:
+	if combat_sfx_frame.is_empty():
+		return
+	if now < 0:
+		now = Time.get_ticks_msec()
+	var cues := combat_sfx_frame.keys()
+	cues.sort_custom(func(a, b): return COMBAT_SFX_PRIORITY[a] > COMBAT_SFX_PRIORITY[b])
+	for name in cues:
+		play_sfx(name, now, combat_sfx_frame[name])
+	combat_sfx_frame.clear()
+
+
+func combat_sfx_family(name: String) -> String:
+	return "hit" if name == "impact_crit" else name
+
+
+func combat_sfx_voice(name: String, priority: int) -> AudioStreamPlayer:
+	var family := combat_sfx_family(name)
+	var family_limit := 1 if name in SINGLE_VOICE_SFX else 2
+	var family_count := 0
+	var free: AudioStreamPlayer
+	var free_reserved: AudioStreamPlayer
+	var weakest: AudioStreamPlayer
+	var weakest_priority := priority
+	var weakest_family: AudioStreamPlayer
+	var weakest_family_priority := priority
+	for index in range(NON_COMBAT_VOICES, SFX_VOICES):
+		var voice: AudioStreamPlayer = sfx_pool[index]
+		var reserved := index >= ORDINARY_COMBAT_END
+		var eligible := not reserved or priority >= PRIORITY_RESERVE_MIN
+		if not voice.playing:
+			if eligible and reserved and free_reserved == null:
+				free_reserved = voice
+			elif not reserved and free == null:
+				free = voice
+			continue
+		var playing_name: String = voice.get_meta(&"sfx_cue", "")
+		var same_family := combat_sfx_family(playing_name) == family
+		if same_family:
+			family_count += 1
+		if not eligible:
+			continue
+		var playing_priority: int = COMBAT_SFX_PRIORITY.get(playing_name, 0)
+		if playing_priority < weakest_priority:
+			weakest = voice
+			weakest_priority = playing_priority
+		if same_family and playing_priority < weakest_family_priority:
+			weakest_family = voice
+			weakest_family_priority = playing_priority
+	if family_count >= family_limit:
+		return weakest_family
+	# Priority cues prefer the reserve, leaving ordinary voices available to attacks.
+	if free_reserved != null:
+		return free_reserved
+	return free if free != null else weakest
+
+
+func play_sfx(name: String, now := -1, adjustment := 0.0) -> void:
 	if not sfx.has(name):
 		return
-	var now := Time.get_ticks_msec()
+	if now < 0:
+		now = Time.get_ticks_msec()
 	if now - sfx_last_ms.get(name, -100000) < SFX_MIN_GAP_MS.get(name, 0):
 		return
-	for pl in sfx_pool:
-		if not pl.playing:
-			sfx_last_ms[name] = now
-			sfx_counts[name] = sfx_counts.get(name, 0) + 1
-			pl.stream = sfx[name]
-			pl.pitch_scale = sfx_rng.randf_range(0.94, 1.06) if name in SFX_PITCH_VARIATION else 1.0
-			pl.volume_db = SFX_BASE_DB + SFX_OFFSET_DB.get(name, 0.0)
-			pl.play()
-			return
+	var priority: int = COMBAT_SFX_PRIORITY.get(name, 0)
+	var pl: AudioStreamPlayer
+	if priority > 0:
+		pl = combat_sfx_voice(name, priority)
+	else:
+		for i in NON_COMBAT_VOICES:
+			if not sfx_pool[i].playing:
+				pl = sfx_pool[i]
+				break
+	if pl == null:
+		return
+	if pl.playing:
+		# Godot fades the stopped playback in the audio mixer; don't defer this frame's cue.
+		pl.stop()
+	sfx_last_ms[name] = now
+	sfx_counts[name] = sfx_counts.get(name, 0) + 1
+	pl.set_meta(&"sfx_cue", name)
+	pl.stream = sfx[name]
+	pl.pitch_scale = sfx_rng.randf_range(0.94, 1.06) if name in SFX_PITCH_VARIATION else 1.0
+	pl.volume_db = SFX_BASE_DB + SFX_OFFSET_DB.get(name, 0.0) + adjustment
+	pl.play()
 
 
 # ------------------------------------------------------------------ run setup
@@ -839,16 +938,18 @@ func activate_prop_warnings(clock: float) -> void:
 			"pos": warning["pos"], "hp": warning["t"]["hp"], "flash": 0.0, "revealed": due})
 
 
-func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.INF) -> void:
+func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.INF,
+		absorb_hit := false, impact_scale := 1.0) -> void:
 	if p["hp"] <= 0.0:
 		return
 	p["hp"] -= dmg
 	p["flash"] = 0.12
 	var pos: Vector2 = p["pos"]
 	var t: Dictionary = p["t"]
-	play_sfx("hit")
+	if crit or not absorb_hit:
+		request_combat_sfx("impact_crit" if crit else "hit")
 	emit_hit_sparks(pos, p["id"])
-	emit_impact_sprite(pos if contact == Vector2.INF else contact, crit)
+	emit_impact_sprite(pos if contact == Vector2.INF else contact, crit, impact_scale)
 	add_floater(pos - Vector2(0, t["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
 	if p["hp"] > 0.0:
 		return
@@ -1029,7 +1130,8 @@ func cache_flash_texture(texture: Texture2D) -> void:
 	flash_textures[texture] = ImageTexture.create_from_image(mask)
 
 
-func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact := Vector2.INF) -> void:
+func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact := Vector2.INF,
+		absorb_hit := false, impact_scale := 1.0) -> void:
 	if e["hp"] <= 0:
 		return
 	stats.add("damage_dealt", minf(dmg, e["hp"]))
@@ -1046,10 +1148,15 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact
 	e["flash"] = HIT_FLASH_TIME
 	e["squash"] = HIT_SQUASH_TIME
 	emit_hit_sparks(e["pos"], e["id"])
-	emit_impact_sprite(e["pos"] if contact == Vector2.INF else contact, crit)
+	emit_impact_sprite(e["pos"] if contact == Vector2.INF else contact, crit, impact_scale)
 	if crit:
 		emit_hit_sparks(e["pos"], e["id"], 6, Color("ffcf53"), true)
-	play_sfx("zombie_die" if e["hp"] <= 0 else "hit")
+	if crit:
+		request_combat_sfx("impact_crit")
+	elif e["hp"] <= 0.0:
+		request_combat_sfx("zombie_die")
+	elif not absorb_hit:
+		request_combat_sfx("hit")
 	add_floater(e["pos"] + Vector2(0, -e["t"]["size"]), str(roundi(dmg)) + ("!" if crit else ""), "crit" if crit else "damage")
 	if e["hp"] <= 0:
 		add_combat_fx({"kind": "puff", "pos": e["pos"], "r": e["t"]["size"] * 1.8, "life": 0.3, "max": 0.3})
@@ -1105,16 +1212,17 @@ func roll_chance(chance: float) -> bool:
 	return chance > 0.0 and (chance >= 1.0 or combat_rng.randf() < chance)
 
 
-func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary, contact := Vector2.INF) -> void:
+func hit_with_weapon(e: Dictionary, dmg: float, kb: Vector2, w: Dictionary, contact := Vector2.INF,
+		absorb_hit := false, impact_scale := 1.0) -> void:
 	if e["hp"] <= 0:
 		return
 	var bonus: Dictionary = run["bonus"]
 	var crit := roll_chance(effective_stat("crit"))
 	dmg *= 2.0 if crit else 1.0
 	if e["id"] < 0:
-		damage_prop(e, dmg, crit, contact)
+		damage_prop(e, dmg, crit, contact, absorb_hit, impact_scale)
 		return
-	damage_enemy(e, dmg, kb, crit, contact)
+	damage_enemy(e, dmg, kb, crit, contact, absorb_hit, impact_scale)
 	if roll_chance(bonus["lifesteal"]):
 		heal_player(1.0)
 	if e["hp"] <= 0:
@@ -1181,8 +1289,12 @@ func fire_weapons(dt: float) -> void:
 		var aim: float = (target["e"]["pos"] - pp).angle()
 		if near.is_empty():
 			run["aim"] = aim
+		slot["t"] = w["cd"] / aspd
+		var cue: String = ATTACK_SFX[w["sfx"]]
+		var rate := 1.0 / float(slot["t"])
 		if melee:
-			slot["t"] = w["cd"] / aspd
+			if w["anim"] != "swing":
+				request_combat_sfx(cue, rate)
 			var half := deg_to_rad(w["arc"] / 2.0)
 			var contact := false
 			for e in run["enemies"] + run["props"]:
@@ -1194,17 +1306,17 @@ func fire_weapons(dt: float) -> void:
 				var ang: float = (e["pos"] - pp).angle()
 				if half < PI and d > e["t"]["size"] + 15.0 and absf(angle_difference(aim, ang)) > half:
 					continue
-				hit_with_weapon(e, weapon_damage(w), Vector2.from_angle(ang) * w["kb"], w)
+				var impact_scale := 1.18 if not contact and w["sfx"] == "G" else 1.0
+				hit_with_weapon(e, weapon_damage(w), Vector2.from_angle(ang) * w["kb"], w, Vector2.INF, false, impact_scale)
 				contact = true
 			if contact and w["anim"] == "swing":
-				play_sfx("swing")
+				request_combat_sfx(cue, rate)
 				if DisplayServer.get_name() != "headless":
 					run["shake"] = maxf(run["shake"], SHAKE_TIME * 0.45)
 			slot["aim"] = aim
 			slot["swing"] = THRUST_TIME if w["anim"] == "thrust" else SWING_TIME
 		else:
-			slot["t"] = w["cd"] / aspd
-			play_sfx("shoot")
+			request_combat_sfx(cue, rate)
 			slot["aim"] = aim
 			slot["recoil"] = RECOIL_TIME
 			slot["muzzle"] = MUZZLE_TIME
@@ -1217,14 +1329,14 @@ func fire_weapons(dt: float) -> void:
 
 
 func explode_at(b: Dictionary) -> void:
-	play_sfx("explosion")
+	request_combat_sfx("explosion")
 	var w: Dictionary = b["weapon"]
 	if DisplayServer.get_name() != "headless":
 		run["shake"] = SHAKE_TIME
 	var hit := false
 	for e in run["enemies"] + run["props"]:
 		if e["hp"] > 0 and b["pos"].distance_to(e["pos"]) <= b["explode"] + e["t"]["size"]:
-			hit_with_weapon(e, b["dmg"], Vector2.ZERO, w)
+			hit_with_weapon(e, b["dmg"], Vector2.ZERO, w, Vector2.INF, true)
 			hit = hit or e["id"] > 0
 	if hit and w.has("heal_on_hit"):
 		heal_player(w["heal_on_hit"])
@@ -1339,10 +1451,10 @@ func add_combat_fx(effect: Dictionary) -> void:
 	fx.append(effect)
 
 
-func emit_impact_sprite(pos: Vector2, crit: bool) -> void:
+func emit_impact_sprite(pos: Vector2, crit: bool, scale := 1.0) -> void:
 	if fx_art.has("impact"):
 		add_combat_fx({"kind": "impact", "pos": pos, "life": IMPACT_TIME, "max": IMPACT_TIME,
-			"angle": fx_rng.randf_range(0.0, TAU), "size": fx_rng.randf_range(25.0, 34.0) * (1.5 if crit else 1.0),
+			"angle": fx_rng.randf_range(0.0, TAU), "size": fx_rng.randf_range(25.0, 34.0) * scale * (1.5 if crit else 1.0),
 			"color": Color("ffdc72") if crit else Color.WHITE})
 
 
@@ -1396,6 +1508,7 @@ func _process(dt: float) -> void:
 		anim_t += dt
 		advance_banner(dt / Engine.time_scale)
 	update(dt)
+	flush_combat_sfx()
 	queue_redraw()
 
 
@@ -6206,18 +6319,20 @@ func draw_projectile(b: Dictionary, offset: Vector2, index: int) -> void:
 	var color: Color = b["color"]
 	var width := 6.0 if b["explode"] > 0.0 else 3.0
 	var length := 16.0 if w["pierce"] > 0 or b["explode"] > 0.0 else 11.0
+	var trail_scale := 0.65 if w["sfx"] == "L" else (1.3 if w["sfx"] == "H" else 1.0)
+	var trail_alpha := 0.72 if w["sfx"] == "L" else 1.0
 	if fx_art.has("trail"):
-		var rect := projectile_trail_rect(vel, age, width, index)
+		var rect := projectile_trail_rect(vel, age, width * trail_scale, index)
 		if rect.has_area():
 			var fade := minf(1.0, age / 0.025)
 			if not w.get("returns", false):
 				fade *= clampf(b["left"] / 55.0, 0.0, 1.0)
 			draw_world_local(pos, vel.angle())
-			draw_texture_rect(fx_art["trail"]["texture"], rect, false, Color(color.lerp(Color.WHITE, 0.65), 0.68 * fade))
+			draw_texture_rect(fx_art["trail"]["texture"], rect, false, Color(color.lerp(Color.WHITE, 0.65), 0.68 * fade * trail_alpha))
 			draw_world_local()
 	elif index < effective_effects()["trails"]:
 		var trail := dir * minf(length, vel.length() * minf(age, 0.025))
-		draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38), width, true)
+		draw_line(pos - trail - dir * length * 0.5, pos, Color(color, 0.38 * trail_alpha), width * trail_scale, true)
 	if w.get("returns", false):
 		draw_weapon_icon(w, pos, age * 21.0, 34.0)
 		return
@@ -6300,10 +6415,14 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 			var tip := pos + dir * MUZZLE_DISTANCE
 			var power := muzzle / MUZZLE_TIME
 			var size := 50.0 if w["pellets"] > 1 else 38.0
-			if draw_fx_frame("muzzle", tip, facing, Rect2(-size * 0.28, -size * 0.5, size, size), 1.0 - power):
+			var flash_scale := 0.72 if w["sfx"] == "L" else (1.28 if w["sfx"] == "H" else 1.0)
+			var alpha := 0.72 if w["sfx"] == "L" else 1.0
+			var length := size * flash_scale
+			var height := size * flash_scale
+			if draw_fx_frame("muzzle", tip, facing, Rect2(-length * 0.28, -height * 0.5, length, height), 1.0 - power, Color(1, 1, 1, alpha)):
 				continue
-			var color := Color(projectile_color(w).lerp(Color.WHEAT, 0.65), power)
-			var flash_size := (1.3 if w["pellets"] > 1 else 1.0) * (0.4 + 0.6 * power)
+			var color := Color(projectile_color(w).lerp(Color.WHEAT, 0.65), power * alpha)
+			var flash_size := (1.3 if w["pellets"] > 1 else 1.0) * (0.4 + 0.6 * power) * flash_scale
 			draw_line(tip - dir * 3.0, tip + dir * 16.0 * flash_size, color, 3.0, true)
 			draw_line(tip - dir.orthogonal() * 7.0 * flash_size, tip + dir.orthogonal() * 7.0 * flash_size, color, 2.0, true)
 			draw_circle(tip, 4.0 * flash_size, Color(Color.WHITE, power), true, -1.0, true)
