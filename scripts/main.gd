@@ -844,12 +844,9 @@ func start_wave() -> void:
 	options_from_pause = false
 	banner_layer.show()
 	run["time_left"] = INF if boss_round else Data.wave_time(run["wave"])
-	run["spawn_t"] = 0.5
+	run["spawn_t"] = Data.SPAWN_START
 	var rules: Dictionary = Data.DANGER[run["danger"]]
-	var params := Data.spawn_params(run["wave"], total)
-	params["interval"] /= rules["count"]
-	params["horde"] = roundi(params["horde"] * rules["count"])
-	params["damage"] *= rules["damage"]
+	var params := Data.spawn_params(run["wave"], total, run["danger"])
 	run["spawn_params"] = params
 	run["spawn_count"] = 0
 	run["spawn_clock"] = 0.0
@@ -857,6 +854,7 @@ func start_wave() -> void:
 	run["spawn_carry"] = 0.0
 	run["spawn_slots"] = 0
 	run["swarm_pending"] = false
+	run["pressure_cursor"] = 0
 	run["horde_pending"] = params["horde"] > 0
 	run["enemies"] = []
 	run["bullets"] = []
@@ -979,7 +977,9 @@ func damage_prop(p: Dictionary, dmg: float, crit := false, contact := Vector2.IN
 
 # ------------------------------------------------------------------ enemies
 # The live wave queues a telegraph; immediate placement is available for combat fixtures.
-func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF, warn := false) -> void:
+func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF, warn := false, scheduled := false) -> void:
+	if enemy_spawn_room() == 0:
+		return
 	if type != "boss":
 		var limit: int = Data.ENEMIES[type].get("max_alive", 0)
 		if limit > 0 and count_live_enemies(func(e): return e["type"] == type) >= limit:
@@ -997,12 +997,12 @@ func spawn_enemy(type: String, boss_id := "", spawn_at := Vector2.INF, warn := f
 		# Leave clearance for the full group so companions obey the same spawn limits.
 		var offset: float = Data.ENEMIES["swarm"]["group_offset"] if type == "swarm" else 0.0
 		pos = pick_spawn_position(bounds.grow(-offset), player, Data.ARENA_SPAWN_MIN + offset, Data.ARENA_SPAWN_MAX - offset)
-	var leader := spawn_one_enemy(type, boss_id, pos, warn)
+	var leader := spawn_one_enemy(type, boss_id, pos, warn, -1, scheduled)
 	if leader["type"] == "swarm":
 		var offset: float = leader["t"]["group_offset"]
-		for i in range(1, leader["t"]["group_size"]):
+		for i in mini(leader["t"]["group_size"] - 1, enemy_spawn_room()):
 			var companion := pos + Vector2.from_angle(randf() * TAU) * offset
-			spawn_one_enemy("swarm", "", companion.clamp(bounds.position, bounds.end), warn)
+			spawn_one_enemy("swarm", "", companion.clamp(bounds.position, bounds.end), warn, -1, scheduled)
 
 
 func pick_spawn_position(bounds: Rect2, player: Vector2, minimum: float, maximum: float) -> Vector2:
@@ -1029,15 +1029,18 @@ func pick_spawn_position(bounds: Rect2, player: Vector2, minimum: float, maximum
 	return farthest
 
 
-func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, owner_id := -1) -> Dictionary:
+func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, owner_id := -1, scheduled := false) -> Dictionary:
 	var rules: Dictionary = Data.DANGER[run["danger"]]
+	var params: Dictionary = run["spawn_params"]
+	var soft := Data.BOSS_ROUND_SOFT_CAP if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.TIMED_ROUND_SOFT_CAP
+	var pressure := scheduled and enemy_reservations() >= soft
 	var elite := false
 	# Personal summons are regular swarm; they do not advance the scheduled elite cadence.
 	if type != "boss" and owner_id == -1:
 		run["spawn_count"] += 1
 		var first_wave: int = rules.get("elite_first_wave", Data.ELITE["first_wave"])
 		var every: int = rules.get("elite_every", Data.ELITE["every"])
-		elite = rules["elites"] and run["wave"] >= first_wave and run["spawn_count"] % every == 0
+		elite = not pressure and rules["elites"] and run["wave"] >= first_wave and run["spawn_count"] % every == 0
 	if elite:
 		type = "zombie"
 	var t: Dictionary = Data.ENEMIES[type] if type != "boss" else (
@@ -1047,17 +1050,30 @@ func spawn_one_enemy(type: String, boss_id: String, pos: Vector2, warn: bool, ow
 		t["size"] *= Data.ELITE["size"]
 		t["coin"] *= Data.ELITE["coins"]
 		t["xp"] *= Data.ELITE["xp"]
-	var hp: float = t["hp"] * rules["hp"]
-	if type == "boss":
-		hp *= rules.get("boss_hp", 1.0)
+	var hp: float
+	if type != "boss":
+		hp = Data.enemy_round_health(t, params["hp"], params["late"]) * rules["hp"]
+		if scheduled:
+			hp *= params["escort_hp"]
+		if params["speed"] != 1.0:
+			if not elite:
+				t = t.duplicate()
+			for key in ["speed", "dash_speed", "wander_speed"]:
+				if t.has(key):
+					t[key] *= params["speed"]
+	elif boss_id.is_empty():
+		hp = t["hp"] * rules["hp"]
 	else:
-		hp *= run["spawn_params"]["hp"]
-	var damage: float = t["dmg"] * run["spawn_params"]["damage"]
+		hp = Data.boss_health(boss_id, run["wave"], active_rounds_total(), run["danger"])
+	var damage: float = t["dmg"] * (params["boss_damage"] if type == "boss" else params["damage"])
+	if pressure:
+		hp *= Data.PRESSURE_ELITE_HP
+		damage *= Data.PRESSURE_ELITE_DAMAGE
 	if elite:
 		hp *= Data.ELITE["hp"]
 		damage *= Data.ELITE["damage"]
 	var enemy := {"id": next_id, "type": type, "t": t, "pos": pos, "hp": hp, "max_hp": hp,
-		"elite": elite, "dmg": damage,
+		"elite": elite or pressure, "dmg": damage,
 		"kb": Vector2.ZERO, "ph": randf() * TAU, "flash": 0.0, "squash": 0.0}
 	if not boss_id.is_empty():
 		enemy["boss_id"] = boss_id
@@ -1090,32 +1106,64 @@ func count_live_enemies(matches: Callable) -> int:
 	return count
 
 
+func enemy_reservations() -> int:
+	return run["enemies"].size() + run["spawn_warnings"].size()
+
+
 func enemy_spawn_room() -> int:
-	var cap := Data.BOSS_ROUND_ENEMY_CAP if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.TIMED_ROUND_ENEMY_CAP
-	return maxi(0, cap - run["enemies"].size() - run["spawn_warnings"].size())
+	return maxi(0, Data.ENEMY_HARD_CAP - enemy_reservations())
+
+
+func reinforce_enemy(type: String) -> void:
+	# Rotate through reservations, preferring the scheduled species. Never upgrade a boss.
+	var count := enemy_reservations()
+	var live: Array = run["enemies"]
+	var pending: Array = run["spawn_warnings"]
+	var candidate: Dictionary = {}
+	var chosen := 0
+	for offset in count:
+		var index: int = (run["pressure_cursor"] + offset) % count
+		var e: Dictionary = live[index] if index < live.size() else pending[index - live.size()]["enemy"]
+		if e["type"] == "boss" or e["hp"] <= 0.0:
+			continue
+		if candidate.is_empty() or e["type"] == type:
+			candidate = e
+			chosen = index
+		if e["type"] == type:
+			break
+	if candidate.is_empty():
+		return
+	run["pressure_cursor"] = chosen + 1
+	if not candidate.get("reinforced", false):
+		var extra: float = candidate["max_hp"] * (Data.SATURATION_HP - 1.0)
+		candidate["max_hp"] += extra
+		candidate["hp"] += extra
+		candidate["dmg"] *= Data.SATURATION_DAMAGE
+		candidate["elite"] = true
+		candidate["reinforced"] = true
+	else:
+		candidate["hp"] = minf(candidate["max_hp"], candidate["hp"] + candidate["max_hp"] * Data.SATURATION_RESTORE)
 
 
 func spawn_scheduled(slots: int, last_batch := false) -> void:
-	var room := enemy_spawn_room()
-	if room == 0:
-		run["spawn_slots"] = 0
-		run["swarm_pending"] = false
-		return
-	var budget: int = run["spawn_slots"] + slots
-	run["spawn_slots"] = mini(budget, room)
-	# Discard overflow and use singles if a full swarm cannot fit at the cap.
-	last_batch = last_batch or budget >= room
+	run["spawn_slots"] += slots
 	while run["spawn_slots"] > 0:
 		var type := "swarm" if run["swarm_pending"] else pick_type()
-		# Hold a swarm pick until its full group fits in the scheduled budget.
-		if type == "swarm" and run["spawn_slots"] < Data.ENEMIES["swarm"]["group_size"]:
-			if not last_batch:
+		var room := enemy_spawn_room()
+		if room == 0:
+			reinforce_enemy(type)
+			run["swarm_pending"] = false
+			run["spawn_slots"] -= 1
+			continue
+		# Hold a swarm pick until its group fits, except at the hard ceiling or at wave end.
+		if type == "swarm" and mini(room, run["spawn_slots"]) < Data.ENEMIES["swarm"]["group_size"]:
+			if not last_batch and room >= Data.ENEMIES["swarm"]["group_size"]:
 				run["swarm_pending"] = true
 				return
-			type = "zombie"  # Spend any leftover slots before the timed round ends.
+			type = "zombie"
 		run["swarm_pending"] = false
 		var before: int = run["spawn_count"]
-		spawn_enemy(type, "", Vector2.INF, true)
+		spawn_enemy(type, "", Vector2.INF, true, true)
 		run["spawn_slots"] -= run["spawn_count"] - before
 
 
@@ -1851,18 +1899,17 @@ func step(dt: float, dir: Vector2) -> void:
 	run["spawn_clock"] += dt
 	var params: Dictionary = run["spawn_params"]
 	if run["time_left"] > 0.0:
-		var boost := 1.0 if Data.wave_untimed(run["wave"], active_rounds_total()) else Data.ARENA_SPAWN_BOOST
 		while run["spawn_t"] <= 0.0:
 			run["spawn_t"] += params["interval"]
-			var budget: float = params["batch"] * boost + run["spawn_carry"]
-			var slots := floori(budget)
-			run["spawn_carry"] = budget - slots
+			var budget: float = params["rate"] * params["interval"] + run["spawn_carry"]
+			var slots := floori(budget + 0.000001)
+			run["spawn_carry"] = maxf(0.0, budget - slots)
 			spawn_scheduled(slots, not run["horde_pending"] and run["spawn_t"] >= run["time_left"])
-		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - 1.5:
+		if run["horde_pending"] and run["time_left"] <= Data.wave_time(run["wave"]) - Data.HORDE_AT:
 			run["horde_pending"] = false
 			spawn_scheduled(params["horde"])
 			# Breathing room after the burst.
-			run["spawn_t"] += 1.9
+			run["spawn_t"] += Data.HORDE_PAUSE
 
 	for j in range(run["enemies"].size() - 1, -1, -1):
 		var e: Dictionary = run["enemies"][j]

@@ -23,6 +23,139 @@ func setup_boss(m, id: String, danger := 0, activate := true) -> Dictionary:
 	m.run["spawn_t"] = first_batch
 	return m.run["enemies"][0]
 
+func equip_reference(m) -> void:
+	m.run["weapons"].clear()
+	for id in ["cuchillo", "machete_adobo", "trompo_giratorio", "pinas", "dardos_cilantro", "escopeta_tortillas"]:
+		m.run["weapons"].append(m.weapon_slot(id, 4, 0))
+	m.recompute_weapon_classes()
+	for item in Data.ITEMS:
+		if item["id"] in ["salsa_picosa", "mole_negro", "tajin", "refresco", "cafe_olla", "chile_habanero"]:
+			for key in item["mods"]:
+				m.run["bonus"][key] += item["mods"][key]
+
+
+func reference_boss_dps(m) -> float:
+	m.new_run("pastor")
+	equip_reference(m)
+	var dps := 0.0
+	for slot in m.run["weapons"]:
+		var w := Data.tier_stats(Data.WEAPONS[slot["id"]], slot["tier"])
+		dps += m.weapon_damage(w) * (1.0 + m.effective_stat("crit")) * maxf(0.1, 1.0 + m.effective_stat("atk_speed")) * w.get("pellets", 1) / w["cd"]
+	return dps
+
+
+func test_reference_roles(m) -> void:
+	for mode in Data.MODES:
+		m.set_mode(mode)
+		var total: int = Data.MODES[mode]
+		var early := true
+		var differentiated := true
+		for danger in 6:
+			m.new_run("pastor", "", danger)
+			for wave in [3, 4, total]:
+				m.run["wave"] = wave - 1
+				m.start_wave()
+				var mix: Array = m.run["spawn_params"]["mix"]
+				if wave == 3:
+					early = early and mix == Data.spawn_params(3, total)["mix"]
+				if wave == 4 and mode == "short":
+					differentiated = differentiated and mix.has("charger") == (danger >= 4)
+				if wave == total:
+					var extras := ["runner", "spitter", "armored", "charger", "summoner"]
+					for index in extras.size():
+						var base_count: int = Data.spawn_params(total, total)["mix"].count(extras[index])
+						differentiated = differentiated and mix.count(extras[index]) == base_count + int(danger > index)
+		check(early, "%s: Picante preserves the first three compositions" % mode)
+		check(differentiated, "%s: higher Picante adds existing threats without removing base picks" % mode)
+	m.set_mode("short")
+	m.new_run("pastor")
+	m.set_run_boss("boss")
+	m.run["wave"] = 9
+	m.start_wave()
+	var role_hp := {"runner": 46.688, "bloater": 386.28, "armored": 363.36, "charger": 288.288}
+	for type in role_hp:
+		m.spawn_enemy(type)
+		var enemy: Dictionary = m.run["enemies"].back()
+		check(is_equal_approx(enemy["max_hp"], role_hp[type]), "%s: role-specific late HP (%.3f)" % [type, enemy["max_hp"]])
+	var boss: Dictionary = m.run["spawn_warnings"][0]["enemy"]
+	check(is_equal_approx(boss["max_hp"], 386.28 * 102.0), "short Suave boss honors the modeled heavy-enemy HP floor")
+
+
+func test_director_balance(m) -> void:
+	var dps := reference_boss_dps(m)
+	check(dps > 1250.0 and dps < 1320.0, "reference Pastor IV has expected sustained single-target DPS (%.1f)" % dps)
+	for mode in Data.MODES:
+		m.set_mode(mode)
+		var total: int = Data.MODES[mode]
+		var lower: Array[float] = []
+		for danger in Data.DANGER.size():
+			m.new_run("pastor", "", danger)
+			var previous := 0.0
+			var grows := true
+			var early := true
+			for wave in range(1, total + 1):
+				m.run["wave"] = wave - 1
+				m.start_wave()
+				var params: Dictionary = m.run["spawn_params"]
+				var rate: float = params["rate"]
+				var pressure: float = rate * params["escort_hp"]
+				grows = grows and pressure >= previous - 0.00001 and (danger == 0 or pressure > lower[wave - 1])
+				previous = pressure
+				if danger == 0:
+					lower.append(pressure)
+				else:
+					lower[wave - 1] = pressure
+				if wave <= 3:
+					var p := float(wave - 1) / (total - 1)
+					var c := 9.0 * p
+					var want_hp := 1.0 + 0.18 * c + (0.25 * p * p if total == 20 else 0.0)
+					var want_rate: float = 2.75 * Data.DANGER[danger]["count"] / ((0.84 - c * 0.038) * 1.4)
+					early = early and absf(rate / want_rate - 1.0) < 0.02 and absf(params["hp"] / want_hp - 1.0) < 0.02
+					early = early and absf(params["damage"] / ((1.0 + c * 0.04) * Data.DANGER[danger]["damage"]) - 1.0) < 0.02
+					early = early and absf(params.get("speed", 1.0) - 1.0) < 0.02
+			check(grows, "%s Picante %d: scheduled pressure grows across rounds and danger" % [mode, danger])
+			check(early, "%s Picante %d: early rate, HP, damage and speed stay within 2%%" % [mode, danger])
+			for id in Data.BOSSES:
+				m.new_run("pastor", "", danger)
+				if total == 10:
+					m.set_run_boss(id)
+				else:
+					m.run["final_boss"] = id
+				m.run["wave"] = total - 1
+				m.start_wave()
+				var boss: Dictionary = m.run["spawn_warnings"][0]["enemy"]
+				var ttk: float = boss["max_hp"] / dps
+				var lo := 25.0 if total == 10 else 40.0
+				var hi := 35.0 if total == 10 else 60.0
+				check(is_inf(m.run["time_left"]) and ttk >= lo and ttk <= hi,
+					"%s Picante %d %s: untimed sustained TTK %.2fs in [%s, %s]" % [mode, danger, id, ttk, lo, hi])
+
+		m.new_run("pastor", "", 5)
+		m.run["wave"] = total - 2
+		m.start_wave()
+		m.run["weapons"].clear()
+		m.run["p"]["inv"] = 90.0
+		m.run["spawn_params"]["mix"] = ["runner"]
+		for i in 120:
+			m.spawn_enemy("runner", "", Vector2(80, 80))
+		var before: int = m.next_id
+		for i in 40:
+			m.step(0.05, Vector2.ZERO)
+		var arrivals: int = m.next_id - before
+		var stronger := 0
+		for e in m.run["enemies"] + m.run["spawn_warnings"].map(func(w): return w["enemy"]):
+			if e["id"] >= before and e["type"] == "runner" and e["elite"] and e["max_hp"] > 7.0 * 2.5 * m.run["spawn_params"]["hp"] and e["dmg"] > 4.0 * m.run["spawn_params"]["damage"]:
+				stronger += 1
+		check(arrivals >= 20 and arrivals <= 60 and stronger == arrivals,
+			"%s: two seconds above old cap add same-type pressure elites (%d/%d)" % [mode, stronger, arrivals])
+		var peak := 0
+		for i in 800:
+			m.step(0.05, Vector2.ZERO)
+			peak = maxi(peak, m.run["enemies"].size() + m.run["spawn_warnings"].size())
+		check(peak == 300, "%s: sustained pressure reaches but never passes 300 reservations (%d)" % [mode, peak])
+	m.set_mode("short")
+
+
 func test_bosses(m) -> void:
 	var seen := {}
 	for s in 36:
@@ -42,7 +175,7 @@ func test_bosses(m) -> void:
 		var base_hp: float = e["max_hp"]
 		var base_dmg: float = e["dmg"]
 		e = setup_boss(m, id, 2)
-		check(is_equal_approx(e["max_hp"], 1.5 * base_hp) and is_equal_approx(e["dmg"], 1.5 * base_dmg),
+		check(is_equal_approx(e["max_hp"], 1.04 * base_hp) and is_equal_approx(e["dmg"], 1.5 * base_dmg),
 			id + ": health and damage scale with Peligro")
 		e = setup_boss(m, id)
 		m.run["enemies"] = [e]
@@ -126,29 +259,25 @@ func test_boss_balance(m, id: String) -> void:
 	var e := setup_boss(m, id, 0, false)
 	m.combat_rng.seed = 551
 	m.run["level"] = 10
-	m.run["bonus"]["dmg"] = 0.25
-	m.run["bonus"]["hp"] = 20.0
-	m.run["bonus"]["armor"] = 23.0
-	m.run["bonus"]["regen"] = 1.6
+	equip_reference(m)
+	m.run["bonus"]["hp"] += 20.0
+	m.run["bonus"]["armor"] += 30.0
+	m.run["bonus"]["regen"] += 5.0
+	m.run["bonus"]["lifesteal"] = 0.17
 	m.run["p"]["hp"] = m.max_hp()
-	for wid in ["machete_adobo", "trompo_giratorio", "pinas", "dardos_cilantro", "escopeta_tortillas"]:
-		var w: Dictionary = Data.WEAPONS[wid]
-		m.run["offers"] = [m.make_offer("weapon", w, 0, 2 if wid in ["pinas", "machete_adobo"] else 1)]
-		m.buy(0)
-	m.recycle(0) # Remove the starter; retain the original five-weapon balance build.
 	var seconds := 0.0
-	while seconds < 45.0 and m.state == "wave" and e["hp"] > 0:
+	while seconds < 120.0 and m.state == "wave" and e["hp"] > 0:
 		var p: Vector2 = m.run["p"]["pos"]
 		var pos: Vector2 = e["pos"]
 		var toward := p.direction_to(pos)
 		var sign_orbit := 1.0
 		if not Data.ARENA_RECT.grow(-Data.ARENA_PLAYER_MARGIN - 66.0).has_point(p + toward.orthogonal() * 66.0):
 			sign_orbit = -1.0
-		var dir := toward.orthogonal() * sign_orbit if p.distance_to(pos) < 111.0 else toward
+		var dir := toward.orthogonal() * sign_orbit if p.distance_to(pos) < 65.0 else toward
 		m.step(0.025, dir)
 		seconds += 0.025
-	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 18.0 and seconds <= 45.0,
-		"%s: level 10 with five weapons wins (%.2fs, boss %.1f PS, player %.1f PS)" % [id, seconds, e["hp"], m.run["p"]["hp"]])
+	check(e["hp"] <= 0 and m.run["p"]["hp"] > 0 and seconds >= 25.0 and seconds <= 120.0,
+		"%s: endgame build with defensive investment wins (%.2fs, boss %.1f PS, player %.1f PS)" % [id, seconds, e["hp"], m.run["p"]["hp"]])
 	seed(860)
 	e = setup_boss(m, id)
 	m.run["enemies"] = [e]
@@ -256,14 +385,14 @@ func test_normal_variants(m) -> void:
 		m.spawn_enemy("spitter", "", p["pos"] + Vector2(275, 0))
 		var e: Dictionary = m.run["enemies"].back()
 		m.step(0.5, Vector2.ZERO)
-		var approached: bool = is_equal_approx(e["pos"].distance_to(p["pos"]), 247.5)
+		var approached: bool = is_equal_approx(e["pos"].distance_to(p["pos"]), 275.0 - 0.5 * 55.0 * 1.04)
 		m.step(0.5, Vector2.ZERO)
 		var bullets: Array = m.run["enemy_bullets"]
 		for i in 21:
 			m.step(0.1, Vector2.ZERO)
 		cadence_ok = approached and is_equal_approx(e["pos"].distance_to(p["pos"]), 230.0) and bullets.is_empty()
 		m.step(0.12, Vector2.ZERO)
-		var damage := 4.0 * 1.12 * 1.25 * 1.5
+		var damage := 4.0 * (1.12 + 0.45 / 7.0) * 1.25 * 1.5
 		cadence_ok = (cadence_ok and bullets.size() == 1 and bullets[0]["vel"].is_equal_approx(Vector2(-150, 0))
 			and is_equal_approx(bullets[0]["dmg"], damage))
 		for i in 22:
@@ -447,7 +576,7 @@ func test_charger(m) -> bool:
 	var ok: bool = e["pos"] == origin and p["hp"] == hp
 	p["pos"] = center + Vector2(0, 15)
 	m.step(0.56, Vector2.ZERO)
-	var finish := origin + Vector2(308, 0)
+	var finish := origin + Vector2(308.0 * 1.08, 0)
 	ok = ok and e["pos"].is_equal_approx(finish) and is_equal_approx(p["hp"], hp - e["dmg"])
 	p["pos"] = finish
 	p["inv"] = 0.0
@@ -455,7 +584,7 @@ func test_charger(m) -> bool:
 	ok = ok and e["pos"].is_equal_approx(finish) and is_equal_approx(p["hp"], hp - e["dmg"])
 	p["pos"] = finish + Vector2(260, 0)
 	m.step(0.5, Vector2.ZERO)
-	ok = ok and is_equal_approx(e["pos"].x, finish.x + 31.0)
+	ok = ok and is_equal_approx(e["pos"].x, finish.x + 31.0 * 1.08)
 	m.step(1.45, Vector2.ZERO) # 4 seconds from lock; another telegraph may begin.
 	var second_origin: Vector2 = e["pos"]
 	m.step(0.79, Vector2.ZERO)
@@ -519,10 +648,10 @@ func test_summoner(m) -> bool:
 	m.step(0.01, Vector2.ZERO)
 	ok = ok and m.run["enemies"].size() == 6 and m.run["enemies"].all(func(child): return child.get("owner_id") == e["id"])
 	m.spawn_enemy("summoner", "", center)
-	for i in (Data.TIMED_ROUND_ENEMY_CAP - m.run["enemies"].size()):
+	for i in (Data.ENEMY_HARD_CAP - m.run["enemies"].size()):
 		m.spawn_enemy("zombie", "", center)
 	m.step(7.0, Vector2.ZERO)
-	return ok and pending.is_empty() and m.run["enemies"].size() == Data.TIMED_ROUND_ENEMY_CAP
+	return ok and pending.is_empty() and m.run["enemies"].size() == Data.ENEMY_HARD_CAP
 
 
 func test_s41(m) -> void:
@@ -666,6 +795,7 @@ func _initialize() -> void:
 	await test_a2_options(m)
 	test_a2_music(m)
 	await test_screen_audio(m)
+	test_director_balance(m)
 	await test_bosses(m)
 	test_normal_variants(m)
 	test_t26(m)
@@ -845,6 +975,7 @@ func _initialize() -> void:
 	test_s41(m)
 	await test_t28(m)
 	test_weapon_audio(m)
+	test_reference_roles(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
@@ -857,8 +988,8 @@ func test_t28(m) -> void:
 	m.run["wave"] = 9
 	m.start_wave()
 	m.spawn_enemy("zombie")
-	check(is_equal_approx(m.run["enemies"].back()["hp"], 31.44) and is_inf(m.run["time_left"]),
-		"T28 preserve: default round ten keeps zombie HP and is untimed")
+	check(is_equal_approx(m.run["enemies"].back()["hp"], 100.608) and is_inf(m.run["time_left"]),
+		"T28: default round ten uses late zombie HP and stays untimed")
 	if not m.has_method("set_mode"):
 		check(false, "T28: standard schedules distinct untimed bosses, midpoint escorts and final-only victory")
 	else:
@@ -882,7 +1013,7 @@ func test_t28(m) -> void:
 		var rail: Rect2 = m.hud_bounds(&"rail", Vector2(1920, 1080))
 		check(is_inf(m.run["time_left"]) and first["boss_id"] != final["boss_id"]
 			and m.run["spawn_warnings"].size() == 7, "T28: round twenty has a distinct untimed boss without extra escorts")
-		check(is_equal_approx(hp, 2.87), "T28: round twenty stretches the legacy health curve with a mild final bonus")
+		check(is_equal_approx(hp, 9.184), "T28: round twenty preserves the stretched curve and applies late scaling")
 		m.audit_hud_text = true
 		await process_frame
 		await process_frame
@@ -1271,12 +1402,24 @@ func test_weapon_audio(m) -> void:
 	stop_sfx(m)
 	m.sfx_last_ms.clear()
 	var protected := ["click", "hurt", "wave_start", "boss"]
+	var original_streams := {}
 	for cue in protected:
+		# The stress loop uses simulated milliseconds. Prevent real-time sample
+		# completion in the mixer from looking like a stolen protected slot.
+		original_streams[cue] = m.sfx[cue]
+		var loop := AudioStreamWAV.new()
+		var samples := PackedByteArray()
+		samples.resize(512)
+		loop.data = samples
+		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		loop.loop_end = samples.size()
+		m.sfx[cue] = loop
 		m.play_sfx(cue)
 	m.run["weapons"] = []
 	for id in ["cuchillo", "trompo_giratorio", "sarten", "shuriken_azucar", "pistola_queso", "escopeta_tortillas"]:
 		m.run["weapons"].append(m.weapon_slot(id, 1, 0.0))
 	enemy["hp"] = 100000.0
+	seed(41) # Isolate projectile spread from earlier balance replays.
 	var budget_ok := true
 	var peak := 0
 	for i in 180:
@@ -1301,9 +1444,10 @@ func test_weapon_audio(m) -> void:
 			budget_ok = budget_ok and active[cue] <= (1 if cue in ["thrust_light", "throw_light", "shoot"] else 2)
 		budget_ok = budget_ok and active.get("hit", 0) + active.get("impact_crit", 0) <= 2
 		peak = maxi(peak, combat)
-	check(budget_ok and peak == 8, "three seconds at six weapons saturates at eight combat voices without stealing UI")
-	for player in m.sfx_pool:
-		player.stop()
+	check(budget_ok and peak == 8, "three seconds at six weapons saturates at eight combat voices without stealing UI (peak=%d limits=%s)" % [peak, budget_ok])
+	stop_sfx(m)
+	for cue in protected:
+		m.sfx[cue] = original_streams[cue]
 	m.sfx_last_ms.clear()
 
 
@@ -1783,20 +1927,21 @@ func test_timed_enemy_cap(m) -> void:
 	m.run["weapons"] = []
 	m.run["p"]["inv"] = 100.0
 	var pos := Data.ARENA_RECT.get_center() + Vector2(300, 0)
-	for i in 118:
+	for i in 298:
 		m.spawn_enemy("zombie", "", pos)
 	m.spawn_enemy("zombie", "", pos, true)
 	m.run["spawn_slots"] = 2
 	m.run["swarm_pending"] = true
 	m.run["spawn_t"] = 0.01
 	m.step(1.51, Vector2.ZERO)  # scheduled spawns and the early horde both run
-	var capped: bool = m.run["enemies"].size() + m.run["spawn_warnings"].size() == 120
+	var capped: bool = m.enemy_reservations() == 300
 	var spawned: int = m.run["spawn_count"]
 	for i in 120:
 		m.step(0.05, Vector2.ZERO)
-	check(capped and m.run["enemies"].size() == 120 and m.run["spawn_warnings"].is_empty()
-		and m.run["spawn_count"] == spawned and m.run["spawn_slots"] == 0 and not m.run["swarm_pending"]
-		and not m.run["horde_pending"], "timed live cap includes warnings and discards scheduled and horde overflow")
+	var reinforced: Array = m.run["enemies"].filter(func(e): return e.get("reinforced", false))
+	check(capped and m.run["enemies"].size() == 300 and m.run["spawn_warnings"].is_empty()
+		and not reinforced.is_empty() and m.run["spawn_count"] == spawned and m.run["spawn_slots"] == 0 and not m.run["swarm_pending"]
+		and not m.run["horde_pending"], "hard cap includes warnings; scheduled and horde overflow reinforce live enemies")
 
 
 func test_textured_shop(m) -> void:
@@ -4091,7 +4236,10 @@ func test_level_balance(m) -> void:
 	var levels := []
 	var priorities := {"regen": 4.0, "armor": 2.0, "hp": 0.3, "dmg": 10.0, "atk_speed": 10.0}
 	for wave in range(1, Data.WAVES + 1):
-		for tick in ceili(Data.wave_time(wave) / 0.05) + 2:
+		if wave == Data.WAVES:
+			equip_reference(m) # This replay isolates the progression economy; final combat uses an endgame arsenal.
+		var replay_seconds := 120.0 if wave == Data.WAVES else Data.wave_time(wave)
+		for tick in ceili(replay_seconds / 0.05) + 2:
 			if m.state != "wave":
 				break
 			m.step(0.05, balance_direction(m))
@@ -4884,11 +5032,12 @@ func test_picante_rules(m) -> void:
 				cadence_ok = cadence_ok and m.run["enemies"].back()["elite"] == elite
 		for id in Data.BOSSES:
 			var boss := setup_boss(m, id, i, false)
-			var hp: float = Data.BOSSES[id]["hp"] * row[1] * row[6]
+			var boss_weight: float = {"boss": 1.0, "mariachi": 0.96, "luchador": 1.04}[id]
+			var hp: float = 39400.56 * boss_weight * (1.0 + 0.02 * i)
 			boss_ok = boss_ok and is_equal_approx(boss["max_hp"], hp) and is_equal_approx(boss["hp"], hp)
 	check(stats_ok, "six named Picante tiers have the exact increasing stats and preserve tiers 0–2")
 	check(cadence_ok, "elite starts and exact cadence match every Picante tier")
-	check(boss_ok, "all bosses receive the extra HP multiplier only at Picante 4–5")
+	check(boss_ok, "short boss HP uses a separate increasing Picante multiplier across all six levels")
 	m.new_run("pastor", "pinas", -1)
 	var lower: bool = m.run["danger"] == 0
 	m.new_run("pastor", "pinas", 99)
@@ -5363,7 +5512,7 @@ func test_large_arena(m) -> void:
 		m.run["weapons"] = []
 		for i in 4:
 			m.step(m.run["spawn_t"], Vector2.ZERO)
-		var expected := floori(4 * Data.spawn_params(1)["batch"] * Data.ARENA_SPAWN_BOOST)
+		var expected := 11
 		boosted = boosted and m.run["spawn_count"] == expected and is_equal_approx(
 			m.run["spawn_params"]["interval"], Data.spawn_params(1)["interval"] / Data.DANGER[danger]["count"])
 	check(boosted, "four timed batches reserve the boosted count at unchanged Peligro intervals")
@@ -5382,7 +5531,7 @@ func test_large_arena(m) -> void:
 	m.run["weapons"] = []
 	for i in 4:
 		m.step(m.run["spawn_t"], Vector2.ZERO)
-	check(m.run["spawn_count"] == 14, "boss round keeps two enemies per batch without the timed boost")
+	check(m.run["spawn_count"] == 10, "boss round dispatches a sustained trickle on top of six initial escorts")
 
 	m.new_run("pastor")
 	var chance: float = m.tamal_drop_chance
@@ -5443,7 +5592,7 @@ func test_arena_and_rounds(m) -> void:
 	var increasing := true
 	for wave in range(2, 11):
 		var current := Data.spawn_params(wave)
-		increasing = increasing and current.interval < prior.interval and current.batch >= prior.batch and current.damage > prior.damage
+		increasing = increasing and current.rate * current.escort_hp > prior.rate * prior.escort_hp and current.damage > prior.damage
 		prior = current
 	check(increasing, "round spawn rate and damage increase monotonically")
 	var counts := []
@@ -5462,11 +5611,13 @@ func test_arena_and_rounds(m) -> void:
 		if wave in [3, 6, 9]:
 			var params := Data.spawn_params(wave)
 			var batches := 1 + floori(1.0 / params["interval"])
-			var expected: int = params["horde"] + floori(batches * params["batch"] * Data.ARENA_SPAWN_BOOST)
+			var expected: int = params["horde"] + floori(batches * params["rate"] * params["interval"])
 			check(not m.run["horde_pending"] and early + m.run["spawn_slots"] == expected,
 				"round %d spends its early horde budget (%d spawned, %d waiting on swarm)" % [wave, early, m.run["spawn_slots"]])
 		else:
-			var expected := 8 if wave == 10 else floori(2 * Data.spawn_params(wave)["batch"] * Data.ARENA_SPAWN_BOOST)
+			var params := Data.spawn_params(wave)
+			var batches := 1 + floori(1.5 / params["interval"])
+			var expected := floori(batches * params["rate"] * params["interval"] + 0.000001)
 			var pending_group_slots := 2 if wave >= 3 else 0
 			check(early >= expected - pending_group_slots and early <= expected,
 				"round %d has no early horde (%d spawned)" % [wave, early])
@@ -5489,11 +5640,11 @@ func test_arena_and_rounds(m) -> void:
 		counts.append(m.next_id - first)
 	var first_wave := Data.spawn_params(1)
 	var batches := 1 + floori((Data.WAVE_TIME - 0.5) / first_wave["interval"])
-	var first_budget := floori(batches * first_wave["batch"] * Data.ARENA_SPAWN_BOOST)
-	check(counts[0] == mini(first_budget, Data.TIMED_ROUND_ENEMY_CAP) and boss_live == Data.BOSS_ROUND_ENEMY_CAP,
-		"round 1 capped spawn budget vs round 10 live cap (%d): %s" % [boss_live, counts])
+	var first_budget := floori(batches * 2.75)
+	check(counts[0] == first_budget and boss_live > 70 and boss_live <= 300,
+		"round 1 spends its full original budget; round 10 exceeds its old ceiling (%d): %s" % [boss_live, counts])
 
-	# The untimed boss round stops adding regular enemies once the live count reaches the cap.
+	# The untimed boss round converts tickets above its old cap into elite escorts.
 	m.new_run("pastor")
 	m.run["wave"] = Data.WAVES - 1
 	m.start_wave()
@@ -5507,7 +5658,7 @@ func test_arena_and_rounds(m) -> void:
 			e["t"] = e["t"].duplicate()
 			e["t"]["speed"] = 0.0
 			e["ai"]["summon_at"] = INF
-	while m.run["enemies"].size() + m.run["spawn_warnings"].size() < Data.BOSS_ROUND_ENEMY_CAP:
+	while m.run["enemies"].size() + m.run["spawn_warnings"].size() < 70:
 		m.spawn_enemy("zombie", "", Data.ARENA_RECT.get_center() + Vector2(300, 0))
 	for e in m.run["enemies"]:
 		e["t"] = e["t"].duplicate()
@@ -5517,8 +5668,10 @@ func test_arena_and_rounds(m) -> void:
 	var capped: int = m.run["enemies"].size()
 	for i in 400:
 		m.step(0.05, Vector2.ZERO)
-	check(capped == Data.BOSS_ROUND_ENEMY_CAP and m.run["enemies"].size() == capped and m.run["spawn_warnings"].is_empty(),
-		"boss round stops spawning at the live-enemy cap (%d -> %d)" % [capped, m.run["enemies"].size()])
+	var bosses: Array = m.run["enemies"].filter(func(e): return e.has("ai"))
+	var pressure_elites: Array = m.run["enemies"].filter(func(e): return e["elite"])
+	check(capped >= 70 and bosses.size() == 1 and pressure_elites.size() >= 60 and m.run["enemies"].size() > capped,
+		"boss round adds pressure elites without kills (%d -> %d)" % [capped, m.run["enemies"].size()])
 
 	# Coin pickups are silent; frequent effects are rate-limited and quieter than the music.
 	m.new_run("pastor")

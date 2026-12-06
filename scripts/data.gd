@@ -57,8 +57,16 @@ const ARENA_SPAWN_WARNING := 0.6
 const ARENA_SPAWN_BOOST := 2.75
 const CAMERA_ZOOM := 1.0
 const ENTITY_VISUAL_SCALE := 1.2
-const BOSS_ROUND_ENEMY_CAP := 70
-const TIMED_ROUND_ENEMY_CAP := 120
+# Soft caps trigger same-type elites; reservations (live + warnings) share a hard ceiling.
+const BOSS_ROUND_SOFT_CAP := 70
+const TIMED_ROUND_SOFT_CAP := 120
+const ENEMY_HARD_CAP := 300
+const PRESSURE_ELITE_HP := 1.8
+const PRESSURE_ELITE_DAMAGE := 1.35
+# At full capacity reinforce an existing foe once, then restore a bounded amount.
+const SATURATION_HP := 1.25
+const SATURATION_DAMAGE := 1.2
+const SATURATION_RESTORE := 0.15
 const MODES := {"short": 10, "standard": 20}
 const WAVES := MODES["short"] # Legacy alias used by short-mode callers.
 const BASE_HP := 50
@@ -71,17 +79,17 @@ const TAMAL_CAP := 3
 
 const DANGER := [
 	{"name": "Suave", "hp": 1.0, "damage": 1.0, "count": 1.0, "elites": false, "prop_mult": 1.0, "heal_mult": 1.0,
-		"desc": "Reglas base: sobrevive diez rondas sin bonificaciones para los zombis.\nObjetos del mapa: ×1\nCuración: tamales ×1"},
+		"desc": "Reglas base: los zombis no reciben bonificación de Picante.\nObjetos del mapa: ×1\nCuración: tamales ×1"},
 	{"name": "Jalapeño", "hp": 1.25, "damage": 1.25, "count": 1.2, "elites": false, "prop_mult": 0.85, "heal_mult": 1.0,
 		"desc": "+25 % de vida y daño de enemigos.\n+20 % en la cantidad de enemigos.\nObjetos del mapa: ×0,85\nCuración: tamales ×1"},
 	{"name": "Serrano", "hp": 1.5, "damage": 1.5, "count": 1.4, "elites": true, "prop_mult": 0.7, "heal_mult": 1.0,
 		"desc": "+50 % de vida y daño de enemigos.\n+40 % en la cantidad de enemigos.\nZombis élite desde la ronda 3.\nObjetos del mapa: ×0,7\nCuración: tamales ×1"},
 	{"name": "De árbol", "hp": 1.75, "damage": 1.75, "count": 1.6, "elites": true, "elite_every": 8, "prop_mult": 0.5, "heal_mult": 1.0,
 		"desc": "+75 % de vida y daño de enemigos.\n+60 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 8 apariciones.\nObjetos del mapa: ×0,5\nCuración: tamales ×1"},
-	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "boss_hp": 1.2, "mid_boss_escorts": 3, "prop_mult": 0.0, "heal_mult": 0.5,
-		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefes: +20 % de vida adicional.\nObjetos del mapa: ×0\nCuración: tamales ×0,5"},
-	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "boss_hp": 1.5, "mid_boss_escorts": 5, "prop_mult": 0.0, "heal_mult": 0.0,
-		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefes: +50 % de vida adicional.\nSin tamales ni objetos del mapa."},
+	{"name": "Habanero", "hp": 2.0, "damage": 2.0, "count": 1.8, "elites": true, "elite_every": 6, "mid_boss_escorts": 3, "prop_mult": 0.0, "heal_mult": 0.5,
+		"desc": "+100 % de vida y daño de enemigos.\n+80 % en la cantidad de enemigos.\nZombis élite desde la ronda 3, cada 6 apariciones.\nJefe intermedio: 3 escoltas extra.\nObjetos del mapa: ×0\nCuración: tamales ×0,5"},
+	{"name": "Reaper", "hp": 2.5, "damage": 2.25, "count": 2.0, "elites": true, "elite_every": 4, "elite_first_wave": 2, "mid_boss_escorts": 5, "prop_mult": 0.0, "heal_mult": 0.0,
+		"desc": "+150 % de vida y +125 % de daño.\n+100 % en la cantidad de enemigos.\nZombis élite desde la ronda 2, cada 4 apariciones.\nJefe intermedio: 5 escoltas extra.\nSin tamales ni objetos del mapa."},
 ]
 const ELITE := {"first_wave": 3, "every": 10, "hp": 2.5, "damage": 1.5,
 	"size": 1.35, "coins": 2, "xp": 2, "tint": Color("e99bfd")}
@@ -100,7 +108,27 @@ static func pick_variant(count: int, previous: int, roll: float) -> int:
 	return index + 1 if index >= previous else index
 
 const WAVE_TIME := 60.0
-const SPAWN_PACE := 1.4   # spawn interval multiplier that keeps 60 s rounds from tripling the enemy count (not applied to the boss round)
+const SPAWN_PACE := 1.4   # Preserves the early dispatch rhythm.
+const SPAWN_START := 0.5
+const HORDE_AT := 1.5
+const HORDE_PAUSE := 1.9
+const LATE_BALANCE_START := 3 # Rounds 1–3 retain the previous rate and stats.
+const LATE_SPAWN_GAIN := 0.28
+const LATE_HP_GAIN := 2.2
+const LATE_DAMAGE_GAIN := 0.45
+const LATE_SPEED_GAIN := 0.28
+# Spend boss pressure on fewer, tougher escorts, not full timed-wave density.
+const BOSS_TRICKLE_SHARE := 0.4
+const BOSS_TRICKLE_HP := 1.0 / BOSS_TRICKLE_SHARE
+# Cumulative extra picks by Picante, after round 3. The last two can appear
+# one equivalent round earlier; the normal pool and per-type live limits remain.
+const DANGER_MIX := [
+	{"type": "runner", "first_curve": 2},
+	{"type": "spitter", "first_curve": 4},
+	{"type": "armored", "first_curve": 5},
+	{"type": "charger", "first_curve": 4},
+	{"type": "summoner", "first_curve": 6},
+]
 
 # Every round lasts one minute, except the boss round, which ends only when the boss dies.
 static func wave_time(_n: int) -> float:
@@ -118,15 +146,26 @@ static func curve_round(n: int, total: int) -> float:
 	return float(clampi(n, 1, WAVES)) if total == WAVES else 1.0 + (WAVES - 1) * round_progress(n, total)
 
 
-# First batch at 0.5 s. The arena boost applies to timed batches in main.gd;
-# the boss round keeps its base batch size. Hordes add a one-time burst.
-static func spawn_params(n: int, total: int = WAVES) -> Dictionary:
+static func late_balance_progress(n: int, total: int) -> float:
+	return clampf((n - LATE_BALANCE_START) / float(total - LATE_BALANCE_START), 0.0, 1.0)
+
+
+static func wave_health_scale(n: int, total: int) -> float:
+	# Stretch the original curve; retain the quadratic standard-mode bonus.
+	var standard_hp := 0.0 if total == WAVES else 0.25 * pow(round_progress(n, total), 2)
+	return (1.0 + (curve_round(n, total) - 1) * 0.18 + standard_hp) * (1.0 + LATE_HP_GAIN * late_balance_progress(n, total))
+
+
+static func enemy_round_health(enemy: Dictionary, wave_hp: float, late: float) -> float:
+	# Role adjustments grow linearly from zero after onboarding, before Picante or elite modifiers.
+	return maxf(1.0, enemy["hp"] * wave_hp + enemy.get("late_hp_delta", 0.0) * late)
+
+
+# Slots per combat second, dispatched in packets; hordes add a one-time burst.
+static func spawn_params(n: int, total: int = WAVES, danger: int = 0) -> Dictionary:
 	var curve := curve_round(n, total)
 	var round_index := roundi(curve)
 	var horde_rounds := [3, 6, 9] if total == WAVES else [5, 12, 18]
-	# Stretch the original 1 + 0.18 * (round - 1) curve over the active total;
-	# standard adds up to 0.25 HP multiplier quadratically near the finale.
-	var late_hp := 0.0 if total == WAVES else 0.25 * pow(round_progress(n, total), 2)
 	var mix := ["zombie"] if round_index == 1 else (
 		["zombie", "zombie", "runner"] if round_index == 2 else (
 		["zombie", "runner", "runner"] if round_index == 3 else ["zombie", "zombie", "runner", "runner", "bloater"]))
@@ -139,14 +178,59 @@ static func spawn_params(n: int, total: int = WAVES) -> Dictionary:
 	for type in ENEMIES:
 		if round_index >= ENEMIES[type].get("first_wave", INF):
 			mix.append(type)
+	if n > LATE_BALANCE_START:
+		for index in danger:
+			var extra: Dictionary = DANGER_MIX[index]
+			if round_index >= extra["first_curve"]:
+				mix.append(extra["type"])
+	var late := late_balance_progress(n, total)
+	var rules: Dictionary = DANGER[danger]
+	var interval: float = (0.84 - (curve - 1) * 0.038) * SPAWN_PACE / rules["count"]
+	var batch := 2 if round_index >= 5 else 1
+	var rate := batch * ARENA_SPAWN_BOOST / interval * (1.0 + LATE_SPAWN_GAIN * late)
+	var boss := wave_untimed(n, total)
+	if boss:
+		rate *= BOSS_TRICKLE_SHARE
+		interval = 1.0 / rate
 	return {
-		"interval": (0.84 - (curve - 1) * 0.038) * (1.0 if wave_untimed(n, total) else SPAWN_PACE),
-		"batch": 2 if round_index >= 5 else 1,
-		"horde": round_index + 3 if n in horde_rounds else 0,
-		"hp": 1.0 + (curve - 1) * 0.18 + late_hp,
-		"damage": 1.0 + (curve - 1) * 0.04,
+		"interval": interval,
+		"rate": rate,
+		"escort_hp": BOSS_TRICKLE_HP if boss else 1.0,
+		"horde": roundi((round_index + 3) * rules["count"]) if n in horde_rounds else 0,
+		"hp": wave_health_scale(n, total),
+		"late": late,
+		"damage": (1.0 + (curve - 1) * 0.04 + LATE_DAMAGE_GAIN * late) * rules["damage"],
+		"boss_damage": (1.0 + (curve - 1) * 0.04) * rules["damage"],
+		"speed": 1.0 + LATE_SPEED_GAIN * late,
 		"mix": mix,
 	}
+
+
+# Boss HP = max(expected sustained DPS × target seconds, heavy-enemy HP floor)
+# × Picante × boss identity. The floor anchors the boss to a non-elite Suave
+# Hinchado at the same round; 102× lies between the model's advanced and heavy
+# enemy ratios (~65× and ~128×), without stacking a second danger multiplier.
+const BOSS_HEAVY_HP_RATIO := 102.0
+
+# Interpolate the expected build from 35% at the start to ~1295 (six tier IVs)
+# at round 10, then +12% by round 20 for extra items/upgrades.
+const BOSS_REFERENCE_DPS := 1295.0
+const BOSS_START_DPS_SHARE := 0.35
+const BOSS_STANDARD_DPS_GAIN := 0.12
+const BOSS_TARGET_SECONDS := {"short": 30.0, "mid": 26.0, "standard": 44.0}
+const BOSS_DANGER_HP := [1.0, 1.02, 1.04, 1.06, 1.08, 1.10]
+const BOSS_IDENTITY_HP := {"boss": 1.0, "mariachi": 0.96, "luchador": 1.04}
+
+
+static func boss_health(id: String, wave: int, total: int, danger: int) -> float:
+	var short_final: int = MODES["short"]
+	var share := lerpf(BOSS_START_DPS_SHARE, 1.0, round_progress(mini(wave, short_final), short_final))
+	if wave > short_final:
+		share += BOSS_STANDARD_DPS_GAIN * (wave - short_final) / float(MODES["standard"] - short_final)
+	var stage := "short" if total == short_final else ("mid" if wave < total else "standard")
+	var heavy_hp := enemy_round_health(ENEMIES["bloater"], wave_health_scale(wave, total), late_balance_progress(wave, total))
+	var base_hp := maxf(BOSS_REFERENCE_DPS * share * BOSS_TARGET_SECONDS[stage], heavy_hp * BOSS_HEAVY_HP_RATIO)
+	return base_hp * BOSS_DANGER_HP[danger] * BOSS_IDENTITY_HP[id]
 
 
 const MENU_CARD_PERIOD := 30.0
@@ -255,16 +339,16 @@ const PROPS := {
 
 const ENEMIES := {
 	"zombie": {"name": "Zombi", "hp": 12.0, "speed": 70.0, "dmg": 5, "size": 16.0, "coin": 1, "xp": 1},
-	"runner": {"name": "Corredor", "hp": 7.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
-	"bloater": {"name": "Hinchado", "hp": 45.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
-	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
+	"runner": {"name": "Corredor", "hp": 7.0, "late_hp_delta": -12.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
+	"bloater": {"name": "Hinchado", "hp": 45.0, "late_hp_delta": 9.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
+	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "late_hp_delta": 28.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
 	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 55.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
 		"shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
 	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
 		"group_size": 3, "group_offset": 20.0},
 	"looter": {"name": "Zombi Costalero", "hp": 18.0, "speed": 120.0, "dmg": 0, "size": 15.0, "coin": 8, "xp": 3,
 		"max_alive": 1, "first_wave": 3, "flee_range": 700.0, "escape_time": 14.0, "wander_speed": 35.0, "walk_fps": 10.0},
-	"charger": {"name": "Zombi Embestidor", "hp": 32.0, "speed": 62.0, "dmg": 11, "size": 20.0, "coin": 2, "xp": 2,
+	"charger": {"name": "Zombi Embestidor", "hp": 32.0, "late_hp_delta": 20.0, "speed": 62.0, "dmg": 11, "size": 20.0, "coin": 2, "xp": 2,
 		"max_alive": 3, "first_wave": 5, "charge_range": 520.0, "telegraph": 0.8, "dash_speed": 560.0,
 		"dash_time": 0.55, "recover": 0.7, "cooldown": 4.0},
 	"summoner": {"name": "Zombi Invocador", "hp": 26.0, "speed": 52.0, "dmg": 4, "size": 17.0, "coin": 3, "xp": 3,
@@ -283,11 +367,11 @@ const EFFECTS_QUALITY := [
 ]
 
 const BOSSES := {
-	"boss": {"name": "Zombi Carnicero", "music": "music_boss_carnicero", "hp": 2020.0, "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
+	"boss": {"name": "Zombi Carnicero", "music": "music_boss_carnicero", "speed": 94.0, "dmg": 13, "size": 44.0, "coin": 40, "xp": 25,
 		"moves": ["charge", "cleaver"], "recover": 1.05, "summon_period": 8.0},
-	"mariachi": {"name": "Mariachi Zombi", "music": "music_boss_mariachi", "hp": 1880.0, "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
+	"mariachi": {"name": "Mariachi Zombi", "music": "music_boss_mariachi", "speed": 110.0, "dmg": 10, "size": 40.0, "coin": 40, "xp": 25,
 		"moves": ["radial", "spiral", "triple"], "recover": 0.9, "kite": 168.0},
-	"luchador": {"name": "Luchador Zombi", "music": "music_boss_luchador", "hp": 2090.0, "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
+	"luchador": {"name": "Luchador Zombi", "music": "music_boss_luchador", "speed": 85.0, "dmg": 12, "size": 43.0, "coin": 40, "xp": 25,
 		"moves": ["jump", "rush"], "recover": 1.20},
 }
 

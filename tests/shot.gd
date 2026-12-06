@@ -58,7 +58,7 @@ func _initialize() -> void:
 	var m = load("res://main.tscn").instantiate()
 	m.save_best = false
 	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args \
-			or "--weapon-classes" in args:
+			or "--weapon-classes" in args or "--density" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -596,18 +596,21 @@ func measure_density(m) -> void:
 	# This tight replay never yields audio frames; don't queue playback for it.
 	m.sfx = {}
 	for danger in [0, 5]:
-		var samples := sample_density(m, danger, [1, 5, 9] if danger == 0 else [5])
+		var started := Time.get_ticks_usec()
+		var samples := sample_density(m, danger, [1, 5, 9] if danger == 0 else [5, 9])
+		var elapsed := Time.get_ticks_usec() - started
+		print("DENSITY picante=%d replay_ms=%.1f mean_step_ms=%.3f" % [danger, elapsed / 1000.0, elapsed / (1000.0 * 600 * samples.size())])
 		for wave in samples:
 			var sample: Dictionary = samples[wave]
-			print("DENSITY picante=%d wave=%d at 10/20/30s: visible=%s warnings=%s visible_elites=%s accounted=%s cap=%d" %
-				[danger, wave, sample["active"], sample["warnings"], sample["elites"], sample["accounted"], Data.TIMED_ROUND_ENEMY_CAP])
+			print("DENSITY picante=%d wave=%d at 10/20/30s: visible=%s warnings=%s visible_elites=%s accounted=%s soft=%d hard=%d" %
+				[danger, wave, sample["active"], sample["warnings"], sample["elites"], sample["accounted"], Data.TIMED_ROUND_SOFT_CAP, Data.ENEMY_HARD_CAP])
 		m.new_run("pastor", "pinas", danger)
 		m.set_run_boss("boss")
 		m.run["wave"] = Data.WAVES - 1
 		m.start_wave()
 		var boss: Dictionary = m.run["spawn_warnings"][0]["enemy"]
-		print("DENSITY picante=%d boss=%s max_hp=%s boss_cap=%d" %
-			[danger, boss["t"]["name"], boss["max_hp"], Data.BOSS_ROUND_ENEMY_CAP])
+		print("DENSITY picante=%d boss=%s max_hp=%s soft=%d hard=%d" %
+			[danger, boss["t"]["name"], boss["max_hp"], Data.BOSS_ROUND_SOFT_CAP, Data.ENEMY_HARD_CAP])
 	m.sfx = sounds
 	m.settings["view"] = view
 
