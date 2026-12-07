@@ -2038,6 +2038,10 @@ func spitter_travel(e: Dictionary, to: Vector2, moving_time: float, travel: floa
 			return direction * travel
 		available *= 1.0 - approach / travel
 	var origin: Vector2 = e["pos"] + direction * minf(approach, travel)
+	if not e.get("spit_engaged", false):
+		# The first glob follows a short delay instead of a full cadence.
+		e["spit_engaged"] = true
+		elapsed = maxf(elapsed, to_windup - (Data.SPIT_FIRST_SHOT - Data.SPIT_WINDUP))
 	while available > 0.000001:
 		if windup <= 0.0:
 			var charge := minf(available, maxf(0.0, to_windup - elapsed))
@@ -3650,7 +3654,7 @@ class CurvedRibbonTitle extends Control:
 
 	func fit_hero_name(codes: PackedInt32Array, scale_by: Vector2) -> void:
 		var target := roundi(Data.UI_HERO_NAME_SHORT_POINTS * scale_by.x)
-		var minimum := roundi(target * (22.0 if caption == "El Taco al Pastor" else 24.0) / 30.0)
+		var minimum := roundi(target * 24.0 / 30.0)
 		var radius := Data.UI_CARD_SCROLL_RADIUS * Data.UI_HERO_NAME_SCALE * scale_by.x
 		var sag := -6.0 * scale_by.y
 		for candidate in range(target, 0, -1):

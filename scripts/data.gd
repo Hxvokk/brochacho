@@ -83,7 +83,9 @@ const ENTITY_VISUAL_SCALE := 1.2
 # Soft caps trigger same-type elites; reservations (live + warnings) share a hard ceiling.
 const BOSS_ROUND_SOFT_CAP := 70
 const BOSS_TRICKLE_MULT := 0.4
-const SPIT_WINDUP := 0.35
+const SPIT_WINDUP := 0.45
+# Seconds from first entering range to the first glob (windup included).
+const SPIT_FIRST_SHOT := 0.9
 const SPIT_DANGER_PERIOD_STEP := 0.10
 const SPIT_RADIUS := 17.6
 const SPIT_COLOR := Color("adff47")
@@ -265,7 +267,7 @@ static func boss_health(id: String, wave: int, total: int, danger: int) -> float
 const MENU_CARD_PERIOD := 30.0
 
 const CHARACTERS := [
-	{"id": "pastor", "card_title": "El Taco al Pastor", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
+	{"id": "pastor", "card_title": "El Taco", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
 	{"id": "burrito", "card_title": "El Burrito", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
 	{"id": "churro", "card_title": "El Churro", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
 	{"id": "elote", "card_title": "El Elote", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
@@ -371,8 +373,9 @@ const ENEMIES := {
 	"runner": {"name": "Corredor", "hp": 7.0, "late_hp_delta": -12.0, "speed": 115.0, "dmg": 4, "size": 14.0, "coin": 1, "xp": 1},
 	"bloater": {"name": "Hinchado", "hp": 45.0, "late_hp_delta": 9.0, "speed": 50.0, "dmg": 9, "size": 22.0, "coin": 3, "xp": 3},
 	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "late_hp_delta": 28.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
-	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 55.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
-		"shot_near": 165.0, "shot_range": 230.0, "shot_period": 2.4, "shot_speed": 150.0, "shot_damage": 1.5},
+	# Engages well inside the 960x540 camera half-extent so every glob starts on screen.
+	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 100.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
+		"shot_near": 380.0, "shot_range": 450.0, "shot_period": 2.4, "shot_speed": 240.0, "shot_damage": 1.5},
 	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
 		"group_size": 3, "group_offset": 20.0},
 	"looter": {"name": "Zombi Costalero", "hp": 18.0, "speed": 120.0, "dmg": 0, "size": 15.0, "coin": 8, "xp": 3,

@@ -791,15 +791,16 @@ func snap_spitters(m) -> void:
 	m.run["props"].clear()
 	m.run["prop_warnings"].clear()
 	var center: Vector2 = m.run["p"]["pos"]
-	m.spawn_enemy("spitter", "", center + Vector2(215, -72))
-	for i in 35:
+	# Both stand inside the 450 px range: one glob in flight, one throat mid-telegraph.
+	m.spawn_enemy("spitter", "", center + Vector2(410, -150))
+	for i in 60:
 		m.step(0.01, Vector2.ZERO)
-	m.spawn_enemy("spitter", "", center + Vector2(-205, -58))
-	for i in 227:
+	m.spawn_enemy("spitter", "", center + Vector2(-400, -120))
+	for i in 60:
 		m.step(0.01, Vector2.ZERO)
 	# Stage a third glob at impact, then move the player clear of the decal.
 	m.run["p"]["inv"] = 1.0
-	m.add_enemy_bullet(center + Vector2(0, 12), Vector2.UP, 150.0, 1.0, "spit")
+	m.add_enemy_bullet(center + Vector2(0, 12), Vector2.UP, 240.0, 1.0, "spit")
 	m.update_enemy_bullets(0.01)
 	m.run["p"]["inv"] = 0.0
 	m.run["p"]["pos"] += Vector2(32, 48)

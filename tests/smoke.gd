@@ -141,27 +141,31 @@ func test_playtest_combat(m) -> void:
 	for danger in Data.DANGER.size():
 		setup_normal_enemies(m, 4, danger)
 		var pp: Vector2 = m.run["p"]["pos"]
-		m.spawn_enemy("spitter", "", pp + Vector2(200, 0))
+		m.spawn_enemy("spitter", "", pp + Vector2(420, 0))
 		var e: Dictionary = m.run["enemies"][0]
 		var warning := false
-		var shot_at := 0.0
-		for i in 300:
+		var shots: Array[float] = []
+		for i in 400:
+			m.run["p"]["inv"] = 999.0
+			var before: float = e.get("spit_windup", 0.0)
 			m.step(0.01, Vector2.ZERO)
-			if not m.run["enemy_bullets"].is_empty():
-				shot_at = (i + 1) * 0.01
-				break
 			warning = warning or e.get("spit_windup", 0.0) > 0.0
-		check(warning and shot_at > 0.0, "spitter telegraphs then fires within 3 s at danger %d" % danger)
-		periods.append(shot_at)
-	var accelerating := periods[0] >= 2.2 and periods[0] <= 3.0
-	for i in range(1, periods.size()):
-		accelerating = accelerating and periods[i] < periods[i - 1]
-	check(accelerating, "spitter shot periods accelerate with danger: %s" % [periods])
+			if before > 0.0 and e.get("spit_windup", 0.0) <= 0.0:
+				shots.append((i + 1) * 0.01)
+				if shots.size() == 2:
+					break
+		check(warning and shots.size() == 2 and shots[0] >= 0.8 and shots[0] <= 1.0 + 0.011,
+			"spitter in range telegraphs then fires its first glob after 0.8-1.0 s at danger %d (%s)" % [danger, shots])
+		periods.append(shots[1] - shots[0] if shots.size() == 2 else 0.0)
+	var cadence_matches := true
+	for i in periods.size():
+		cadence_matches = cadence_matches and absf(periods[i] - (2.4 - 0.1 * i)) <= 0.011
+	check(cadence_matches, "spitter cadence is 2.4 s in Suave and 0.1 s faster per Picante: %s" % [periods])
 	setup_normal_enemies(m, 4)
 	var player: Vector2 = m.run["p"]["pos"]
 	m.spawn_enemy("spitter", "", player + Vector2(95, 0))
-	m.step(1.5, Vector2.ZERO)
-	check(is_equal_approx(m.run["enemies"][0]["pos"].distance_to(player), 165.0), "spitter retreats to the inner limit of its preferred range")
+	m.step(3.0, Vector2.ZERO)
+	check(is_equal_approx(m.run["enemies"][0]["pos"].distance_to(player), 380.0), "spitter retreats to the inner limit of its preferred range")
 	var data_script: Script = Data
 	var constants := data_script.get_script_constant_map()
 	check(is_equal_approx(constants.get("SPIT_RADIUS", 0.0), 17.6) and constants.get("SPIT_COLOR", Color.BLACK).g > 0.95,
@@ -462,7 +466,7 @@ func setup_normal_enemies(m, wave: int, danger := 0) -> void:
 func test_normal_variants(m) -> void:
 	var variants := {
 		"armored": ["Zombi Acorazado", 40.0, 45.0, 8, 19.0, 2, 2, 5],
-		"spitter": ["Zombi Escupidor", 14.0, 55.0, 4, 15.0, 1, 1, 4],
+		"spitter": ["Zombi Escupidor", 14.0, 100.0, 4, 15.0, 1, 1, 4],
 		"swarm": ["Zombi Enjambre", 4.0, 90.0, 3, 10.0, 1, 1, 3],
 	}
 	var art_loaded := true
@@ -506,18 +510,20 @@ func test_normal_variants(m) -> void:
 	var expires := false
 	if Data.ENEMIES.has("spitter"):
 		p["pos"].x = Data.ARENA_RECT.position.x + 100.0
-		m.spawn_enemy("spitter", "", p["pos"] + Vector2(275, 0))
+		m.spawn_enemy("spitter", "", p["pos"] + Vector2(540, 0))
 		var e: Dictionary = m.run["enemies"].back()
 		m.step(0.5, Vector2.ZERO)
-		var approached: bool = is_equal_approx(e["pos"].distance_to(p["pos"]), 275.0 - 0.5 * 55.0 * 1.04)
+		var approached: bool = is_equal_approx(e["pos"].distance_to(p["pos"]), 540.0 - 0.5 * 100.0 * 1.04)
 		m.step(0.5, Vector2.ZERO)
 		var bullets: Array = m.run["enemy_bullets"]
-		for i in 20:
+		cadence_ok = approached and is_equal_approx(e["pos"].distance_to(p["pos"]), 450.0) and bullets.is_empty()
+		# In range from 0.865 s: the windup starts at 1.315 s and the glob leaves at 1.765 s.
+		for i in 7:
 			m.step(0.1, Vector2.ZERO)
-		cadence_ok = approached and is_equal_approx(e["pos"].distance_to(p["pos"]), 230.0) and bullets.is_empty()
-		m.step(0.12, Vector2.ZERO)
+		cadence_ok = cadence_ok and bullets.is_empty() and e.get("spit_windup", 0.0) > 0.0
+		m.step(0.1, Vector2.ZERO)
 		var damage := 4.0 * (1.12 + 0.45 / 7.0) * 1.25 * 1.5
-		cadence_ok = (cadence_ok and bullets.size() == 1 and bullets[0]["vel"].is_equal_approx(Vector2(-150, 0))
+		cadence_ok = (cadence_ok and bullets.size() == 1 and bullets[0]["vel"].is_equal_approx(Vector2(-240, 0))
 			and is_equal_approx(bullets[0]["dmg"], damage))
 		for i in 21:
 			m.step(0.1, Vector2.ZERO)
@@ -532,13 +538,13 @@ func test_normal_variants(m) -> void:
 				m.step(0.1, Vector2.ZERO)
 			expires = bullets.is_empty() and is_equal_approx(p["hp"], hp - damage)
 			m.run["enemies"].append(e)
-			p["pos"] = e["pos"] + Vector2(-230, 0)
+			p["pos"] = e["pos"] + Vector2(-450, 0)
 			for i in Data.ENEMY_BULLET_CAP:
 				m.add_enemy_bullet(Data.ARENA_RECT.position + Vector2(5, 5), Vector2.RIGHT, 1.0, 1.0, "note")
 			for i in 25:
 				m.step(0.1, Vector2.ZERO)
 			capped = bullets.size() == Data.ENEMY_BULLET_CAP and bullets.all(func(b): return b["kind"] == "note")
-	check(cadence_ok, "spitter approaches to 230 px and fires one scaled 150 px/s shot per 2.3 s at danger 1")
+	check(cadence_ok, "spitter approaches to 450 px and fires one scaled 240 px/s shot 0.9 s later, then every 2.3 s at danger 1")
 	check(hit_once and expires and capped, "spitter shot hits once, expires at the edge on a miss and respects the cap")
 
 	setup_normal_enemies(m, 3)
@@ -1234,12 +1240,104 @@ func _initialize() -> void:
 	test_playtest_combat(m)
 	test_reference_roles(m)
 	await test_round_playtest(m)
+	# Reseeds the global RNG per trial, so it runs last.
+	test_spitter_engagement(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+# Real spawn band, real AI: one spitter at a time with an invulnerable observer.
+func spitter_trial(m, spawn_at := Vector2.INF, horizon := 12.0) -> Dictionary:
+	m.spawn_enemy("spitter", "", spawn_at)
+	var e: Dictionary = m.run["enemies"].back()
+	var t: Dictionary = e["t"]
+	var out := {"first_shot": INF, "shots": [], "beyond": 0, "offscreen": 0, "damage": 0.0}
+	var time := 0.0
+	var previous := 0.0
+	var screen := Rect2(Vector2.ZERO, Vector2(Data.W, Data.H))
+	while time < horizon and m.state == "wave":
+		m.run["p"]["inv"] = 999.0
+		var bullets: int = m.run["enemy_bullets"].size()
+		m.step(0.01, Vector2.ZERO)
+		time += 0.01
+		var windup: float = e.get("spit_windup", 0.0)
+		var distance: float = e["pos"].distance_to(m.run["p"]["pos"])
+		if previous <= 0.0 and windup > 0.0 and distance > t["shot_range"] + 0.5:
+			out["beyond"] += 1
+		if previous > 0.0 and windup <= 0.0:
+			out["shots"].append(time)
+			if m.run["enemy_bullets"].size() > bullets:
+				out["damage"] += m.run["enemy_bullets"].back()["dmg"]
+			if not screen.has_point(m.world_transform() * e["pos"]):
+				out["offscreen"] += 1
+			if out["first_shot"] == INF:
+				out["first_shot"] = time
+		previous = windup
+	out["dmg"] = e["dmg"]
+	m.run["enemies"].clear()
+	m.run["enemy_bullets"].clear()
+	return out
+
+
+func spitter_arena(m, danger := 0) -> void:
+	setup_normal_enemies(m, 4, danger)
+	m.run["props"].clear()
+	m.run["enemies"].clear()
+	m.run["spawn_warnings"].clear()
+	m.run["time_left"] = 999.0
+
+
+func test_spitter_engagement(m) -> void:
+	var t: Dictionary = Data.ENEMIES["spitter"]
+	var half := Vector2(Data.W, Data.H) * 0.5 / Data.CAMERA_ZOOM
+	check(t["shot_range"] >= 380.0 and t["shot_range"] <= 480.0 and t["shot_range"] + Data.SPIT_RADIUS < minf(half.x, half.y)
+		and t["shot_near"] < t["shot_range"], "spitter engages at 380-480 px, inside the %s camera half-extent" % half)
+	check(is_equal_approx(Data.SPIT_WINDUP, 0.45) and is_equal_approx(Data.SPIT_FIRST_SHOT, 0.9),
+		"spitter telegraph lasts 0.45 s and the first glob comes 0.9 s after entering range")
+	var previous_view: String = m.settings["view"]
+	m.settings["view"] = "follow"
+	var waits := 0.0
+	var worst := 0.0
+	var beyond := 0
+	var offscreen := 0
+	var trials := 12
+	for i in trials:
+		seed(7000 + i)
+		spitter_arena(m)
+		m.run["p"]["pos"] = Data.ARENA_RECT.get_center()
+		var r := spitter_trial(m)
+		waits += r["first_shot"]
+		worst = maxf(worst, r["first_shot"])
+		beyond += r["beyond"]
+		offscreen += r["offscreen"]
+	check(waits / trials <= 3.5 and worst < 7.0,
+		"Suave spitter fires %.2f s after a normal spawn on average (worst %.2f s) at a standing player" % [waits / trials, worst])
+	for corner in [Vector2(80, 80), Vector2(1920, 1420), Vector2(1000, 60)]:
+		seed(7100)
+		spitter_arena(m)
+		m.run["p"]["pos"] = corner
+		var r := spitter_trial(m, Vector2.INF, 8.0)
+		beyond += r["beyond"]
+		offscreen += r["offscreen"]
+	check(beyond == 0 and offscreen == 0,
+		"spitter never starts an attack beyond its range or from off screen (%d, %d)" % [beyond, offscreen])
+	for danger in Data.DANGER.size():
+		spitter_arena(m, danger)
+		var pp: Vector2 = m.run["p"]["pos"]
+		# Starts 0.5 s of wave-4 walking (104 px/s) outside the range.
+		var r := spitter_trial(m, pp + Vector2(450.0 + 104.0 * 0.5, 0), 26.0)
+		var shots: Array = r["shots"]
+		# Previous tuning: the same hit every 2.4 s minus 0.1 s per Picante.
+		var old_dps: float = r["dmg"] * 1.5 / (2.4 - 0.1 * danger)
+		var dps: float = r["damage"] * (shots.size() - 1) / shots.size() / (shots.back() - shots.front()) if shots.size() > 2 else 0.0
+		var delay: float = shots[0] - 0.5 if not shots.is_empty() else INF
+		check(shots.size() > 2 and absf(delay - 0.9) <= 0.02 and absf(dps / old_dps - 1.0) <= 0.10,
+			"Picante %d spitter: first glob %.2f s after entering range, steady %.2f DPS vs %.2f before" % [danger, delay, dps, old_dps])
+	m.settings["view"] = previous_view
+
 
 func test_round_playtest(m) -> void:
 	m.new_run("pastor")
@@ -1368,7 +1466,7 @@ func test_round_playtest(m) -> void:
 		check(valid, "%s: restrained cumulative rarity odds match 20000 seeded rolls at rounds 5 and 10" % odds.get_method())
 
 	var original := root.size
-	var titles := ["El Taco al Pastor", "El Burrito", "El Churro", "El Elote", "La Quesadilla"]
+	var titles := ["El Taco", "El Burrito", "El Churro", "El Elote", "La Quesadilla"]
 	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
 		root.size = target
 		m.show_character_select()
@@ -3333,7 +3431,7 @@ func test_menu_rotation() -> void:
 	m.stats.path = ""
 	m.bindings.path = ""
 	root.add_child(m)
-	var titles := ["El Taco al Pastor", "El Burrito", "El Churro", "El Elote", "La Quesadilla"]
+	var titles := ["El Taco", "El Burrito", "El Churro", "El Elote", "La Quesadilla"]
 	var period: float = Data.new().get_script().get_script_constant_map().get("MENU_CARD_PERIOD", 0.0)
 	check(period == 30.0 and m.has_method("advance_menu_card"), "menu cycles on a 30-second clock")
 	if not m.has_method("advance_menu_card"):
@@ -5420,7 +5518,7 @@ func test_card_scroll_titles(m) -> void:
 				glyph.at = original_at + Vector2(0, dy)
 				var offenders := text_overflows(m.screen_ui)
 				glyph.at = original_at
-				check(offenders.size() == 1 and "El Taco al Pastor" in offenders[0],
+				check(offenders.size() == 1 and "El Taco" in offenders[0],
 					"overflow audit flags a hero glyph outside the cream face but inside the card (dy=%d)" % dy)
 	root.size = original
 	m.show_menu()
@@ -5472,7 +5570,7 @@ func check_readable_card_title(m, title: Label, frame: TextureRect, portrait: Te
 	check(rotation_ok, "%s rotates glyphs by at most six degrees" % desc)
 	check(lines == expected, "%s breaks into %s (got %s at %d pt)" % [desc, expected, lines, points])
 	check(fits, "%s ink stays completely inside the cream ribbon" % desc)
-	var minimum := 22 if caption == "El Taco al Pastor" else (24 if caption == "La Quesadilla" else 28)
+	var minimum := 24 if caption == "La Quesadilla" else 28
 	var menu_scale := frame.size.x / 308.0 if view == "menu" else 1.0
 	check(points >= floori(minimum * menu_scale) and points <= ceili(30 * menu_scale),
 		"%s reaches its readable font range (%d pt)" % [desc, points])
