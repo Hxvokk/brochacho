@@ -23,20 +23,20 @@ Brochacho es un juego 2D de supervivencia por rondas con vista cenital, inspirad
 
 Las armas atacan solas. Con el apuntado manual (Opciones → Jugabilidad) apuntan al mouse. Las teclas se pueden reasignar en Opciones → Controles.
 
-## Ejecutar el juego
+## Descargar y jugar
 
-**Requisito:** [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/) (versión estándar, no .NET).
+1. Descarga **[Brochacho.exe](https://github.com/Hxvokk/brochacho/releases/latest/download/Brochacho.exe)** (Windows de 64 bits, 159 MB). Las versiones anteriores están en [Releases](https://github.com/Hxvokk/brochacho/releases).
+2. Ábrelo con doble clic. No necesita instalar nada.
 
-```bash
-git clone --branch ajustes-v3 --single-branch --depth 1 https://github.com/Hxvokk/brochacho.git
-cd brochacho
-godot --headless --path . --import   # solo la primera vez: importa los recursos
-godot --path .                       # abre el juego
-```
+El repositorio es privado: para descargar el archivo hay que haber iniciado sesión en GitHub con una cuenta que tenga acceso.
+
+Si Windows muestra «Windows protegió su PC» (el archivo no está firmado), pulsa **Más información** y después **Ejecutar de todos modos**.
 
 Al iniciar, pulsa una tecla o haz clic. **Jugar** pide el modo (10 o 20 rondas) y después el personaje, el arma inicial y el picante.
 
-## Ejecutable de Windows
+En macOS o Linux el juego se ejecuta desde el código con [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/): `git clone --branch ajustes-v3 --single-branch --depth 1 https://github.com/Hxvokk/brochacho.git`, luego `godot --headless --path . --import` (solo la primera vez) y `godot --path .`.
+
+## Exportar el ejecutable de Windows
 
 Se exporta con el preset incluido (`export_presets.cfg`). Requiere las plantillas de exportación de Godot 4.7.2 (Editor → Administrar plantillas de exportación). Para ponerle el icono (`assets/icon.ico`) hace falta además [rcedit](https://github.com/electron/rcedit/releases) configurado en Editor Settings → Export → Windows → Rcedit.
 
@@ -44,7 +44,7 @@ Se exporta con el preset incluido (`export_presets.cfg`). Requiere las plantilla
 godot --headless --path . --export-release Windows build/Brochacho.exe
 ```
 
-El resultado es un solo archivo para Windows de 64 bits que se abre sin instalar nada. En macOS se ejecuta desde el código con Godot.
+El resultado es `build/Brochacho.exe`.
 
 ## Pruebas
 
