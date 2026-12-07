@@ -20,11 +20,19 @@ const AIM_MODES := ["auto", "manual"]
 const AIM_LABELS := ["Automático", "Manual (mouse)"]
 const ARENA_BORDER := 10.0
 
-var state := "menu"          # menu | select_* | wave | shop | over
+var state := "menu":         # menu | select_* | wave | shop | over
+	set(value):
+		state = value
+		if state != "wave" and not run.is_empty():
+			run["hitstop"] = 0.0
 var selected_character := ""
 var selected_weapon := ""
 var selected_danger := 0
-var paused := false
+var paused := false:
+	set(value):
+		paused = value
+		if paused and not run.is_empty():
+			run["hitstop"] = 0.0
 var won := false
 var best := 0
 var save_best := true     # tests turn this off
@@ -876,6 +884,7 @@ func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 		"weapons": [weapon_slot(starter, 1, price_of(Data.WEAPONS[starter]["price"], 1))],
 		"enemies": [], "props": [], "bullets": [], "enemy_bullets": [], "shockwaves": [], "drops": [], "fx": [], "floaters": [],
 		"particles": [], "shake": 0.0, "aim": 0.0, "visual_t": 0.0,
+		"hitstop_ready_at": 0.0,
 		"offers": [], "items": {}, "item_perks": {}, "coin_carry": 0.0, "rerolls": 0, "msg": "",
 	}
 	recompute_weapon_classes()
@@ -1258,13 +1267,11 @@ func damage_enemy(e: Dictionary, dmg: float, kb: Vector2, crit := false, contact
 	stats.add("damage_dealt", minf(dmg, e["hp"]))
 	e["hp"] -= dmg
 	var boss: bool = e["type"] == "boss"
-	var impact := 0.0
-	if boss and e["hp"] <= 0.0:
-		impact = Data.HITSTOP_BOSS_DEATH
-	elif crit and (boss or e["elite"]):
-		impact = Data.HITSTOP_CRIT
-	if impact > 0.0 and state == "wave" and not paused:
-		run["hitstop"] = minf(0.06, run["hitstop"] + impact)
+	if boss and e["hp"] <= 0.0 and state == "wave" and not paused:
+		var simulated_time: float = run["survived_s"]
+		if simulated_time >= run["hitstop_ready_at"]:
+			run["hitstop"] = Data.HITSTOP_BOSS_DEATH
+			run["hitstop_ready_at"] = simulated_time + Data.HITSTOP_COOLDOWN
 	e["kb"] += kb * e["t"].get("kb_scale", 1.0)
 	e["flash"] = HIT_FLASH_TIME
 	e["squash"] = HIT_SQUASH_TIME

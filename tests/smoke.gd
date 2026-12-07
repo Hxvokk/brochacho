@@ -2115,12 +2115,13 @@ func test_t24(m) -> void:
 	check(notice_player.stream == m.sfx["hurt"] and notice_player.pitch_scale == 1.0, "unpitched SFX reset the reused voice to 1.0")
 
 	for sample in [["zombie", false, false, false, 0.0], ["zombie", false, true, false, 0.0],
-			["zombie", true, false, false, 0.0], ["zombie", true, true, false, 0.04],
-			["boss", false, false, false, 0.0], ["boss", false, true, false, 0.04],
-			["boss", false, false, true, 0.04], ["boss", false, true, true, 0.04]]:
+			["zombie", true, false, false, 0.0], ["zombie", true, true, false, 0.0],
+			["zombie", true, true, true, 0.0],
+			["boss", false, false, false, 0.0], ["boss", false, true, false, 0.0],
+			["boss", false, false, true, Data.HITSTOP_BOSS_DEATH], ["boss", false, true, true, Data.HITSTOP_BOSS_DEATH]]:
 		m.new_run("pastor")
 		m.run["weapons"].clear()
-		m.spawn_enemy(sample[0], "", p["pos"] + Vector2(0, -350))
+		m.spawn_enemy(sample[0], "", m.run["p"]["pos"] + Vector2(0, -350))
 		var target: Dictionary = m.run["enemies"][0]
 		target["elite"] = sample[1]
 		m.damage_enemy(target, target["hp"] if sample[3] else 1.0, Vector2.ZERO, sample[2])
@@ -2128,22 +2129,62 @@ func test_t24(m) -> void:
 		m.step(0.02, Vector2.ZERO)
 		var first_elapsed: float = timer - m.run["time_left"]
 		m.step(0.03, Vector2.ZERO)
-		check(is_equal_approx(first_elapsed, 0.02 if sample[4] == 0.0 else 0.0)
+		check(is_equal_approx(first_elapsed, maxf(0.0, 0.02 - sample[4]))
 			and is_equal_approx(timer - m.run["time_left"], 0.05 - sample[4]), "hitstop duration for %s" % [sample])
+
+	var kill_boss := func():
+		m.spawn_enemy("boss")
+		var boss: Dictionary = m.run["enemies"].back()
+		m.damage_enemy(boss, boss["hp"], Vector2.ZERO)
 	m.new_run("pastor")
 	m.run["weapons"].clear()
-	m.spawn_enemy("boss")
-	var boss: Dictionary = m.run["enemies"][0]
+	m.run["spawn_t"] = 99.0
+	kill_boss.call()
+	kill_boss.call()
+	m.step(Data.HITSTOP_BOSS_DEATH, Vector2.ZERO)
+	check(m.run["survived_s"] == 0.0, "simultaneous boss deaths freeze the clock")
+	m.step(0.5, Vector2.ZERO)
+	check(m.run["survived_s"] == 0.5, "simultaneous boss deaths do not stack beyond one freeze")
 	m.set_run_paused(true)
-	m.damage_enemy(boss, 1.0, Vector2.ZERO, true)
+	m.step(2.0, Vector2.ZERO)
+	m.set_run_paused(false)
+	m.start_wave()
+	m.run["spawn_t"] = 99.0
+	kill_boss.call()
+	m.step(0.5, Vector2.ZERO)
+	check(m.run["survived_s"] == 1.0, "pause and wave changes do not bypass the global hitstop cooldown")
+	kill_boss.call()
+	m.step(0.5, Vector2.ZERO)
+	check(m.run["survived_s"] == 1.5, "boss deaths before 1.5 simulated seconds do not freeze")
+	kill_boss.call()
+	m.step(Data.HITSTOP_BOSS_DEATH, Vector2.ZERO)
+	check(m.run["survived_s"] == 1.5, "boss death freezes again at exactly 1.5 simulated seconds")
+	m.step(0.05, Vector2.ZERO)
+	check(is_equal_approx(m.run["survived_s"], 1.55), "one full step advances after the boss death freeze")
+
+	m.new_run("pastor")
+	m.run["weapons"].clear()
+	m.set_run_paused(true)
+	kill_boss.call()
 	m.step(0.05, Vector2.ZERO)
 	m.set_run_paused(false)
 	m.step(0.05, Vector2.ZERO)
-	check(is_equal_approx(m.run["time_left"], 59.95), "paused hits do not start hitstop; the clock resumes normally")
-	for i in 3:
-		m.damage_enemy(boss, 1.0, Vector2.ZERO, true)
-	m.step(0.08, Vector2.ZERO)
-	check(is_equal_approx(m.run["time_left"], 59.93), "hitstop stacks to at most 60ms")
+	check(is_equal_approx(m.run["survived_s"], 0.05), "boss deaths during pause do not queue hitstop")
+	kill_boss.call()
+	m.set_run_paused(true)
+	m.set_run_paused(false)
+	m.step(0.05, Vector2.ZERO)
+	check(is_equal_approx(m.run["survived_s"], 0.1), "entering pause cancels a pending boss death freeze")
+
+	m.new_run("pastor")
+	m.run["weapons"].clear()
+	kill_boss.call()
+	m.end_wave()
+	m.start_wave()
+	m.step(0.05, Vector2.ZERO)
+	check(is_equal_approx(m.run["survived_s"], 0.05), "a wave transition does not carry over a boss death freeze")
+
+	test_elite_crit_simulation(m)
 
 	m.new_run("pastor")
 	m.run["bonus"]["harvest"] = 3
@@ -2157,6 +2198,38 @@ func test_t24(m) -> void:
 		check(rows != null and rows.get_child(2).get_node("Value").text == "7"
 			and rows.get_child(3).get_node("Value").text == "1",
 			"run summary shows coins earned regardless of spending and final level (victory=%s)" % victory)
+
+
+func test_elite_crit_simulation(m) -> void:
+	m.new_run("pastor")
+	m.run["weapons"].clear()
+	for i in 6:
+		m.run["weapons"].append(m.weapon_slot("cuchillo", 3, 0))
+	m.recompute_weapon_classes()
+	m.run["bonus"]["crit"] = 1.0
+	m.run["bonus"]["atk_speed"] = 2.0
+	m.run["spawn_t"] = 99.0
+	var pos: Vector2 = m.run["p"]["pos"]
+	for i in 300:
+		m.spawn_enemy("zombie", "", pos + Vector2.from_angle(TAU * i / 300.0) * 60.0)
+		var elite: Dictionary = m.run["enemies"].back()
+		elite["elite"] = true
+		elite["hp"] = 1e9
+		elite["dmg"] = 0.0
+		elite["stun_left"] = 21.0
+	check(m.run["enemies"].size() == 300 and m.run["weapons"].size() == 6, "crit saturation fixture starts with 300 elites and six weapons")
+	const DT := 1.0 / 60.0
+	var full_steps := true
+	var landed_crit := false
+	for i in 1200:
+		var before: float = m.run["survived_s"]
+		m.step(DT, Vector2.ZERO)
+		full_steps = full_steps and is_equal_approx(m.run["survived_s"] - before, DT)
+		if not landed_crit:
+			landed_crit = m.run["floaters"].any(func(f): return f["kind"] == "crit")
+	var frozen: float = 1200 * DT - m.run["survived_s"]
+	check(landed_crit and m.run["enemies"].size() == 300, "weapon crits land while all 300 elites stay alive")
+	check(full_steps and is_zero_approx(frozen), "300 elites and six weapons at 100%% crit: all 1200 steps advance; frozen time %.6fs (expected 0)" % frozen)
 
 
 func test_coin_reserve(m) -> void:
@@ -4738,7 +4811,6 @@ func test_market(m) -> void:
 	var hp: float = enemy["hp"]
 	m.hit_with_weapon(enemy, 5.0, Vector2.ZERO, Data.WEAPONS["cuchillo"])
 	check(enemy["hp"] == hp - 10.0 and m.run["p"]["hp"] == 11.0, "100% crit doubles damage and lifesteal heals one PS")
-	m.step(Data.HITSTOP_CRIT, Vector2.ZERO) # Let the boss-critical hitstop expire before testing armor.
 	m.run["enemies"].clear()
 	m.run["weapons"].clear()
 	m.run["bonus"]["armor"] = 15.0
@@ -5528,11 +5600,12 @@ func test_weapon_animation_rules(m) -> void:
 		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "pause freezes weapon and impact state")
 	var impact_paused: bool = impact.get("life") == impact_life
 	m.set_run_paused(false)
+	m.damage_enemy(e, e["hp"], Vector2.ZERO)
 	m.step(0.01, Vector2.ZERO)
 	check(slot["recoil"] == frozen_recoil and is_equal_approx(e.get("squash", 0.0), 0.1)
-		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "hitstop freezes weapon and impact state")
+		and is_equal_approx(e["flash"], 0.08) and m.run["particles"][0]["life"] == life, "boss death hitstop freezes weapon and impact state")
 	var frozen: bool = impact_paused and impact_life > 0.0 and impact.get("life") == impact_life
-	m.step(Data.HITSTOP_CRIT + 0.03, Vector2.ZERO)
+	m.step(Data.HITSTOP_BOSS_DEATH + 0.03, Vector2.ZERO)
 	check(frozen and impact.get("life", 0.0) < impact_life, "impact sprite state freezes during pause and hitstop and advances after")
 	m.start_wave()
 	check(slot["recoil"] == 0.0 and slot["muzzle"] == 0.0 and m.run["enemies"].is_empty()

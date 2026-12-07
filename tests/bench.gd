@@ -268,9 +268,8 @@ func run_benchmark() -> void:
 				value /= 1048576.0
 			samples[key].append(value)
 	game.set_process(false)
-	# Crits against elites intentionally consume simulation time via hitstop.
-	var minimum_simulated := 15.0 if game.seed_saturation else 18.0
-	if game.tick != TICKS or game.state != "wave" or game.paused or game.run["survived_s"] < minimum_simulated:
+	# These fixtures stay in combat without a boss death, so no step should lose simulation time.
+	if game.tick != TICKS or game.state != "wave" or game.paused or not is_equal_approx(game.run["survived_s"], TICKS * DT):
 		printerr("Combat ended early: %d ticks, state=%s, simulated=%.3fs" % [game.tick, game.state, game.run["survived_s"]])
 		quit(1)
 		return

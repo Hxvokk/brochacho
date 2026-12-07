@@ -442,8 +442,10 @@ const UPGRADES := [
 	{"id": "monedero", "name": "Mandil con Bolsillo", "emoji": "🪙", "mods": {"coin_gain": 0.05}},
 	{"id": "paso_ligero", "name": "Paso Ligero", "emoji": "💨", "mods": {"dodge": 0.03}},
 ]
-const HITSTOP_CRIT := 0.04
+# Boss deaths are the only source of hitstop; this duration never stacks.
 const HITSTOP_BOSS_DEATH := 0.04
+# Seconds of active simulation between hitstops, shared across waves in a run.
+const HITSTOP_COOLDOWN := 1.5
 const UPGRADE_TIERS := ["I", "II", "III", "IV"]
 # Measured on the shared tier frame canvas; radius is a fraction of its width.
 const CARD_ICON_CENTER := Vector2(0.5, 0.279)
