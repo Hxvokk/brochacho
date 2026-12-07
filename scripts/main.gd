@@ -35,6 +35,8 @@ var music_fade_player: AudioStreamPlayer   # previous track while it fades out
 var music_dir := "res://assets/audio/music"     # tests point this at a temp folder
 var music_catalog := {}      # stem -> Array of discovered track paths (nothing loaded)
 var music_cache := {}        # path -> AudioStream; only the current and previous track
+var prepared_music := {}     # candidates held until the next wave actually selects a track
+var combat_stamps := {}
 var music_path := ""         # path of the current track
 var music_stem := ""         # stem the current track was chosen for
 var music_last := {}         # stem -> last drawn path
@@ -202,6 +204,7 @@ func _ready() -> void:
 		best = cfg.get_value("score", "best", 0)
 	load_art()
 	load_fx_art()
+	prepare_combat_stamps()
 	prepare_arena()
 	setup_audio()
 	create_fps_counter()
@@ -331,6 +334,7 @@ func setup_audio() -> void:
 # Lists the tracks of every stem without loading them; the WAV files are large.
 func scan_music() -> void:
 	music_catalog = {}
+	prepared_music.clear()
 	for stem in MUSIC_STEMS:
 		music_catalog[stem] = discover_music(stem, music_file_exists)
 	music_last.clear()
@@ -365,6 +369,22 @@ func discover_music(stem: String, exists: Callable) -> Array[String]:
 func load_music(path: String, loop := true) -> AudioStream:
 	if music_cache.has(path):
 		return music_cache[path]
+	var stream: AudioStream = prepared_music.get(path)
+	if stream == null:
+		stream = read_music_stream(path)
+	if stream == null:
+		push_warning("No se pudo cargar la música: " + path)
+		return null
+	configure_music_loop(stream, loop)
+	# Keep only the playing track and the new one (the previous fades out).
+	for cached in music_cache.keys():
+		if cached != music_path:
+			music_cache.erase(cached)
+	music_cache[path] = stream
+	return stream
+
+
+func read_music_stream(path: String) -> AudioStream:
 	var stream: AudioStream
 	if path.begins_with("res://"):
 		stream = ResourceLoader.load(path) as AudioStream
@@ -373,16 +393,8 @@ func load_music(path: String, loop := true) -> AudioStream:
 			"ogg": stream = AudioStreamOggVorbis.load_from_file(path)
 			"mp3": stream = AudioStreamMP3.load_from_file(path)
 			"wav": stream = AudioStreamWAV.load_from_file(path)
-	if stream == null:
-		push_warning("No se pudo cargar la música: " + path)
-		return null
-	music_loads += 1
-	configure_music_loop(stream, loop)
-	# Keep only the playing track and the new one (the previous fades out).
-	for cached in music_cache.keys():
-		if cached != music_path:
-			music_cache.erase(cached)
-	music_cache[path] = stream
+	if stream != null:
+		music_loads += 1
 	return stream
 
 
@@ -407,7 +419,7 @@ func desired_music_stem() -> String:
 				return SELECTION_MUSIC
 			if not run.is_empty():
 				if Data.wave_untimed(run["wave"], active_rounds_total()):
-					return Data.BOSSES.get(current_boss_id(), {}).get("music", "music_boss")
+					return boss_music_stem(run["wave"])
 				return "music"
 	return ""
 
@@ -449,13 +461,18 @@ func draw_music_path(stem: String, paths: Array, jingle: bool) -> String:
 	return path
 
 
-func combat_music_path(paths: Array) -> String:
+func boss_music_stem(wave: int) -> String:
+	var id: String = run.get("final_boss", run["boss"]) if wave > Data.MODES["short"] else run["boss"]
+	return Data.BOSSES.get(id, {}).get("music", "music_boss")
+
+
+func combat_music_path(paths: Array, wave := -1) -> String:
 	if paths.is_empty():
 		return ""
 	# Discovery puts the unnumbered fallback first, then variants in numeric order.
 	var first: String = paths[0]
 	var offset := 1 if paths.size() > 1 and first.get_file().get_basename() == "music" else 0
-	var slot := posmod(int(run["wave"]) - 1, Data.MODES["short"])
+	var slot := posmod((int(run["wave"]) if wave < 0 else wave) - 1, Data.MODES["short"])
 	return paths[offset + slot % (paths.size() - offset)]
 
 
@@ -836,6 +853,7 @@ func current_boss_id() -> String:
 
 func new_run(char_id: String, weapon_id := "", danger := 0) -> void:
 	Engine.time_scale = 1.0
+	prepared_music.clear()
 	won = false
 	var ch: Dictionary = Data.CHARACTERS[0]
 	for c in Data.CHARACTERS:
@@ -926,6 +944,7 @@ func start_wave() -> void:
 	clear_ui()
 	choose_ground()
 	sync_music(true)
+	prepared_music.clear()
 	boss_banner_pending = boss_round
 	show_banner("RONDA %d" % run["wave"])
 
@@ -2242,8 +2261,15 @@ func harvest_caption() -> String:
 func end_wave() -> void:
 	if state != "wave":
 		return
+	var final_wave: bool = run["wave"] >= active_rounds_total()
 	for d in run["drops"]:
-		if not d.has("tamal"):
+		if d.has("tamal"):
+			continue
+		if final_wave:
+			# The last drops can't be collected from the reserve in another round.
+			collect_drop(d, false)
+			add_score(d.get("v", 0))
+		else:
 			run["coin_reserve"] += d.get("v", 0)
 			var xp: float = d.get("xp", 0)
 			if xp > 0.0:
@@ -2265,6 +2291,12 @@ func end_wave() -> void:
 		gain_xp(harvest, false, false)
 		run["harvest_growth"] += ceili(harvest / (2.0 * active_rounds_total()))
 	stats.add("rounds_won")
+	if final_wave:
+		run["pending_upgrades"].clear()
+		run["upgrade_offers"].clear()
+		run["upgrade_total"] = 0
+		end_run(true)
+		return
 	save_lifetime_stats()
 	run["upgrade_total"] = run["pending_upgrades"].size()
 	if run["upgrade_total"] > 0:
@@ -2283,7 +2315,29 @@ func finish_wave_rewards() -> void:
 	run["msg"] = ""
 	state = "shop"
 	roll_offers()
+	prepare_next_wave()
 	show_shop()
+
+
+func prepare_next_wave() -> void:
+	var wave: int = run["wave"] + 1
+	# Peek without consuming either the ground or music RNG. Playback still selects
+	# through sync_music, with its ordinary shuffle bag and bookmarks unchanged.
+	var ground_state := ground_rng.state
+	var next_ground := next_ground_index()
+	ground_rng.state = ground_state
+	ground_for_index(next_ground)
+	var desired := boss_music_stem(wave) if Data.wave_untimed(wave, active_rounds_total()) else "music"
+	var stem := resolve_music_stem(desired)
+	var candidates: Array = music_catalog.get(stem, [])
+	if stem == "music" and not candidates.is_empty():
+		candidates = [combat_music_path(candidates, wave)]
+	prepared_music.clear()
+	for path: String in candidates:
+		if not music_cache.has(path):
+			var stream := read_music_stream(path)
+			if stream != null:
+				prepared_music[path] = stream
 
 
 func add_score(amount: int) -> void:
@@ -6173,10 +6227,13 @@ func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float,
 	# Cover rotated/bobbing sprites as well as the elliptical ground shadow.
 	if not world_draw_rect.grow(maxf(w, h)).has_point(pos):
 		return
-	var bob := absf(sin(phase * 9.0)) * h * 0.05 if moving else 0.0
-	var sway := sin(phase * 9.0) * 0.07 if moving else 0.0
-	draw_world_local(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
-	draw_circle(Vector2.ZERO, h * 0.3, Color(0, 0, 0, 0.35 * shadow_opacity))
+	var stride := sin(phase * 9.0) if moving else 0.0
+	var bob := absf(stride) * h * 0.05
+	var sway := stride * 0.07
+	var shadow_radius := Vector2(0.3, 0.09) * h * (66.0 / 64.0)
+	var shadow_center := pos + Vector2(0, h * 0.46)
+	draw_texture_rect(combat_stamps["disk"], Rect2(shadow_center - shadow_radius, shadow_radius * 2.0), false,
+		Color(0, 0, 0, 0.35 * shadow_opacity))
 	draw_world_local(pos + Vector2(0, -bob), sway, Vector2(-1.0 if flip else 1.0, 1.0))
 	draw_texture_rect(t, Rect2(-w / 2.0, -h / 2.0, w, h), false, tint)
 	draw_world_local()
@@ -6275,13 +6332,25 @@ func fallback_ground() -> Texture2D:
 
 # Called at every round start; uses its own RNG so combat seeds are unaffected.
 func choose_ground() -> void:
-	set_ground_variant(Data.pick_variant(ground_variants.size(), ground_index, ground_rng.randf()))
+	set_ground_variant(next_ground_index())
+
+
+func next_ground_index() -> int:
+	return Data.pick_variant(ground_variants.size(), ground_index, ground_rng.randf())
+
+
+func ground_for_index(index: int) -> Texture2D:
+	if index < 0 or index >= ground_variants.size():
+		return null
+	var path: String = ground_variants[index]
+	var texture := load_ground(path)
+	if texture != null and not ground_dims.has(path):
+		ground_dims[path] = ground_dim_for(texture)
+	return texture
 
 
 func set_ground_variant(index: int) -> void:
-	var texture: Texture2D = null
-	if index >= 0 and index < ground_variants.size():
-		texture = load_ground(ground_variants[index])
+	var texture := ground_for_index(index)
 	ground_index = index if texture != null else -1
 	arena_ground = texture if texture != null else fallback_ground()
 	arena_ground_dim = 0.0
@@ -6290,6 +6359,7 @@ func set_ground_variant(index: int) -> void:
 			if not ground_dims.has(path):
 				ground_dims[path] = ground_dim_for(arena_ground)
 			arena_ground_dim = ground_dims[path]
+			break
 
 
 # Painted grounds vary in brightness; darken brighter ones so sprites and
@@ -6843,23 +6913,55 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 			draw_line(mask + Vector2(x - 3, -2), mask + Vector2(x + 3, 0), Color("ffe3ad"), 2, true)
 
 
+# Bake the invariant small circles once. Positions/radii/colors match the original
+# commands; supersampling leaves only subpixel edge differences.
+func combat_stamp(bounds: Rect2, shapes: String) -> Texture2D:
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">%s</svg>' % [
+		bounds.size.x, bounds.size.y, bounds.position.x, bounds.position.y, bounds.size.x, bounds.size.y, shapes]
+	var image := Image.new()
+	image.load_svg_from_string(svg, 4.0)
+	return ImageTexture.create_from_image(image)
+
+
+func prepare_combat_stamps() -> void:
+	combat_stamps["disk"] = combat_stamp(Rect2(-66, -66, 132, 132), '<circle r="64" fill="white"/>')
+	var splat := '<circle r="%s" fill="#%s"/><circle r="%s" fill="#%s"/><circle cx="-4" cy="-5" r="4" fill="#f3ffbb"/>' % [
+		Data.SPIT_RADIUS, Data.SPIT_INK.to_html(false), Data.SPIT_RADIUS - 3.0, Data.SPIT_COLOR.to_html(false)]
+	combat_stamps["spit"] = combat_stamp(Rect2(-19, -19, 38, 38), splat)
+	var trail := ""
+	for i in range(3, 0, -1):
+		trail += '<circle cx="%s" r="%s" fill="#%s" opacity="%s"/>' % [
+			-Data.SPIT_RADIUS * 0.8 * i, 10.0 - 2.0 * i, Data.SPIT_COLOR.to_html(false), 0.82 - 0.16 * i]
+	combat_stamps["trail"] = combat_stamp(Rect2(-48, -10, 48, 20), trail)
+	combat_stamps["note"] = note_stamp("f58de8")
+	combat_stamps["star"] = note_stamp("ff956f")
+
+
+func note_stamp(ink: String) -> Texture2D:
+	return combat_stamp(Rect2(-12, -12, 24, 24), '<circle r="11" fill="#30172c"/><circle r="10" fill="none" stroke="#%s" stroke-width="1.5"/>' % ink)
+
+
+func enemy_bullet_visible(at: Vector2, view: Rect2) -> bool:
+	return view.grow(maxf(12.0, Data.SPIT_RADIUS * 2.4 + 12.0)).has_point(at)
+
+
 func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	var at: Vector2 = b["pos"] + offset
-	if not world_draw_rect.grow(maxf(12.0, Data.SPIT_RADIUS * 2.4 + 12.0)).has_point(at):
+	if not enemy_bullet_visible(at, world_draw_rect):
 		return
 	if b["kind"] == "spit":
-		var direction: Vector2 = b["vel"].normalized()
-		for i in range(3, 0, -1):
-			var tail := at - direction * (Data.SPIT_RADIUS * 0.8 * i)
-			draw_circle(tail, 10.0 - 2.0 * i, Color(Data.SPIT_COLOR, 0.82 - 0.16 * i), true, -1.0, true)
-		draw_circle(at, Data.SPIT_RADIUS, Data.SPIT_INK, true, -1.0, true)
-		draw_circle(at, Data.SPIT_RADIUS - 3.0, Data.SPIT_COLOR, true, -1.0, true)
-		draw_circle(at + Vector2(-4, -5), 4.0, Color("f3ffbb"), true, -1.0, true)
+		var velocity: Vector2 = b["vel"]
+		if velocity != Vector2.ZERO:
+			draw_world_local(at, velocity.angle())
+			draw_texture_rect(combat_stamps["trail"], Rect2(-48, -10, 48, 20), false)
+			draw_world_local()
+		# A zero-velocity spit has all its trail circles entirely under the body.
+		draw_texture_rect(combat_stamps["spit"], Rect2(at - Vector2(19, 19), Vector2(38, 38)), false)
 		return
-	var color := Color("f58de8") if b["kind"] == "note" else Color("ff956f")
-	draw_circle(at, 11, Color("30172c"), true, -1.0, true)
-	draw_circle(at, 10, color, false, 1.5, true)
-	var icon: Texture2D = tex.get("proj_" + b["kind"])
+	var note: bool = b["kind"] == "note"
+	draw_texture_rect(combat_stamps["note" if note else "star"], Rect2(at - Vector2(12, 12), Vector2(24, 24)), false)
+	var icon: Texture2D = tex.get("proj_note" if note else "proj_star")
+	var color := Color("f58de8") if note else Color("ff956f")
 	if icon != null:
 		draw_texture_rect(icon, Rect2(at - Vector2(9, 9), Vector2(18, 18)), false)
 	elif b["kind"] == "note":

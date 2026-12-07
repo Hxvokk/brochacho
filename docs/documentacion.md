@@ -367,20 +367,64 @@ Los doce iconos de **Estadísticas → Zombis eliminados** usan los sprites de p
 
 ### Medición de rendimiento en combate
 
-Desde la raíz del proyecto, ejecuta en Git Bash con la ventana visible:
+Desde la raíz, con ventana visible, sin el editor y con el juego enfocado:
 
 ```bash
-cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path . --script res://tests/bench.gd -- --scenario explosives"
+godot --path . --script res://tests/bench.gd -- --scenario dense_round --software-stress
+godot --path . --script res://tests/bench.gd -- --scenario boss_mariachi --software-stress
 ```
 
-Repite con `baseline` (sin explosivos) y `boss` (jefe con escolta). Cada escenario usa una semilla fija, seis armas, una horda de 150–300 enemigos y 1.200 pasos de simulación a 60 Hz en una ventana de 1280 × 720. El informe separa el tiempo real entre cuadros, la actualización de combate, la preparación de dibujo y el render en CPU/GPU. Compara **p99**, máximo y cuadros por encima de **20/33 ms** en la misma máquina y con el mismo renderizador. No forma parte de `tools/run_smoke.sh`; las pruebas de lógica no dependen del tiempo de ejecución.
+En Git Bash también puedes usar `cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path . --script res://tests/bench.gd -- --scenario dense_round --software-stress"`. Escenarios: `dense_round` (seis armas, hasta 300 enemigos), `explosives_chain`, `elite_soft_cap` y `elite_hard_cap` (arrancan con 120 y 300 reforzados artificialmente), `boss_mariachi`, `boss_carnicero` y `boss_luchador` (con escoltas reales). Por defecto funciona a 1920 × 1080, sin límite de FPS y sin VSync; `--software-stress` usa 2560 × 1440 nativo, no un renderizador por software. `--cold` omite la preparación previa de recursos. `--cap-120` sirve para comparar cómo se reparte el tiempo entre cuadros bajo ese límite; no mide el techo de FPS.
 
-La cámara omite dibujos fuera de pantalla sin cambiar colisiones ni avisos visibles. En combates densos, la cuadrícula reduce las comprobaciones de proyectiles y explosiones sin reordenar impactos. Si aparecen tirones en una partida real, activa **Opciones → Video → Mostrar FPS** y anota GPU, resolución, límite de FPS, vista, ronda y armas; indica si coincide con la primera explosión, una transición de ronda o una acumulación de enemigos. El contador ayuda a localizar el momento, pero no sustituye los percentiles del benchmark.
+Cada cuadro avanza un paso fijo de 1/60 s. Los primeros ocho segundos del informe son 480 pasos solicitados, no ocho segundos de reloj. `frame_ms` es el tiempo entre cuadros completos; **8,33 ms** es el presupuesto de 120 FPS y **16,67 ms** el de 60 FPS. Compara promedio, p95, p99, máximo, llamadas de dibujo y el máximo de cada bloque de 60 cuadros. `achievable_fps` es `1000 / promedio`, no una garantía de estabilidad. `script_draw_ms` y `update_ms` son cronómetros directos; los monitores internos `process_ms` y `physics_ms` se actualizan a otra cadencia y no deben sumarse ni leerse como medición instantánea de cada cuadro. El tiempo GPU del viewport depende del controlador. `hitstop_s` es la pausa **de simulación**, no pérdida de FPS: un crítico sobre un élite o jefe aplica 40 ms de pausa intencional. Los patrones del Mariachi registran cuadros de inicio y balas hostiles; el tercero puede comenzar después del corte inicial de ocho segundos.
+
+`real_play` usa la escena de producción, compra y elige mejoras por los controles normales, inyecta acciones de movimiento y mide 180 s de reloj con audio, autoapuntado y el contador a 120 FPS. Su progreso depende de la supervivencia; no salta rondas. Usa `--manual --seconds=780` si quieres jugar tú hasta el jefe y comparar el mismo recorrido. Mantén el foco en la ventana. Para separar modo local de depuración, ventana y salida de audio:
+
+```bash
+godot --path . --script res://tests/real_play.gd -- --fullscreen
+godot --debug --path . --script res://tests/real_play.gd -- --fullscreen
+godot --headless --path . --script res://tests/real_play.gd -- --seconds=70
+```
+
+Añade `--vsync` solo si quieres probarlo activado. Headless emplea audio Dummy y no mide render. El modo `canvas_items` conserva el lienzo lógico de 1920 × 1080 y dibuja a la resolución física (`keep` mantiene 16:9). En ventana, el selector limita la resolución al área útil de la pantalla: el preset de 2560 × 1440 puede resultar menor por la barra de tareas. Usa pantalla completa para medir exactamente 2560 × 1440 en un monitor de ese tamaño. Ningún benchmark sustituye `bash tools/run_smoke.sh`.
+
+#### Referencia: RTX 5070 Ti, Forward+, Godot 4.7.2
+
+Cada celda de tiempos indica **promedio / p99 / máximo (ms)**. FPS y llamadas de dibujo son valores medios. El máximo incluye el primer cuadro de combate.
+
+| Escenario | Resolución | ms antes → después | FPS antes → después | Draw calls antes → después |
+|---|---|---|---|---|
+| Densa | 1440p | 10,41 / 16,99 / 64,99 → 4,16 / 9,45 / 28,03 | 96 → 241 | 1729 → 1126 |
+| Densa | 1080p | 10,47 / 17,58 / 71,99 → 4,18 / 10,70 / 39,22 | 96 → 239 | 1729 → 1126 |
+| Explosivos | 1440p | 8,18 / 18,04 / 78,84 → 4,87 / 12,46 / 31,53 | 122 → 205 | 1391 → 1168 |
+| Explosivos | 1080p | 8,20 / 17,25 / 81,55 → 4,83 / 11,99 / 23,36 | 122 → 207 | 1391 → 1168 |
+| Mariachi | 1440p | 2,30 / 10,27 / 57,22 → 1,39 / 7,11 / 21,93 | 435 → 722 | 440 → 354 |
+| Mariachi | 1080p | 2,31 / 10,48 / 57,34 → 1,40 / 7,12 / 29,24 | 433 → 717 | 440 → 354 |
+| Carnicero | 1440p | 1,59 / 9,42 / 65,81 → 1,33 / 5,48 / 28,92 | 630 → 753 | 316 → 316 |
+| Carnicero | 1080p | 1,63 / 11,32 / 58,15 → 1,36 / 7,11 / 33,13 | 614 → 737 | 316 → 316 |
+| Luchador | 1440p | 1,59 / 8,08 / 58,84 → 1,39 / 8,15 / 23,43 | 629 → 719 | 315 → 314 |
+| Luchador | 1080p | 1,60 / 9,49 / 65,84 → 1,41 / 9,24 / 25,66 | 625 → 711 | 315 → 314 |
+| 120 élites iniciales | 1440p | — → 3,14 / 10,39 / 42,20 | — → 318 | — → 743 |
+| 300 élites iniciales | 1440p | — → 6,10 / 11,39 / 68,44 | — → 164 | — → 1452 |
+
+Mariachi a 1440p: primeros 480 cuadros **1,70 / 14,02 / 57,22 → 1,18 / 7,62 / 21,93 ms**; resto **2,70 / 10,08 / 17,91 → 1,52 / 7,01 / 13,64 ms**. El anillo radial empezó en el cuadro 205, la espiral en el 334 y las tres notas en el 618; se observaron 31 balas hostiles en los primeros 480 cuadros y 39 en total, antes y después. Preparar los recursos redujo `start_wave` de 34,61 a 1,02 ms: el suelo ocupaba 30,88 ms y la carga de música 2,77 ms antes de la preparación. Una repetición registró una compilación de pipeline de Canvas durante el primer bloque, pero el monitor da un recuento, no una duración: no permite atribuir todo el pico restante a compilación.
+
+Los élites reutilizan el mismo dibujo con tinte (sin aura, barra adicional, nodo ni sonido de conversión). El refuerzo al techo recorre las reservas cuando llega una oportunidad de aparición, no cada cuadro. En el caso denso tomó 0,186 ms para 13 llamadas en el octavo bloque; aplicar 300 refuerzos de golpe costó ~23 ms, un pico artificial de inicialización. En la carga de 300 élites hubo 2,26 s acumulados de `hitstop` en 20 s solicitados, independientemente del tiempo de render. No se cambió ese efecto, la cadencia ni el balance.
+
+Con `--debug --cap-120` (depurador local, no F5) los tres jefes promediaron ~8,33 ms; p99 entre 9,19 y 9,24 ms. En `real_play` a 1440p, WASAPI (latencia reportada de 10 ms), ambas ejecuciones de 180 s se mantuvieron habitualmente en 8,33 ms por cuadro en combate. La ejecución local con depuración llegó a ronda 3, 201 enemigos, seis voces SFX simultáneas, 25 nodos de combate y 106,7 → 128,3 MiB de memoria estática; los picos mayores de 80 ms coincidieron con transiciones. Sin depuración llegó a ronda 2 con dos reinicios, y la memoria subió por escalones de 105,2 a 215,3 MiB; no se observó crecimiento sostenido de nodos ni caída progresiva en los tramos de combate medidos. Hubo 39 avisos de compilación al iniciar con `--debug`, ninguno durante la partida medida. La prueba no alcanzó el jefe por la ruta larga ni mide underruns del dispositivo de audio.
+
+### Rendimiento: ejecutar sin el editor
+
+1. Ejecuta `godot --path .` (o `cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path ."`) y compara la misma ronda, armas y resolución con F5. En F5, desactiva **Embed Game** y la visualización de colisiones/navegación; deja el perfilador detenido al medir. Un `--debug` local no reproduce el editor, su depurador remoto ni la composición de una ventana embebida. Si la prueba cambia, guarda el registro de **Output**, la resolución real y el estado de VSync junto al contador de FPS.
+2. Para comparar con una compilación sin depuración: **Editor → Manage Export Templates**, instala las plantillas para tu versión de Godot; luego **Project → Export**, añade **Windows Desktop** y exporta sin **Export With Debug** a una carpeta fuera del repositorio. Con ese preset guardado también puedes usar `godot --headless --path . --export-release "Windows Desktop" "C:/ruta/fuera-del-repo/Brochacho.exe"`. No se encontró la plantilla Windows release 4.7.2 en la máquina de las pruebas; no se midió un exportado.
+
+En la RTX 5070 Ti con Forward+, subir de 1080p a 1440p aumentó el GPU del escenario denso optimizado de 0,083 a 0,124 ms, pero el cuadro se mantuvo cerca de 4,2 ms: el costo investigado fue principalmente de preparación de dibujo en CPU. La arena y la pista de la siguiente ronda se preparan desde la tienda; la preparación puede seguir apareciendo como un pico al **entrar** a la tienda, no al comenzar a pelear. El test sintético aún muestra algunos picos; no demuestra que hayan desaparecido los tirones específicos de F5.
 
 ### P13 — Experiencia y elección de mejoras
 - **Procedimiento:** en una partida, derrota enemigos, acércate a sus fichas y gana dos niveles en una misma ronda. Al terminar, intenta **Repetir** sin saldo y elige una tarjeta en cada pantalla. En la ronda siguiente revisa el nivel y, desde pausa, reinicia.
 - **Esperado:** fichas atraídas, barra con progreso real y +1 PS máximo por nivel; cuatro tarjetas distintas, rechazo de repetición sin cargo y una elección exacta por nivel antes de la tienda. Se conserva el nivel entre rondas y se vuelve a LV.1 al reiniciar.
-- **Evidencia automática:** con semilla `7328`, Taco al Pastor, Cuchillo de Trompo y Picante 0, la simulación usa ataques, esquivas y compras normales sin curación ni monedas de prueba. Niveles al cerrar las diez rondas: **1, 2, 3, 4, 5, 7, 8, 9, 10, 12**; **638 bajas** y **11 elecciones** consumidas una vez cada una, incluidas las dos finales. Véanse `captures/game.png` y `captures/levelup.png`.
+- **Jefe intermedio y final:** en estándar, derrotar al jefe de la ronda 10 conserva las elecciones pendientes y luego abre la tienda. Derrotar al jefe final (ronda 10 en corto o 20 en estándar) lleva directamente a victoria: se contabilizan monedas, XP y puntuación de la ronda, pero se descartan las elecciones pendientes.
+- **Evidencia automática:** la prueba de progresión con semilla `7328` verifica que las elecciones anteriores se consumen una vez y en orden, y que la última ronda no abre una pantalla de mejoras. Véanse `captures/game.png` y `captures/levelup.png`.
 
 ### P14 — Combinar y reciclar armas
 - **Objetivo:** verificar niveles, orden del inventario y cambios de saldo.

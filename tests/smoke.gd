@@ -958,6 +958,78 @@ func test_combat_broadphase(m) -> void:
 		and m.run["particles"].size() == m.effective_effects()["particles"], "combat feedback stays within its existing caps under a burst")
 
 
+func test_boss_wave_warmup(m) -> void:
+	m.set_mode("short")
+	m.new_run("pastor", "pinas", 3)
+	m.set_run_boss("mariachi")
+	m.run["wave"] = 9
+	var ground_state: int = m.ground_rng.state
+	var music_state: int = m.music_rng.state
+	m.finish_wave_rewards()
+	check(m.state == "shop" and m.ground_rng.state == ground_state and m.music_rng.state == music_state,
+		"preparing the boss wave neither advances round selection RNG nor skips the shop")
+	var loaded: int = m.music_loads
+	var grounds: int = m.ground_cache.size()
+	var dims: int = m.ground_dims.size()
+	m.start_wave()
+	check(m.state == "wave" and m.run["wave"] == 10 and m.current_boss_id() == "mariachi"
+		and m.music_loads == loaded and m.ground_cache.size() == grounds and m.ground_dims.size() == dims,
+		"normal shop transition prepares Mariachi combat resources before starting the round")
+	check(is_equal_approx(m.arena_ground_dim, m.ground_dim_for(m.arena_ground)),
+		"precomputed ground luminance matches the uncached calculation")
+	m.run["bonus"]["hp"] += 10000.0
+	m.run["p"]["hp"] = m.max_hp()
+	for i in 480:
+		m.step(1.0 / 60.0, Vector2.ZERO)
+	check(m.state == "wave" and m.music_loads == loaded and m.ground_cache.size() == grounds,
+		"Mariachi combat steps perform no music or ground loads after pre-round preparation")
+	var view := Rect2(10.0, 20.0, 300.0, 200.0)
+	var margin := maxf(12.0, Data.SPIT_RADIUS * 2.4 + 12.0)
+	var parity := true
+	for offset in [-1.0, 0.0, 1.0]:
+		for point in [Vector2(view.position.x - margin + offset, 30.0),
+				Vector2(view.end.x + margin + offset, 30.0),
+				Vector2(50.0, view.position.y - margin + offset),
+				Vector2(50.0, view.end.y + margin + offset)]:
+			parity = parity and m.enemy_bullet_visible(point, view) == view.grow(margin).has_point(point)
+	check(parity, "cached hostile bullet art preserves legacy culling at all four viewport edges")
+
+
+func test_victory_reward_flow(m) -> void:
+	var mode := "short" if m.rounds_total == Data.MODES["short"] else "standard"
+	for test in [["short", 10, true], ["standard", 10, false], ["standard", 20, true]]:
+		var wave: int = test[1]
+		var final: bool = test[2]
+		m.set_mode(test[0])
+		m.new_run("pastor")
+		m.run["wave"] = wave - 1
+		m.start_wave()
+		m.gain_xp(Data.xp_to_next(m.run["level"], m.active_rounds_total()), false)
+		var level: int = m.run["level"]
+		var xp: float = m.run["xp"]
+		var score: int = m.run["score"]
+		var boss: Dictionary = m.run["spawn_warnings"].pop_front()["enemy"]
+		m.run["enemies"].append(boss)
+		var coins: int = boss["t"]["coin"]
+		var boss_xp: float = boss["t"]["xp"]
+		m.damage_enemy(boss, boss["hp"], Vector2.ZERO)
+		m.step(0.06, Vector2.ZERO)
+		var choice := m.ui.find_child("ChooseUpgrade0", true, false) as Button
+		var rewards_ok: bool = m.run["kills"] == 1 and m.run["score"] == score + 500 + wave * 100 + (coins if final else 0) \
+			and m.run["xp"] == xp + boss_xp and m.run["level"] == level
+		if final:
+			check(m.state == "over" and m.won and choice == null and m.run["pending_upgrades"].is_empty()
+				and m.run["upgrade_offers"].is_empty() and m.run["upgrades"].is_empty() and m.run["coins_earned"] == coins and rewards_ok,
+				"%s final boss skips pending upgrades and scores its rewards before victory" % test[0])
+		else:
+			check(m.state == "levelup" and not m.won and choice != null and m.run["coin_reserve"] == coins and rewards_ok,
+				"standard midpoint boss keeps pending choices and normal rewards")
+			if choice != null:
+				choice.pressed.emit()
+			check(m.state == "shop" and not m.won, "standard midpoint choice proceeds to the shop")
+	m.set_mode(mode)
+
+
 func _initialize() -> void:
 	seed(2389)
 	var m = load("res://main.tscn").instantiate()
@@ -995,6 +1067,8 @@ func _initialize() -> void:
 	test_normal_variants(m)
 	test_t26(m)
 	test_combat_broadphase(m)
+	test_boss_wave_warmup(m)
+	test_victory_reward_flow(m)
 	m.show_menu()
 	var lobby_tracks: Array = m.music_catalog["music_lobby"]
 	check(m.state == "menu" and m.desired_music_stem() == "music_lobby" and m.music_player != null
@@ -4476,10 +4550,13 @@ func test_level_balance(m) -> void:
 	m.combat_rng.seed = 7328
 	m.new_run("pastor")
 	var levels := []
+	var final_eligible := 0
 	var priorities := {"regen": 4.0, "armor": 2.0, "hp": 0.3, "dmg": 10.0, "atk_speed": 10.0}
 	for wave in range(1, Data.WAVES + 1):
 		if wave == Data.WAVES:
 			equip_reference(m) # This replay isolates the progression economy; final combat uses an endgame arsenal.
+		if wave == Data.WAVES:
+			final_eligible = m.run["level"]
 		var replay_seconds := 120.0 if wave == Data.WAVES else Data.wave_time(wave)
 		for tick in ceili(replay_seconds / 0.05) + 2:
 			if m.state != "wave":
@@ -4511,7 +4588,7 @@ func test_level_balance(m) -> void:
 	check(m.won and m.state == "over" and levels.size() == 10 and levels.back() >= 6,
 		"default run reaches at least LV.6 by round 10: levels=%s, kills=%d" % [levels, m.run["kills"]])
 	var consumed: Array = m.run["upgrades"].map(func(choice): return choice["level"])
-	check(m.run["pending_upgrades"].is_empty() and consumed == range(2, m.run["level"] + 1), "every earned choice, including final-round choices, is consumed once in order")
+	check(m.run["pending_upgrades"].is_empty() and consumed == range(2, final_eligible + 1), "earlier choices are consumed in order; final-round choices are discarded")
 
 # Hold position to hit with the starter; dodge clusters before they make contact.
 func balance_direction(m) -> Vector2:
