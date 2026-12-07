@@ -27,6 +27,28 @@ const UI_CARD_SCROLL_SAG := -15.0
 const UI_CARD_SCROLL_RADIUS := 140.0
 const UI_CARD_SCROLL_INK_HEIGHT := 40.0
 const UI_CARD_ART_GAP := 0.002
+# Selector tiles are narrow: allow a condensed fit while keeping tall lettering.
+const UI_SELECTOR_TITLE_POINTS := 42
+const UI_SELECTOR_INK_HEIGHT := 61.0
+const UI_SELECTOR_SCROLL_CENTER := UI_CARD_SCROLL_CENTER - 4.0
+const UI_SELECTOR_MIN_WIDTH_SCALE := 0.72
+
+# Soft merge by proximity; the hard cap folds new loot into the nearest token.
+const DROP_MERGE_START := 40
+const DROP_HARD_CAP := 80
+const DROP_MERGE_RADIUS := 56.0
+const DROP_VALUE_STEPS := [2, 5, 15, 40]
+const DROP_VISUAL_RADII := [11.5, 13.5, 16.0, 20.0, 25.0]
+# Arena pixels. Keep the catch radius well inside the visible magnet radius.
+const PICKUP_MAGNET_RADIUS := 96.0
+const PICKUP_CATCH_RADIUS := 18.0
+const PICKUP_PULL_SPEED := 480.0
+const TAMAL_MAGNET_RADIUS := 90.0
+const TAMAL_PULL_SPEED := 320.0
+
+# Share the former first-shop cost and +1 step across both screens.
+const REROLL_BASE := 3
+const REROLL_STEP := 1
 # Measured on the trimmed HUD exports (source pixels, left/top/right/bottom).
 const HUD_MARGINS := {"health_panel": Vector4i(27, 29, 27, 29),
 	"round_panel": Vector4i(45, 50, 45, 50), "chain_panel": Vector4i(19, 29, 19, 29),
@@ -242,11 +264,11 @@ static func boss_health(id: String, wave: int, total: int, danger: int) -> float
 const MENU_CARD_PERIOD := 30.0
 
 const CHARACTERS := [
-	{"id": "pastor", "card_title": "EL TACO AL PASTOR", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
-	{"id": "burrito", "card_title": "EL BURRITO TANQUE", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
-	{"id": "churro", "card_title": "EL CHURRO VELOZ", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
-	{"id": "elote", "card_title": "EL ELOTE FRANCOTIRADOR", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
-	{"id": "quesadilla", "card_title": "LA QUESADILLA CURATIVA", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
+	{"id": "pastor", "card_title": "El Taco al Pastor", "name": "Taco al Pastor", "emoji": "🌮", "desc": "Versátil: sin ventajas ni penalizaciones.", "weapon": "cuchillo", "weapons": ["cuchillo", "machete_adobo", "trompo_giratorio", "hacha_carnicero", "pinas", "bomba_salsa_roja", "dardos_cilantro", "escopeta_tortillas"], "stats": {}},
+	{"id": "burrito", "card_title": "El Burrito", "name": "Burrito Tanque", "emoji": "🌯", "desc": "Aguanta más golpes, pero necesita espacio para esquivar.", "weapon": "sarten", "weapons": ["sarten", "martillo_molcajete", "rodillo", "escudo_picos", "frijolera", "canon_arroz", "lanzaollas", "ametralladora_frijoles"], "stats": {"hp": 30, "speed": -0.15, "regen": 1.0}},
+	{"id": "churro", "card_title": "El Churro", "name": "Churro Veloz", "emoji": "🥖", "desc": "Se mueve y ataca rápido; no le conviene recibir golpes.", "weapon": "cuchillas_gemelas", "weapons": ["cuchillas_gemelas", "latigo_churro", "katana_caramelo", "garras_canela", "shuriken_azucar", "dardos_canela", "boomerang_churro", "ballesta_ligera"], "stats": {"hp": -20, "speed": 0.25, "atk_speed": 0.1}},
+	{"id": "elote", "card_title": "El Elote", "name": "Elote Francotirador", "emoji": "🌽", "desc": "Su especialidad es el daño con armas a distancia.", "weapon": "dagas_mazorca", "weapons": ["maza_espinosa", "dagas_mazorca", "hoz_maiz", "garrote_mazorca", "rifle_elote", "ametralladora_granos", "lanzagranadas_palomitas", "pistola_mazorca"], "stats": {"ranged_dmg": 0.25}},
+	{"id": "quesadilla", "card_title": "La Quesadilla", "name": "Quesadilla Curativa", "emoji": "🧀", "desc": "Recupera PS con el tiempo a cambio de algo de daño.", "weapon": "espatula", "weapons": ["espatula", "cucharon", "tenedor_parrilla", "plancha_caliente", "pistola_queso", "frascos_salsa", "ballesta_nopales", "lanzaquesos"], "stats": {"dmg": -0.1, "regen": 3.0}},
 ]
 
 const WEAPON_CLASSES := {
@@ -457,17 +479,22 @@ static func xp_to_next(level: int, total: int = WAVES) -> int:
 	var target := 12 + maxi(1, level) * 10
 	return target if total == WAVES else roundi(target * (1.0 + 0.25 * (float(total) / WAVES - 1.0)))
 
-static func upgrade_tier_odds(level: int, luck: float) -> Array[float]:
-	var progress := (clampf(level, 2.0, 12.0) - 2.0) / 10.0
-	var shift := clampf(luck, -0.25, 1.0)
-	var rare := 0.19 + progress * 0.13 + shift * 0.07
-	var epic := 0.05 + progress * 0.12 + shift * 0.09
-	var legendary := 0.025 + progress * 0.065 + shift * 0.08
-	return [1.0 - rare - epic - legendary, rare, epic, legendary]
+# Común, Raro, Épico, Legendario. Fortune modestly boosts non-common weights.
+const UPGRADE_RARITY_BASE := Vector3(0.045, 0.005, 0.0)
+const UPGRADE_RARITY_PER_ROUND := Vector3(0.013, 0.006, 0.004)
+const UPGRADE_LEGENDARY_START := 7
+const UPGRADE_RARITY_LUCK := 0.20
+
+static func upgrade_tier_odds(wave: int, luck: float) -> Array[float]:
+	var round_index := clampi(wave, 1, MODES["standard"])
+	var progress := Vector3(round_index - 1, round_index - 1, maxi(0, round_index - UPGRADE_LEGENDARY_START))
+	var fortune := 1.0 + UPGRADE_RARITY_LUCK * clampf(luck, -0.25, 1.0)
+	var odds := (UPGRADE_RARITY_BASE + UPGRADE_RARITY_PER_ROUND * progress) * fortune
+	return [1.0 - odds.x - odds.y - odds.z, odds.x, odds.y, odds.z]
 
 # Inject a uniform [0, 1] sample so the tier selection itself is pure.
-static func upgrade_tier(level: int, luck: float, draw: float) -> int:
-	var odds := upgrade_tier_odds(level, luck)
+static func upgrade_tier(wave: int, luck: float, draw: float) -> int:
+	var odds := upgrade_tier_odds(wave, luck)
 	for i in range(odds.size() - 1):
 		draw -= odds[i]
 		if draw < 0.0:
@@ -555,12 +582,17 @@ static func weapon_tier_price(base: int, tier: int) -> int:
 	return roundi(base * WEAPON_PRICE_MULTIPLIERS[clampi(tier, 1, WEAPON_TIERS.size()) - 1])
 
 
+const WEAPON_RARITY_BASE_II := 0.035
+const WEAPON_RARITY_GROWTH := Vector3(0.175, 0.075, 0.018)
+const WEAPON_RARITY_LUCK := 0.20
+
 static func weapon_tier_odds(wave: int, luck: float, total: int = WAVES) -> Array[float]:
 	var progress := clampf((curve_round(wave, total) - 3) / float(WAVES - 3), 0.0, 1.0)
-	var fortune := 1.0 + 0.35 * clampf(luck, -0.25, 1.0)
-	var ii := (0.035 + 0.265 * progress) * fortune
-	var iii := 0.15 * progress * fortune
-	var iv := 0.07 * progress * progress * fortune
+	var fortune := 1.0 + WEAPON_RARITY_LUCK * clampf(luck, -0.25, 1.0)
+	var ii := (WEAPON_RARITY_BASE_II + WEAPON_RARITY_GROWTH.x * progress) * fortune
+	var iii := WEAPON_RARITY_GROWTH.y * progress * fortune
+	var late := clampf((curve_round(wave, total) - 5) / float(WAVES - 5), 0.0, 1.0)
+	var iv := WEAPON_RARITY_GROWTH.z * late * late * fortune
 	return [1.0 - ii - iii - iv, ii, iii, iv]
 
 

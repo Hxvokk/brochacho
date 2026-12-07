@@ -7,6 +7,7 @@ const DEFAULTS := {
 	&"move_left": [KEY_A, KEY_LEFT],
 	&"move_right": [KEY_D, KEY_RIGHT],
 	&"pause": [KEY_ESCAPE, KEY_P],
+	&"reroll": [KEY_R],
 }
 
 var path := "user://bindings.json"
@@ -23,6 +24,12 @@ func load_file() -> void:
 			var seen := {}
 			for action in DEFAULTS:
 				var slots: Variant = parsed.get(String(action))
+				# Old saves lack reroll; assign a free letter without moving existing keys.
+				if action == &"reroll" and not parsed.has("reroll"):
+					for candidate in range(KEY_R, KEY_Z + 1) + range(KEY_A, KEY_R):
+						if not seen.has(candidate):
+							slots = [candidate]
+							break
 				if not slots is Array or slots.size() != DEFAULTS[action].size():
 					break
 				var keys: Array = []

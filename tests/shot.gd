@@ -4,6 +4,7 @@ const OverflowFixtures = preload("res://tests/smoke.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --results captures defeat and victory at 720p, 1080p and 2240×1260; checks badge and ribbon ink.
+# --selector captures and audits the character ribbons at 720p, 1080p and 1260p.
 # --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --frontend captures and audits the nine T29 screens at 720p and 1080p.
@@ -61,7 +62,7 @@ func _initialize() -> void:
 	m.save_best = false
 	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args \
 			or "--weapon-classes" in args or "--playtest-ui" in args or "--density" in args \
-			or "--gameplay-options" in args or "--new-enemies" in args:
+			or "--gameplay-options" in args or "--new-enemies" in args or "--selector" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -82,6 +83,12 @@ func _initialize() -> void:
 		await snap_results(m)
 		await check_result_badges(m)
 		await check_ribbon_sharpness(m)
+	elif "--selector" in args:
+		m.set_process(false)
+		for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+			root.size = target
+			m.show_character_select()
+			await snap_frontend_page(m, "ui_character_select", target)
 	elif "--overflow" in args:
 		await snap_overflow(m)
 	elif "--picante" in args:

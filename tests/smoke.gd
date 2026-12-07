@@ -1233,12 +1233,157 @@ func _initialize() -> void:
 	test_weapon_audio(m)
 	test_playtest_combat(m)
 	test_reference_roles(m)
+	await test_round_playtest(m)
 	m.queue_free()
 	await process_frame
 	await process_frame
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func test_round_playtest(m) -> void:
+	m.new_run("pastor")
+	m.run["wave"] = 7
+	var center: Vector2 = m.run["p"]["pos"]
+	var ground: Array = m.run["drops"]
+	for i in 240:
+		m.add_drop(center + Vector2((i % 20 - 10) * 64, (i / 20.0 - 6) * 64), {"v": 3, "xp": 2})
+	var dense_count := ground.size()
+	var conserved := true
+	for batch in [240, 4240]:
+		if batch > 240:
+			for i in 4000:
+				m.add_drop(center + Vector2(250, 250), {"v": 3, "xp": 2})
+		var coins := 0
+		var xp := 0
+		for drop in ground:
+			coins += int(drop["v"])
+			xp += int(drop["xp"])
+		conserved = conserved and ground.size() <= 80 and coins == batch * 3 and xp == batch * 2
+	print("ROUND 7 DROPS: 240 spawn events -> %d; 4240 spawn events -> %d" % [dense_count, ground.size()])
+	check(conserved, "dense round 7 and 4240 spawn stress conserve coin/XP and bound draw/update visits")
+	for tick in 120:
+		m.update_drops(1.0 / 60.0, Data.ARENA_RECT.position)
+	m.queue_redraw()
+	await process_frame
+	await process_frame
+	check(ground.size() <= 80, "4240-spawn stress stays bounded after 120 pickup updates and a redraw")
+
+	m.new_run("pastor")
+	center = m.run["p"]["pos"]
+	m.run["weapons"].clear()
+	var radius := Callable(m, "pickup_radius")
+	var math_ok := radius.is_valid()
+	if math_ok:
+		for bonus in [0.0, 0.18, 1.0]:
+			m.run["bonus"]["pickup"] = bonus
+			math_ok = math_ok and is_equal_approx(radius.call(), 96.0 * (1.0 + bonus))
+	check(math_ok, "pickup radius is 96 px scaled by the effective pickup stat")
+	m.run["bonus"]["pickup"] = 0.0
+	m.add_drop(center + Vector2(103, 0), {"v": 1, "xp": 0})
+	var purse: int = m.run["coins"]
+	for i in 40:
+		m.step(0.01, Vector2.ZERO)
+	var outside: bool = m.run["coins"] == purse and m.run["drops"][0]["pos"] == center + Vector2(103, 0)
+	m.apply_stat_mods({"pickup": 0.18})
+	m.step(0.01, Vector2.ZERO)
+	var flying: bool = m.run["coins"] == purse and not m.run["drops"].is_empty() and m.run["drops"][0]["pos"].x < center.x + 103
+	for i in 39:
+		m.step(0.01, Vector2.ZERO)
+	m.stats_tab = 1
+	m.set_run_paused(true)
+	var radius_label := m.ui.find_child("StatValue_pickup", true, false) as Label
+	check(outside and flying and m.run["coins"] == purse + 1 and m.run["drops"].is_empty()
+		and radius_label != null and radius_label.text == "113 px", "Nopal's pickup bonus attracts and collects farther away; pause reports pixels")
+
+	m.new_run("pastor")
+	m.run["wave"] = 7
+	m.run["coins"] = 100
+	m.run["pending_upgrades"] = [5, 6]
+	m.open_upgrade_choice()
+	var key := InputEventKey.new()
+	key.keycode = KEY_R
+	key.pressed = true
+	m._input(key)
+	var upgrade_ok: bool = m.run["coins"] == 100
+	for price in [3, 4, 5]:
+		var repeat := m.ui.find_child("RepeatUpgrade", true, false) as Button
+		upgrade_ok = upgrade_ok and repeat.text == "REPETIR - %d" % price and m.reroll_upgrade()
+	check(upgrade_ok and m.run["coins"] == 88, "level-up costs 3/4/5 and R does nothing there")
+	m.choose_upgrade(0)
+	check(m.upgrade_reroll_cost() == 3, "each queued level-up resets the reroll cost")
+	m.choose_upgrade(0)
+	var locked: Dictionary = m.run["offers"][0].duplicate(true)
+	m.ui.find_child("Lock0", true, false).pressed.emit()
+	m._input(key)
+	var repeat := m.ui.find_child("Reroll", true, false) as Button
+	var accepted: bool = m.run["coins"] == 85 and repeat.text == "REPETIR (R) - 4" and m.run["offers"][0]["ref"] == locked["ref"]
+	repeat.pressed.emit()
+	check(accepted and m.run["coins"] == 81 and m.reroll_cost() == 5, "R and click share shop pricing and preserve locked offers")
+	var offers: Array = m.run["offers"].duplicate(true)
+	var stats_before: Dictionary = m.stats.snapshot()
+	m.run["coins"] = 0
+	m._input(key)
+	check(m.run["coins"] == 0 and m.run["offers"] == offers and m.reroll_cost() == 5 and m.stats.snapshot() == stats_before
+		and m.run["msg"] == "No te alcanza para repetir.", "unaffordable R preserves shop state and reports the error")
+	m.start_wave()
+	stats_before = m.stats.snapshot()
+	m._input(key)
+	check(m.run["coins"] == 0 and m.run["offers"] == offers and m.stats.snapshot() == stats_before, "R does not reroll in combat")
+	m.end_wave()
+	check(m.reroll_cost() == 3, "next shop resets the cost regardless of the wave")
+	m.show_options()
+	m.select_options_tab("controls")
+	var cap := m.ui.find_child("Key_reroll", true, false) as Button
+	var bindings_ok := cap != null and cap.accessibility_name == "REPETIR TIENDA" and cap.text == "R"
+	if bindings_ok:
+		m.bindings.set_key(&"reroll", KEY_W)
+		bindings_ok = InputMap.action_has_event(&"move_up", key)
+		m.ui.find_child("ResetBindings", true, false).pressed.emit()
+		bindings_ok = bindings_ok and cap.text == "R" and InputMap.action_has_event(&"reroll", key)
+	check(bindings_ok, "Controls exposes reroll with swap and reset defaults")
+
+	for pair in [[Callable(Data, "upgrade_tier_odds"), Callable(Data, "upgrade_tier")],
+			[Callable(Data, "weapon_tier_odds"), Callable(Data, "weapon_tier")]]:
+		var odds: Callable = pair[0]
+		var roll: Callable = pair[1]
+		var valid := true
+		var last := [1.0, 0.0, 0.0, 0.0]
+		for wave in range(1, 11):
+			var table: Array = odds.call(wave, 0.0)
+			valid = valid and is_equal_approx(table.reduce(func(a, b): return a + b, 0.0), 1.0)
+			for tier in range(1, 4):
+				var tail := func(p: Array): return p.slice(tier).reduce(func(a, b): return a + b, 0.0)
+				valid = valid and table[tier] >= 0.0 and tail.call(table) + 0.00001 >= tail.call(last)
+			last = table
+			if wave in [5, 10]:
+				var counts := [0, 0, 0, 0]
+				var rng := RandomNumberGenerator.new()
+				rng.seed = 410 + wave
+				for i in 20000:
+					counts[roll.call(wave, 0.0, rng.randf()) - 1] += 1
+				for tier in 4:
+					valid = valid and absf(counts[tier] / 20000.0 - table[tier]) < 0.012
+				valid = valid and table[2] <= (0.03 if wave == 5 else 0.08) and table[3] <= (0.001 if wave == 5 else 0.02)
+		check(valid, "%s: restrained cumulative rarity odds match 20000 seeded rolls at rounds 5 and 10" % odds.get_method())
+
+	var original := root.size
+	var titles := ["El Taco al Pastor", "El Burrito", "El Churro", "El Elote", "La Quesadilla"]
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		m.show_character_select()
+		await audit_text(m, "playtest character selection")
+		var grid := m.ui.find_child("CharacterGrid", true, false) as Control
+		var fits := true
+		var sizes := []
+		for i in titles.size():
+			var title := grid.get_child(i).get_node("Face/HeroTitle") as Label
+			var curve := title.get_node("CurvedTitle")
+			sizes.append(curve.points)
+			fits = fits and title.text == titles[i] and curve.points >= 30
+		check(fits, "short selector titles have larger curved lettering at %s: %s" % [target, sizes])
+	root.size = original
+
 
 func test_boss_variety() -> void:
 	var dir := make_temp_dir("boss-variety")
@@ -2624,7 +2769,7 @@ func test_results(m) -> void:
 			var hero := page.find_child("HeroTitle", true, false) as Label if page else null
 			var emblem := page.find_child("ResultEmblem", true, false) as TextureRect if page else null
 			check(title != null and title.text == ("¡VICTORIA!" if won else "¡HAS CAÍDO!")
-				and title.get_child_count() == 1 and hero != null and hero.text == "EL BURRITO TANQUE"
+				and title.get_child_count() == 1 and hero != null and hero.text == "El Burrito"
 				and emblem != null and emblem.texture == (trophy if won else skull), "S38: curved title, hero and emblem")
 			var expected := [["RONDAS SUPERADAS" if won else "RONDA ALCANZADA", "10 / 10" if won else "7 / 10"],
 				["ZOMBIS ELIMINADOS", "99999"], ["MONEDAS GANADAS", "999999"], ["NIVEL FINAL", "99"],
@@ -3190,8 +3335,7 @@ func test_menu_rotation() -> void:
 	m.stats.path = ""
 	m.bindings.path = ""
 	root.add_child(m)
-	var titles := ["EL TACO AL PASTOR", "EL BURRITO TANQUE", "EL CHURRO VELOZ",
-		"EL ELOTE FRANCOTIRADOR", "LA QUESADILLA CURATIVA"]
+	var titles := ["El Taco al Pastor", "El Burrito", "El Churro", "El Elote", "La Quesadilla"]
 	var period: float = Data.new().get_script().get_script_constant_map().get("MENU_CARD_PERIOD", 0.0)
 	check(period == 30.0 and m.has_method("advance_menu_card"), "menu cycles on a 30-second clock")
 	if not m.has_method("advance_menu_card"):
@@ -3376,7 +3520,7 @@ func test_frontend(m) -> void:
 		for pair in [["TabVideo", "FpsLimit"], ["TabGameplay", "ViewMode"], ["TabSound", "MasterVolume"], ["TabControls", "Key_move_up"]]:
 			m.ui.find_child(pair[0], true, false).pressed.emit()
 			check(m.ui.find_child(pair[1], true, false).is_visible_in_tree(), "T29: visible tab control " + pair[1])
-		check(m.ui.find_children("Key_*", "Button", true, false).size() == 5, "T29: only single-player actions are editable")
+		check(m.ui.find_children("Key_*", "Button", true, false).size() == 6, "T29: only single-player actions are editable")
 		var key := m.ui.find_child("Key_move_up", true, false) as Button
 		var previous := key.text
 		key.pressed.emit()
@@ -4438,7 +4582,7 @@ func test_leveling(m) -> void:
 	var button := m.ui.find_child("ChooseUpgrade0", true, false) as Button
 	if button != null:
 		button.pressed.emit()
-	check(button != null and m.run["bonus"] == expected and m.run["pending_upgrades"] == [3, 4] and m.run["upgrades"].size() == 1 and cost.call() > price, "choosing applies exact stats and queues the next higher-cost screen")
+	check(button != null and m.run["bonus"] == expected and m.run["pending_upgrades"] == [3, 4] and m.run["upgrades"].size() == 1 and cost.call() == 3, "choosing applies exact stats and resets the next screen's cost")
 	var pending := m.ui.find_child("UpgradePending", true, false) as Label
 	check(pending != null and pending.text == "2 DE 3", "next screen shows ordered choice counter")
 	check(choose.call(0) and m.state == "levelup" and m.run["pending_upgrades"] == [4], "second choice advances to the third screen")
@@ -4592,7 +4736,7 @@ func test_levelup_cards(m) -> void:
 	var repeat := m.ui.find_child("RepeatUpgrade", true, false) as Button
 	var price: int = m.upgrade_reroll_cost()
 	check(title != null and title.text == "¡SUBISTE DE NIVEL!" and pending != null and pending.text == "1 DE 2"
-		and repeat != null and repeat.text == "REPETIR  ·  %d MONEDAS" % price
+		and repeat != null and repeat.text == "REPETIR - %d" % price
 		and m.ui.find_child("PapelPicado", true, false) != null, "the level-up frame shows its title, pending counter, paper strip and reroll price")
 
 	var original := root.size
@@ -5206,7 +5350,7 @@ func test_card_scroll_titles(m) -> void:
 				"menu":
 					m.show_menu()
 					for i in Data.CHARACTERS.size():
-						if m.screen_ui.find_child("MenuHero", true, false).get_node("HeroTitle").text == "EL ELOTE FRANCOTIRADOR":
+						if m.screen_ui.find_child("MenuHero", true, false).get_node("HeroTitle").text == "El Elote":
 							break
 						m.advance_menu_card(Data.MENU_CARD_PERIOD + 0.4)
 					card = m.screen_ui.find_child("MenuHero", true, false)
@@ -5224,7 +5368,7 @@ func test_card_scroll_titles(m) -> void:
 			var title: Label = card.find_child("HeroTitle", true, false)
 			var curve := title.get_node_or_null("CurvedTitle") if title != null else null
 			var fits := false
-			if curve != null and title.text == "EL ELOTE FRANCOTIRADOR":
+			if curve != null and title.text == "El Elote":
 				var scale_by := frame.size / frame.texture.get_size()
 				var glyphs: Array = curve.glyphs
 				var bounds: Rect2 = curve.text_overflow_bounds()[0]

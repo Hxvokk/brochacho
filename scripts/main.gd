@@ -1319,8 +1319,26 @@ func effective_tamal_chance(base: float, luck: float, danger: int) -> float:
 
 
 func add_drop(pos: Vector2, drop: Dictionary) -> void:
-	drop["pos"] = pos.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end)
-	run["drops"].append(drop)
+	var at := pos.clamp(Data.ARENA_RECT.position, Data.ARENA_RECT.end)
+	var drops: Array = run["drops"]
+	if not drop.has("tamal") and drops.size() >= Data.DROP_MERGE_START:
+		var count := 0
+		var nearest: Dictionary = {}
+		var best := INF
+		for existing: Dictionary in drops:
+			if existing.has("tamal"):
+				continue
+			count += 1
+			var distance := at.distance_squared_to(existing["pos"])
+			if distance < best:
+				best = distance
+				nearest = existing
+		if count >= Data.DROP_HARD_CAP or (count >= Data.DROP_MERGE_START and best <= Data.DROP_MERGE_RADIUS ** 2):
+			nearest["v"] = int(nearest.get("v", 0)) + int(drop.get("v", 0))
+			nearest["xp"] = nearest.get("xp", 0) + drop.get("xp", 0)
+			return
+	drop["pos"] = at
+	drops.append(drop)
 
 
 func tamal_count() -> int:
@@ -2181,15 +2199,7 @@ func step(dt: float, dir: Vector2) -> void:
 	update_enemy_bullets(dt)
 	update_shockwaves(dt)
 
-	for c in range(run["drops"].size() - 1, -1, -1):
-		var d: Dictionary = run["drops"][c]
-		var dd: float = p["pos"].distance_to(d["pos"])
-		var pickup_scale := maxf(0.1, 1.0 + run["bonus"]["pickup"])
-		if dd < 90.0 * pickup_scale and dd > 0.01:
-			d["pos"] = d["pos"].move_toward(p["pos"], 320.0 * dt)
-		if dd < 18.0 * pickup_scale:
-			collect_drop(d, true)
-			run["drops"].remove_at(c)
+	update_drops(dt, p["pos"])
 
 	var floaters: Array = run["floaters"]
 	var kept := 0
@@ -2205,6 +2215,33 @@ func step(dt: float, dir: Vector2) -> void:
 	activate_prop_warnings(run["spawn_clock"])
 	if run["hitstop"] <= 0.0:
 		check_wave_end()
+
+
+func pickup_scale() -> float:
+	return maxf(0.1, 1.0 + effective_stat("pickup"))
+
+
+func pickup_radius() -> float:
+	return Data.PICKUP_MAGNET_RADIUS * pickup_scale()
+
+
+func update_drops(dt: float, player_pos: Vector2) -> void:
+	var scale_by := pickup_scale()
+	var catch_squared := (Data.PICKUP_CATCH_RADIUS * scale_by) ** 2
+	var magnet_squared := pickup_radius() ** 2
+	var tamal_squared := (Data.TAMAL_MAGNET_RADIUS * scale_by) ** 2
+	var drops: Array = run["drops"]
+	for i in range(drops.size() - 1, -1, -1):
+		var drop: Dictionary = drops[i]
+		var distance := player_pos.distance_squared_to(drop["pos"])
+		if distance < catch_squared:
+			collect_drop(drop, true)
+			drops.remove_at(i)
+		elif drop.has("tamal"):
+			if distance < tamal_squared:
+				drop["pos"] = drop["pos"].move_toward(player_pos, Data.TAMAL_PULL_SPEED * dt)
+		elif distance < magnet_squared:
+			drop["pos"] = drop["pos"].move_toward(player_pos, Data.PICKUP_PULL_SPEED * dt)
 
 
 func check_wave_end() -> void:
@@ -2642,10 +2679,23 @@ func spend_coins(amount: int) -> void:
 	stats.add("coins_spent", amount)
 
 
+func repeat_cost(attempts: int) -> int:
+	return Data.REROLL_BASE + Data.REROLL_STEP * attempts
+
+
 func reroll_cost() -> int:
-	var total := active_rounds_total()
-	var index: int = run["wave"] if total == Data.MODES["short"] else roundi(Data.curve_round(run["wave"], total))
-	return 2 + index + run["rerolls"]
+	return repeat_cost(run["rerolls"])
+
+
+func shop_repeat_label() -> String:
+	var key: InputEventKey = InputMap.action_get_events(&"reroll")[0]
+	return "REPETIR (%s) - %d" % [OS.get_keycode_string(key.keycode).to_upper(), reroll_cost()]
+
+
+func repeat_shop_offers() -> void:
+	if state == "shop" and not screen_ui.has_node("WeaponPopup"):
+		reroll()
+		show_shop()
 
 
 func reroll() -> bool:
@@ -3134,7 +3184,7 @@ func make_menu_hero(index: int, id: String) -> Control:
 	number.name = "HeroNumber"
 	number.z_index = 2
 	var ribbon := Rect2(271, 903, 358, 64) if framed else Rect2(211, 916, 478, 64)
-	var points := 39 if framed else 42
+	var points := 55 if framed else 42
 	while display_font.get_string_size(hero.card_title, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > ribbon.size.x:
 		points -= 1
 	var title := market_label(layer, hero.card_title, ribbon, points,
@@ -3249,7 +3299,8 @@ func market_control_icon(body: String, width: int, height: int) -> Texture2D:
 
 const OPTION_TABS := {"sound": "Sonido", "video": "Video", "controls": "Controles", "gameplay": "Jugabilidad"}
 const CONTROL_CAPTIONS := {&"move_up": "Arriba", &"move_down": "Abajo",
-	&"move_left": "Izquierda", &"move_right": "Derecha", &"pause": "Pausa"}
+	&"move_left": "Izquierda", &"move_right": "Derecha", &"pause": "Pausa",
+	&"reroll": "REPETIR TIENDA"}
 var binding_action := &""
 
 
@@ -3370,7 +3421,7 @@ func refresh_binding_caps() -> void:
 		var keys := InputMap.action_get_events(action)
 		var listening: bool = action == binding_action
 		cap.text = "PULSA UNA TECLA..." if listening else OS.get_keycode_string(keys[0].keycode).to_upper()
-		cap.tooltip_text = "Tecla alternativa: " + OS.get_keycode_string(keys[1].keycode)
+		cap.tooltip_text = "Tecla alternativa: " + OS.get_keycode_string(keys[1].keycode) if keys.size() > 1 else ""
 		var width := 330.0 if listening else 144.0
 		var points := fit_font_size(cap.text, width - 34, 27, 12, cap.get_theme_font("font"))
 		front_button_style(cap, "keycap_listening" if listening else "keycap", points,
@@ -3504,14 +3555,16 @@ class CurvedRibbonTitle extends Control:
 	var glyphs: Array[Dictionary] = []
 	var caption := ""
 	var half_width: float
+	var glyph_width_scale := 1.0
 	var fill: Color
 
 	func fit(label: Label, area: Rect2, texture_size: Vector2, center: float,
-			source_radius: float, source_sag: float, safe_radius: float, ink_height_limit: float) -> void:
+			source_radius: float, source_sag: float, safe_radius: float, ink_height_limit: float,
+			preferred_points := 0, min_width_scale := 1.0) -> void:
 		caption = label.text
 		font = label.get_theme_font("font")
 		fill = label.get_theme_color("font_color")
-		points = label.get_theme_font_size("font_size")
+		points = preferred_points if preferred_points > 0 else label.get_theme_font_size("font_size")
 		outline = label.get_theme_constant("outline_size")
 		var scale_by := area.size / texture_size
 		half_width = safe_radius * scale_by.x
@@ -3525,19 +3578,21 @@ class CurvedRibbonTitle extends Control:
 			for code in codes:
 				width += font.get_char_size(code, points).x
 			# Extra room for italic overhang and the rotated outline.
-			if width * 0.5 + outline + points * 0.17 <= half_width or points == 1:
+			var width_limit := half_width - outline - points * 0.17
+			glyph_width_scale = minf(1.0, width_limit / maxf(1.0, width * 0.5))
+			if glyph_width_scale >= min_width_scale or points == 1:
 				ink = ink_height(codes)
 				if ink.y - ink.x + outline <= ink_height_limit * scale_by.y or points == 1:
 					break
 			points -= 1
 		var baseline := center * scale_by.y - (ink.x + ink.y) * 0.5
-		var x := -width * 0.5
+		var x := -width * 0.5 * glyph_width_scale
 		for code in codes:
 			var half_advance := font.get_char_size(code, points).x * 0.5
-			var u := x + half_advance
+			var u := x + half_advance * glyph_width_scale
 			glyphs.append({"code": code, "at": Vector2(u, baseline + sag * pow(u / radius, 2)),
 				"angle": atan(2.0 * sag * u / (radius * radius)), "advance": half_advance})
-			x += 2.0 * half_advance
+			x += 2.0 * half_advance * glyph_width_scale
 		position = area.position - label.position
 		size = area.size
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3569,7 +3624,8 @@ class CurvedRibbonTitle extends Control:
 			var ink := Rect2(origin, server.font_get_glyph_size(rid, key, index))
 			if not ink.has_area():
 				continue
-			var transform := Transform2D(glyph.angle, Vector2(size.x * 0.5, 0) + glyph.at)
+			var transform := Transform2D(glyph.angle, Vector2(glyph_width_scale, 1.0), 0.0,
+				Vector2(size.x * 0.5, 0) + glyph.at)
 			var bounds: Rect2 = transform * ink.grow(outline * 0.5)
 			extents = extents.merge(bounds) if extents.has_area() else bounds
 		return [extents, Rect2(size.x / 2 - half_width, 0, half_width * 2, size.y), caption]
@@ -3577,7 +3633,7 @@ class CurvedRibbonTitle extends Control:
 	func _draw() -> void:
 		for draw_outline in [true, false]:
 			for glyph in glyphs:
-				draw_set_transform(Vector2(size.x * 0.5, 0) + glyph.at, glyph.angle)
+				draw_set_transform(Vector2(size.x * 0.5, 0) + glyph.at, glyph.angle, Vector2(glyph_width_scale, 1.0))
 				var start := Vector2(-glyph.advance, 0)
 				if not draw_outline:
 					paint_font.draw_char(get_canvas_item(), start, glyph.code, points, fill)
@@ -3635,16 +3691,19 @@ func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, r
 	return label
 
 
-func curve_card_title(label: Label, frame: Rect2) -> void:
+func curve_card_title(label: Label, frame: Rect2, selector := false) -> void:
 	var texture := market_texture("lottery_frame")
 	if texture == null or display_font == null or display_font == ThemeDB.fallback_font:
 		return
 	label.add_theme_font_override("font", display_font)
 	label.add_theme_constant_override("outline_size", 0)
 	var curve := CurvedRibbonTitle.new()
-	curve.fit(label, frame, texture.get_size(), Data.UI_CARD_SCROLL_CENTER,
+	var center := Data.UI_SELECTOR_SCROLL_CENTER if selector else Data.UI_CARD_SCROLL_CENTER
+	curve.fit(label, frame, texture.get_size(), center,
 		Data.UI_CARD_SCROLL_RADIUS, Data.UI_CARD_SCROLL_SAG, Data.UI_CARD_SCROLL_RADIUS,
-		Data.UI_CARD_SCROLL_INK_HEIGHT)
+		Data.UI_SELECTOR_INK_HEIGHT if selector else Data.UI_CARD_SCROLL_INK_HEIGHT,
+		Data.UI_SELECTOR_TITLE_POINTS if selector else 0,
+		Data.UI_SELECTOR_MIN_WIDTH_SCALE if selector else 1.0)
 	attach_curved_title(label, curve)
 
 
@@ -3746,11 +3805,11 @@ func show_how_to() -> void:
 		"En Opciones puedes cambiar la vista y la resolución de ventana.",
 		"Recoge Tamales para recuperar PS.",
 		"Recoge monedas para comprar armas u objetos. Las que dejes pasan a una reserva que duplica futuras recogidas hasta agotarse.",
-		"Bloquear guarda la oferta. Repetir cambia las que no bloqueaste por un costo creciente.",
+		"Bloquear guarda la oferta. Repetir (R por defecto) cambia las demás: 3 monedas, luego +1.",
 		"En la tienda, pulsa un arma equipada para combinar dos copias del mismo nivel o reciclarla. Conserva al menos un arma.",
 		"Las fichas doradas dan monedas y XP. Cada nivel da +1 PS máximo.",
 		"Fin de ronda: Recolección paga monedas y XP. Elige mejoras antes de ir a la tienda.",
-		"Puedes repetir las cuatro mejoras con monedas. Sobrevive %d rondas." % rounds_total,
+		"Repetir mejoras cuesta 3 monedas, luego +1; se reinicia en cada nivel. Sobrevive %d rondas." % rounds_total,
 		"En la última aparece uno de tres jefes: sal de las zonas rojas antes del ataque.",
 	]:
 		var label := add_label(body, line, 17)
@@ -4106,7 +4165,7 @@ func show_market_character_select() -> void:
 		selection_fit(title, 202, 24)
 		title.size = Vector2(206, 30)
 		title.name = "HeroTitle"
-		curve_card_title(title, Rect2(Vector2.ZERO, extent))
+		curve_card_title(title, Rect2(Vector2.ZERO, extent), true)
 		tile.mouse_entered.connect(show_character_preview.bind(preview, c))
 		tile.mouse_exited.connect(restore_character_preview.bind(preview))
 	selection_button(page, "Random", "⚄ Aleatorio",
@@ -4547,7 +4606,7 @@ func roll_upgrades(previous_first := "") -> void:
 		if i == 0 and pool.size() > 1 and pool[index]["id"] == previous_first:
 			index = (index + upgrade_rng.randi_range(1, pool.size() - 1)) % pool.size()
 		var card: Dictionary = pool.pop_at(index).duplicate(true)
-		var tier := Data.upgrade_tier(run["pending_upgrades"][0], run["bonus"]["luck"], upgrade_rng.randf())
+		var tier := Data.upgrade_tier(run["wave"], run["bonus"]["luck"], upgrade_rng.randf())
 		card["tier"] = tier
 		for key in card["mods"]:
 			card["mods"][key] *= tier
@@ -4557,6 +4616,7 @@ func roll_upgrades(previous_first := "") -> void:
 
 func open_upgrade_choice() -> void:
 	state = "levelup"
+	run["rerolls"] = 0
 	run["msg"] = ""
 	roll_upgrades()
 	show_levelup()
@@ -4579,7 +4639,7 @@ func choose_upgrade(index: int) -> bool:
 
 
 func upgrade_reroll_cost() -> int:
-	return 1 + int(run["pending_upgrades"][0]) if state == "levelup" else 0
+	return repeat_cost(run["rerolls"]) if state == "levelup" else 0
 
 
 func reroll_upgrade() -> bool:
@@ -4593,6 +4653,7 @@ func reroll_upgrade() -> bool:
 		return false
 	spend_coins(cost)
 	stats.add("upgrade_rerolls")
+	run["rerolls"] += 1
 	roll_upgrades(run["upgrade_offers"][0]["id"])
 	run["msg"] = ""
 	play_sfx("click")
@@ -4826,7 +4887,7 @@ func show_levelup() -> void:
 		var button := make_upgrade_card(offers[i], i, texture)
 		market_place(row, button, Rect2(Vector2(i * (UPGRADE_CARD_SIZE.x + UPGRADE_CARD_GAP), 0), UPGRADE_CARD_SIZE))
 		decorate_upgrade_card(button, offers[i], i, texture != null)
-	var repeat := make_button("RepeatUpgrade", "REPETIR  ·  %d MONEDAS" % upgrade_reroll_cost(), reroll_upgrade)
+	var repeat := make_button("RepeatUpgrade", "REPETIR - %d" % upgrade_reroll_cost(), reroll_upgrade)
 	market_place(page, repeat, Rect2(700, 881, 520, 82))
 	var footer := Rect2(630, 987, 660, 46)
 	var message: String = run["msg"]
@@ -4959,8 +5020,8 @@ func show_textured_shop() -> void:
 		market_label(page, harvest_caption(), Rect2(1106, 103, 180, 42), 19, MARKET_GOLD)
 	if run["coin_reserve"] > 0:
 		market_label(page, "Reserva: %d" % run["coin_reserve"], Rect2(1290, 103, 182, 42), 19, MARKET_GOLD).name = "CoinReserve"
-	var repeat := pregame_button(page, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
-	shop_button_skin(repeat, "bronze_button", 29, MARKET_INK)
+	var repeat := pregame_button(page, "Reroll", shop_repeat_label(), repeat_shop_offers)
+	shop_button_skin(repeat, "bronze_button", 24, MARKET_INK)
 	repeat.position = Vector2(1516, 62)
 	repeat.size = Vector2(324, 76)
 
@@ -5018,7 +5079,7 @@ func show_shop() -> void:
 	if run["coin_reserve"] > 0:
 		var reserve := add_label(header, "Reserva: %d" % run["coin_reserve"], 20, HUD_GOLD)
 		reserve.name = "CoinReserve"
-	var repeat := pregame_button(header, "Reroll", "REPETIR - %d" % reroll_cost(), func(): reroll(); show_shop())
+	var repeat := pregame_button(header, "Reroll", shop_repeat_label(), repeat_shop_offers)
 	repeat.custom_minimum_size.x = 216
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 12)
@@ -5678,11 +5739,16 @@ func build_stats(panel: Control, width: float, textured := false, textured_spaci
 				icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			var value: float = harvest_income() if key == "harvest" else effective_stat(key)
 			var points := 23 if textured else 13
-			var label := shop_line(line, "Nivel" if key == "level" else Data.STATS[key][0], points, MARKET_CREAM if textured else HUD_MUTED)
+			var caption: String = "Nivel" if key == "level" else Data.STATS[key][0]
+			if key == "pickup" and paused:
+				caption = "Rango de recolección"
+			var label := shop_line(line, caption, points, MARKET_CREAM if textured else HUD_MUTED)
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var number := Data.stat_value(key, value) if key != "level" else str(run["level"])
 			if key == "hp":
 				number = str(roundi(max_hp()))
+			elif key == "pickup" and paused:
+				number = "%d px" % roundi(pickup_radius())
 			add_label(line, number, points, stat_color(value)).name = "StatValue_" + key
 	tabs.current_tab = stats_tab
 	tabs.tab_changed.connect(func(index: int): stats_tab = index)
@@ -6127,6 +6193,9 @@ func _input(event: InputEvent) -> void:
 	if event.keycode == KEY_F11:
 		set_fullscreen(not settings["fullscreen"])
 		get_viewport().set_input_as_handled()
+	elif state == "shop" and not screen_ui.has_node("WeaponPopup") and event.is_action_pressed(&"reroll"):
+		get_viewport().set_input_as_handled()
+		repeat_shop_offers()
 	elif event.keycode == KEY_ESCAPE:
 		var id: String = "CloseOptions" if options_from_pause else ESCAPE_BACK_BUTTONS.get(state, "")
 		if state == "shop" and screen_ui.has_node("WeaponPopup"):
@@ -6799,7 +6868,12 @@ func draw_equipped_weapons(pp: Vector2) -> void:
 
 
 func draw_orb(at: Vector2, value: int, has_xp: bool) -> void:
-	var radius := 16.0 if value >= 5 else (13.5 if value >= 2 else 11.5)
+	var tier := 0
+	for threshold: int in Data.DROP_VALUE_STEPS:
+		if value < threshold:
+			break
+		tier += 1
+	var radius: float = Data.DROP_VISUAL_RADII[tier]
 	radius += 0.5 * sin(anim_t * 5.0 + at.x * 0.07 + at.y * 0.04)
 	if has_xp:
 		draw_circle(at, radius + 3.0, Color("ffd27b65"), false, 1.5, true)
