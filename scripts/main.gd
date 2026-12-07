@@ -3189,7 +3189,7 @@ func make_menu_hero(index: int, id: String) -> Control:
 		points -= 1
 	var title := market_label(layer, hero.card_title, ribbon, points,
 		MARKET_INK if framed else MARKET_CREAM, framed)
-	curve_card_title(title, card)
+	curve_card_title(title, card, true)
 	title.name = "HeroTitle"
 	title.z_index = 2
 	return layer
@@ -3557,16 +3557,18 @@ class CurvedRibbonTitle extends Control:
 	var half_width: float
 	var glyph_width_scale := 1.0
 	var fill: Color
+	var outline_color: Color
 
 	func fit(label: Label, area: Rect2, texture_size: Vector2, center: float,
 			source_radius: float, source_sag: float, safe_radius: float, ink_height_limit: float,
-			preferred_points := 0, min_width_scale := 1.0) -> void:
+			readable := false) -> void:
 		caption = label.text
 		font = label.get_theme_font("font")
 		fill = label.get_theme_color("font_color")
-		points = preferred_points if preferred_points > 0 else label.get_theme_font_size("font_size")
 		outline = label.get_theme_constant("outline_size")
+		outline_color = label.get_theme_color("font_outline_color") if readable else MARKET_INK
 		var scale_by := area.size / texture_size
+		points = ceili(100 * scale_by.x) if readable else label.get_theme_font_size("font_size")
 		half_width = safe_radius * scale_by.x
 		var radius := source_radius * scale_by.x
 		var sag := source_sag * scale_by.y
@@ -3579,8 +3581,11 @@ class CurvedRibbonTitle extends Control:
 				width += font.get_char_size(code, points).x
 			# Extra room for italic overhang and the rotated outline.
 			var width_limit := half_width - outline - points * 0.17
-			glyph_width_scale = minf(1.0, width_limit / maxf(1.0, width * 0.5))
-			if glyph_width_scale >= min_width_scale or points == 1:
+			if readable:
+				width_limit = half_width * 0.80
+			glyph_width_scale = 1.0 if readable else minf(1.0, width_limit / maxf(1.0, width * 0.5))
+			var width_fits := width * 0.5 <= width_limit if readable else glyph_width_scale >= 1.0
+			if width_fits or points == 1:
 				ink = ink_height(codes)
 				if ink.y - ink.x + outline <= ink_height_limit * scale_by.y or points == 1:
 					break
@@ -3590,8 +3595,11 @@ class CurvedRibbonTitle extends Control:
 		for code in codes:
 			var half_advance := font.get_char_size(code, points).x * 0.5
 			var u := x + half_advance * glyph_width_scale
+			var angle := atan(2.0 * sag * u / (radius * radius))
+			if readable:
+				angle = clampf(angle, -PI / 30, PI / 30)
 			glyphs.append({"code": code, "at": Vector2(u, baseline + sag * pow(u / radius, 2)),
-				"angle": atan(2.0 * sag * u / (radius * radius)), "advance": half_advance})
+				"angle": angle, "advance": half_advance})
 			x += 2.0 * half_advance * glyph_width_scale
 		position = area.position - label.position
 		size = area.size
@@ -3638,7 +3646,7 @@ class CurvedRibbonTitle extends Control:
 				if not draw_outline:
 					paint_font.draw_char(get_canvas_item(), start, glyph.code, points, fill)
 				elif outline > 0:
-					paint_font.draw_char_outline(get_canvas_item(), start, glyph.code, points, outline, MARKET_INK)
+					paint_font.draw_char_outline(get_canvas_item(), start, glyph.code, points, outline, outline_color)
 		draw_set_transform(Vector2.ZERO)
 
 
@@ -3691,24 +3699,32 @@ func screen_ribbon(parent: Control, caption: String, area: Rect2, points: int, r
 	return label
 
 
-func curve_card_title(label: Label, frame: Rect2, selector := false) -> void:
+func curve_card_title(label: Label, frame: Rect2, readable := false) -> void:
 	var texture := market_texture("lottery_frame")
-	if texture == null or display_font == null or display_font == ThemeDB.fallback_font:
+	if readable:
+		label.add_theme_font_override("font", hud_bold)
+		label.add_theme_constant_override("outline_size", 1)
+		label.add_theme_color_override("font_color", Color("2a1a10"))
+		label.add_theme_color_override("font_outline_color", Color("fff1d6"))
+	elif texture != null and display_font != null and display_font != ThemeDB.fallback_font:
+		label.add_theme_font_override("font", display_font)
+		label.add_theme_constant_override("outline_size", 0)
+	else:
 		return
-	label.add_theme_font_override("font", display_font)
-	label.add_theme_constant_override("outline_size", 0)
+	if texture == null:
+		return
 	var curve := CurvedRibbonTitle.new()
-	var center := Data.UI_SELECTOR_SCROLL_CENTER if selector else Data.UI_CARD_SCROLL_CENTER
+	var center := Data.UI_CARD_SCROLL_CENTER - 4.0 if readable else Data.UI_CARD_SCROLL_CENTER
+	var sag := Data.UI_CARD_SCROLL_SAG * (0.5 if readable else 1.0)
 	curve.fit(label, frame, texture.get_size(), center,
-		Data.UI_CARD_SCROLL_RADIUS, Data.UI_CARD_SCROLL_SAG, Data.UI_CARD_SCROLL_RADIUS,
-		Data.UI_SELECTOR_INK_HEIGHT if selector else Data.UI_CARD_SCROLL_INK_HEIGHT,
-		Data.UI_SELECTOR_TITLE_POINTS if selector else 0,
-		Data.UI_SELECTOR_MIN_WIDTH_SCALE if selector else 1.0)
-	attach_curved_title(label, curve)
+		Data.UI_CARD_SCROLL_RADIUS, sag, Data.UI_CARD_SCROLL_RADIUS,
+		Data.UI_HERO_NAME_INK_HEIGHT if readable else Data.UI_CARD_SCROLL_INK_HEIGHT, readable)
+	attach_curved_title(label, curve, readable)
 
 
-func attach_curved_title(label: Label, curve: CurvedRibbonTitle) -> void:
-	curve.paint_font = ribbon_paint_font(curve.font)
+func attach_curved_title(label: Label, curve: CurvedRibbonTitle, use_raster := false) -> void:
+	# At the hero names' shallow angles, use the same hinted glyphs as the body text.
+	curve.paint_font = curve.font if use_raster else ribbon_paint_font(curve.font)
 	label.add_child(curve)
 	label.self_modulate.a = 0.0  # The full caption stays on the original Label.
 

@@ -1375,13 +1375,10 @@ func test_round_playtest(m) -> void:
 		await audit_text(m, "playtest character selection")
 		var grid := m.ui.find_child("CharacterGrid", true, false) as Control
 		var fits := true
-		var sizes := []
 		for i in titles.size():
 			var title := grid.get_child(i).get_node("Face/HeroTitle") as Label
-			var curve := title.get_node("CurvedTitle")
-			sizes.append(curve.points)
-			fits = fits and title.text == titles[i] and curve.points >= 30
-		check(fits, "short selector titles have larger curved lettering at %s: %s" % [target, sizes])
+			fits = fits and title.text == titles[i] and title.has_node("CurvedTitle")
+		check(fits, "selector cards keep their exact mixed-case captions and curved titles at %s" % target)
 	root.size = original
 
 
@@ -5382,14 +5379,60 @@ func test_card_scroll_titles(m) -> void:
 				for glyph in glyphs:
 					var first: Vector2 = glyphs.front().at
 					var radius := Data.UI_CARD_SCROLL_RADIUS * scale_by.x
-					var expected := Data.UI_CARD_SCROLL_SAG * scale_by.y * (pow(glyph.at.x / radius, 2)
-						- pow(first.x / radius, 2))
+					var sag := -15.0 if view in ["defeat", "victory"] else -7.5
+					var expected := sag * scale_by.y * (pow(glyph.at.x / radius, 2) - pow(first.x / radius, 2))
 					fits = fits and absf(glyph.at.y - first.y - expected) < 0.001 and glyph.at.x * glyph.angle <= 0.0
 			if not fits:
 				failures.append("%s %s" % [view, target])
+	check(failures.is_empty(), "S40: hero title follows the cream arc and fits on every card at 1080p and 720p %s" % [failures])
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		m.show_character_select()
+		await process_frame
+		var grid: Node = m.screen_ui.find_child("CharacterGrid", true, false)
+		for hero in Data.CHARACTERS:
+			var face := grid.get_node(NodePath(hero.id + "/Face"))
+			check_readable_card_title(m, face.get_node("HeroTitle"), face.get_node("Loteria"), hero.card_title, "selector")
+		for i in Data.CHARACTERS.size():
+			m.menu_card_index = i
+			m.show_menu()
+			await process_frame
+			var card: Node = m.screen_ui.find_child("MenuHero", true, false)
+			check_readable_card_title(m, card.get_node("HeroTitle"),
+				m.screen_ui.find_child("LoteriaFrame", true, false), Data.CHARACTERS[i].card_title, "menu")
 	root.size = original
 	m.show_menu()
-	check(failures.is_empty(), "S40: longest hero title follows the cream arc and fits on every card at 1080p and 720p %s" % [failures])
+
+
+func check_readable_card_title(m, title: Label, frame: TextureRect, caption: String, view: String) -> void:
+	var curve := title.get_node_or_null("CurvedTitle")
+	var desc := "%s %s at %sp" % [view, caption, root.size.y]
+	var font := title.get_theme_font("font")
+	var readable: bool = curve != null and title.text == caption and curve.caption == caption and font == m.hud_bold \
+		and title.get_theme_color("font_color") == Color("2a1a10") \
+		and title.get_theme_color("font_outline_color") == Color("fff1d6") \
+		and title.get_theme_constant("outline_size") == 1
+	check(readable, "%s uses mixed-case bold Nunito with dark fill and a thin light outline" % desc)
+	var tracking_ok := curve != null
+	var rotation_ok := curve != null
+	var coverage := 0.0
+	var fits := false
+	if curve != null:
+		var right := -INF
+		for glyph in curve.glyphs:
+			tracking_ok = tracking_ok and glyph.at.x - glyph.advance >= right - 0.001
+			right = glyph.at.x + glyph.advance
+			rotation_ok = rotation_ok and absf(glyph.angle) <= deg_to_rad(6.01)
+		var scale_by := frame.size / frame.texture.get_size()
+		var safe := Rect2(Vector2(144, 766) * scale_by, Vector2(280, 73) * scale_by)
+		var ink: Rect2 = curve.text_overflow_bounds()[0]
+		coverage = ink.size.x / safe.size.x
+		var to_screen: Transform2D = title.get_screen_transform() * curve.get_transform()
+		fits = (to_screen * safe.grow(-1)).encloses(to_screen * ink)
+	check(tracking_ok, "%s has nonnegative tracking" % desc)
+	check(rotation_ok, "%s rotates glyphs by at most six degrees" % desc)
+	check(fits and coverage >= 0.69 and coverage <= 0.85,
+		"%s fits with margins and fills approx. 80%% of the ribbon (%.1f%%)" % [desc, coverage * 100.0])
 
 
 func s34_texture_width(parent: Node, id: String, width: int) -> bool:

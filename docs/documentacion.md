@@ -31,7 +31,7 @@
 
 **Personajes jugables (5)**
 
-Las cintas de selección y del menú usan letras más grandes y los títulos cortos: El Taco al Pastor, El Burrito, El Churro, El Elote y La Quesadilla. La vista previa y las pantallas de resultado comparten esos títulos; se conservan los nombres descriptivos en los datos. Audita la selección a 720p, 1080p y 1260p con `tests/shot.gd -- --selector`.
+Las cintas de selección y de la carta del menú usan Nunito negrita en mayúsculas y minúsculas, con tinta oscura, un contorno claro fino y una curva suave. El texto ocupa aproximadamente el 80 % de la zona útil sin comprimir las letras: El Taco al Pastor, El Burrito, El Churro, El Elote y La Quesadilla. La vista previa y las pantallas de resultado comparten los títulos, pero mantienen su tipografía; se conservan los nombres descriptivos en los datos. `tests/shot.gd -- --selector` captura y audita la selección a 720p, 1080p y 1260p y la carta del menú a 1080p. Añade `--before` al capturar la versión de referencia a 1080p para guardar las imágenes de comparación sin sobrescribir las actuales.
 
 | Personaje | Característica | Arma preseleccionada |
 |---|---|---|

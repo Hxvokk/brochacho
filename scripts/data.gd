@@ -27,11 +27,8 @@ const UI_CARD_SCROLL_SAG := -15.0
 const UI_CARD_SCROLL_RADIUS := 140.0
 const UI_CARD_SCROLL_INK_HEIGHT := 40.0
 const UI_CARD_ART_GAP := 0.002
-# Selector tiles are narrow: allow a condensed fit while keeping tall lettering.
-const UI_SELECTOR_TITLE_POINTS := 42
-const UI_SELECTOR_INK_HEIGHT := 61.0
-const UI_SELECTOR_SCROLL_CENTER := UI_CARD_SCROLL_CENTER - 4.0
-const UI_SELECTOR_MIN_WIDTH_SCALE := 0.72
+# Mixed-case hero names can use more of the cream ribbon height without compressing glyphs.
+const UI_HERO_NAME_INK_HEIGHT := 61.0
 
 # Soft merge by proximity; the hard cap folds new loot into the nearest token.
 const DROP_MERGE_START := 40
