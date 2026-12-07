@@ -34,8 +34,6 @@ godot --headless --path . --import   # solo la primera vez: importa los recursos
 godot --path .                       # abre el juego
 ```
 
-También puedes abrir `project.godot` desde el editor de Godot, importar y pulsar Play (más lento por el depurador).
-
 Al iniciar, pulsa una tecla o haz clic. **Jugar** pide el modo (10 o 20 rondas) y después el personaje, el arma inicial y el picante.
 
 ## Ejecutable de Windows
@@ -54,19 +52,11 @@ El resultado es un solo archivo para Windows de 64 bits que se abre sin instalar
 bash tools/run_smoke.sh      # suite de pruebas automáticas (requiere Git Bash en Windows)
 ```
 
-Resultado esperado: `CHECKS: ... passed, 0 failed`. Otras herramientas de prueba, que abren la ventana del juego:
-
-- `godot --path . --script res://tests/shot.gd -- --<modo>`: genera las capturas de `captures/` y audita desbordes de texto. Los modos están al inicio de `tests/shot.gd`.
-- `godot --path . --script res://tests/bench.gd -- --scenario <nombre>`: mide el rendimiento en combate (cuadros por segundo, llamadas de dibujo). Los escenarios y la forma de leerlos están en `docs/documentacion.md`.
+Resultado esperado: `CHECKS: ... passed, 0 failed`.
 
 ## Documentación
 
-La documentación técnica completa está en [`docs/documentacion.md`](docs/documentacion.md). Para generar el PDF en `build/documentacion.pdf`:
-
-```bash
-python -m pip install fpdf2 pillow
-python tools/docs/build_pdf.py
-```
+La documentación técnica completa está en [`docs/documentacion.md`](docs/documentacion.md).
 
 ## Carpetas
 
@@ -76,9 +66,3 @@ python tools/docs/build_pdf.py
 - `captures/`: capturas de pantalla generadas por las pruebas, usadas como evidencia en la documentación.
 - `tools/`: herramientas de Python para preparar arte, iconos, efectos y audio (`sprites/`, `ui/`, `icons/`, `fx/`, `audio/`) y para generar el PDF (`docs/`); `run_smoke.sh` ejecuta la suite de pruebas. Algunas herramientas leen los originales de `source_art/`, que no se incluye en el repositorio.
 - `docs/`: la documentación técnica (`documentacion.md`).
-
-Los originales de arte y audio (`source_art/`) y el material de trabajo (prompts y planes) viven solo en el equipo del autor y no se versionan.
-
-## Convenciones
-
-Nombres técnicos en inglés y `snake_case`. Los identificadores de contenido se conservan en español (por ejemplo `latigo_churro` y `molcajete`). La documentación se escribe en español. Las pistas de música van en `assets/audio/music/` (OGG) y los efectos en `assets/audio/sfx/` (WAV).
