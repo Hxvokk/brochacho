@@ -365,6 +365,18 @@ Los doce iconos de **Estadísticas → Zombis eliminados** usan los sprites de p
 - **Estado:** satisfactoria.
 - **Errores encontrados y correcciones:** al hacer la prueba se corrigieron (1) un fallo de orden al cargar la escena y (2) el texto de las tarjetas, que se cortaba y mostraba los emojis muy pequeños.
 
+### Medición de rendimiento en combate
+
+Desde la raíz del proyecto, ejecuta en Git Bash con la ventana visible:
+
+```bash
+cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path . --script res://tests/bench.gd -- --scenario explosives"
+```
+
+Repite con `baseline` (sin explosivos) y `boss` (jefe con escolta). Cada escenario usa una semilla fija, seis armas, una horda de 150–300 enemigos y 1.200 pasos de simulación a 60 Hz en una ventana de 1280 × 720. El informe separa el tiempo real entre cuadros, la actualización de combate, la preparación de dibujo y el render en CPU/GPU. Compara **p99**, máximo y cuadros por encima de **20/33 ms** en la misma máquina y con el mismo renderizador. No forma parte de `tools/run_smoke.sh`; las pruebas de lógica no dependen del tiempo de ejecución.
+
+La cámara omite dibujos fuera de pantalla sin cambiar colisiones ni avisos visibles. En combates densos, la cuadrícula reduce las comprobaciones de proyectiles y explosiones sin reordenar impactos. Si aparecen tirones en una partida real, activa **Opciones → Video → Mostrar FPS** y anota GPU, resolución, límite de FPS, vista, ronda y armas; indica si coincide con la primera explosión, una transición de ronda o una acumulación de enemigos. El contador ayuda a localizar el momento, pero no sustituye los percentiles del benchmark.
+
 ### P13 — Experiencia y elección de mejoras
 - **Procedimiento:** en una partida, derrota enemigos, acércate a sus fichas y gana dos niveles en una misma ronda. Al terminar, intenta **Repetir** sin saldo y elige una tarjeta en cada pantalla. En la ronda siguiente revisa el nivel y, desde pausa, reinicia.
 - **Esperado:** fichas atraídas, barra con progreso real y +1 PS máximo por nivel; cuatro tarjetas distintas, rechazo de repetición sin cargo y una elección exacta por nivel antes de la tienda. Se conserva el nivel entre rondas y se vuelve a LV.1 al reiniciar.

@@ -888,6 +888,76 @@ func test_s41(m) -> void:
 	check(loot_ok, "S41: prop loot respects halved and disabled tamal odds without removing an existing tamal")
 
 
+func test_combat_broadphase(m) -> void:
+	var path := "res://scripts/combat_grid.gd"
+	if not ResourceLoader.exists(path):
+		check(false, "combat grid returns the same ordered hits as brute force")
+		return
+	var grid = load(path).new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5617
+	var matches := true
+	for scene in 6:
+		var targets: Array = []
+		for i in 300:
+			var at := Vector2(rng.randf_range(-600.0, 600.0), rng.randf_range(-400.0, 400.0))
+			targets.append({"pos": at, "t": {"size": rng.randf_range(5.0, 70.0)}})
+		# Exact inclusive boundary, negative cells, and a deliberately non-ID order.
+		targets.push_front({"pos": Vector2(-96, 0), "t": {"size": 26.0}, "id": 400})
+		targets.append({"pos": Vector2(-32, 0), "t": {"size": 26.0}, "id": 1})
+		grid.rebuild(targets)
+		for query in 60:
+			var center := Vector2(-64, 0) if query == 0 else targets[rng.randi_range(0, 301)]["pos"] as Vector2
+			var radius := 6.0 if query % 2 == 0 else rng.randf_range(40.0, 150.0)
+			var expected: Array[int] = []
+			var actual: Array[int] = []
+			for i in targets.size():
+				if center.distance_to(targets[i]["pos"]) <= radius + targets[i]["t"]["size"]:
+					expected.append(i)
+			for i in grid.query(center, radius):
+				if center.distance_to(targets[i]["pos"]) <= radius + targets[i]["t"]["size"]:
+					actual.append(i)
+			matches = matches and expected == actual
+	check(matches, "combat grid returns the same ordered hits as brute force")
+	m.new_run("pastor", "pinas")
+	var center: Vector2 = m.run["p"]["pos"]
+	# Four overlapping targets plus distant padding cross the production grid threshold.
+	# The padding can't be hit and must not change the order of affected targets.
+	for i in 64:
+		m.spawn_enemy("armored", "", center + Vector2(32.0 + i * 4.0, 0.0) if i < 4 else center + Vector2(380, 200))
+	for i in 4:
+		m.run["enemies"][i]["hp"] = 1000.0
+	var original_run: Dictionary = m.run.duplicate(true)
+	var aim: String = m.settings["aim_mode"]
+	m.settings["aim_mode"] = "auto"
+	var rounds: Array = []
+	var loaded: int = m.music_loads
+	var grounds: int = m.ground_cache.size()
+	for crowd in [64, 4]:
+		m.run = original_run.duplicate(true)
+		m.run["enemies"].resize(crowd)
+		m.combat_rng.seed = 319
+		m.fire_weapons(0.02)
+		for i in 3:
+			m.run["bullets"].append(m.run["bullets"][0].duplicate(true))
+		m.update_bullets(0.1)
+		var hp: Array = []
+		for i in 4:
+			hp.append(m.run["enemies"][i]["hp"])
+		rounds.append([hp, m.run["kills"], m.run["bullets"].size()])
+	m.settings["aim_mode"] = aim
+	check(rounds[0] == rounds[1] and rounds[0][2] == 0 and rounds[0][0][0] < original_run["enemies"][0]["hp"],
+		"grid and small-crowd projectile paths agree on explosion hits, kills and removal")
+	m.step(1.0 / 60.0, Vector2.ZERO)
+	check(m.music_loads == loaded and m.ground_cache.size() == grounds, "explosive combat after wave setup doesn't load new music or ground")
+	for i in 400:
+		m.add_floater(Vector2.ZERO, "15")
+		m.add_combat_fx({"kind": "puff", "pos": Vector2.ZERO, "r": 10.0, "life": 0.3, "max": 0.3})
+		m.emit_hit_sparks(Vector2.ZERO, i)
+	check(m.run["floaters"].size() == m.FLOATER_CAP and m.run["fx"].size() == m.FX_CAP
+		and m.run["particles"].size() == m.effective_effects()["particles"], "combat feedback stays within its existing caps under a burst")
+
+
 func _initialize() -> void:
 	seed(2389)
 	var m = load("res://main.tscn").instantiate()
@@ -924,6 +994,7 @@ func _initialize() -> void:
 	await test_bosses(m)
 	test_normal_variants(m)
 	test_t26(m)
+	test_combat_broadphase(m)
 	m.show_menu()
 	var lobby_tracks: Array = m.music_catalog["music_lobby"]
 	check(m.state == "menu" and m.desired_music_stem() == "music_lobby" and m.music_player != null

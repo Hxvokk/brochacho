@@ -4,6 +4,7 @@ extends Node2D
 const Data = preload("res://scripts/data.gd")
 const Stats = preload("res://scripts/stats.gd")
 const Bindings = preload("res://scripts/bindings.gd")
+const CombatGrid = preload("res://scripts/combat_grid.gd")
 
 var stats := Stats.new()
 var bindings := Bindings.new()
@@ -113,6 +114,10 @@ var next_id := 1
 var ui: CanvasLayer
 var screen_ui: Control
 var world_draw_base := Transform2D.IDENTITY
+var world_draw_rect := Rect2()
+var combat_grid := CombatGrid.new()
+var projectile_candidates: Array[int] = []
+var explosion_candidates: Array[int] = []
 var font: Font
 var arena_ground: Texture2D
 var arena_procedural: Texture2D
@@ -193,7 +198,7 @@ func _ready() -> void:
 	add_child(ui)
 	screen_ui = make_screen_root(ui)
 	var cfg := ConfigFile.new()
-	if cfg.load("user://best.cfg") == OK:
+	if save_best and cfg.load("user://best.cfg") == OK:
 		best = cfg.get_value("score", "best", 0)
 	load_art()
 	load_fx_art()
@@ -1458,13 +1463,16 @@ func fire_weapons(dt: float, cursor := Vector2.INF) -> void:
 					"weapon": w, "returning": false, "hit": [], "boss_shot": toward_boss})
 
 
-func explode_at(b: Dictionary) -> void:
+func explode_at(b: Dictionary, indexed_targets: Array = []) -> void:
 	request_combat_sfx("explosion")
 	var w: Dictionary = b["weapon"]
 	if DisplayServer.get_name() != "headless":
 		run["shake"] = SHAKE_TIME
 	var hit := false
-	for e in run["enemies"] + run["props"]:
+	var targets: Array = run["enemies"] + run["props"] if indexed_targets.is_empty() else indexed_targets
+	var candidates: Array = range(targets.size()) if indexed_targets.is_empty() else combat_grid.query(b["pos"], b["explode"], explosion_candidates)
+	for index in candidates:
+		var e: Dictionary = targets[index]
 		if e["hp"] > 0 and b["pos"].distance_to(e["pos"]) <= b["explode"] + e["t"]["size"]:
 			hit_with_weapon(e, b["dmg"], Vector2.ZERO, w, Vector2.INF, true)
 			hit = hit or e["id"] > 0
@@ -1480,6 +1488,11 @@ func update_bullets(dt: float) -> void:
 		return
 	var bounds := Data.ARENA_RECT.grow(Data.ARENA_PROJECTILE_MARGIN)
 	var targets: Array = run["enemies"] + run["props"]
+	# Building the index only pays off for multiple queries in a crowd.
+	var use_grid: bool = targets.size() >= 64 and run["bullets"].size() >= 4
+	if use_grid:
+		combat_grid.rebuild(targets)
+	var all_indices := range(targets.size())
 	for i in range(run["bullets"].size() - 1, -1, -1):
 		var b: Dictionary = run["bullets"][i]
 		b["age"] += dt
@@ -1501,7 +1514,13 @@ func update_bullets(dt: float) -> void:
 		if not b["returning"] and (b["left"] <= 0 or p != p.clamp(bounds.position, bounds.end)):
 			turn = returns
 			dead = not returns
-		for e in targets:
+		# Boss-directed shots use their original swept collision, not the point query.
+		if dead and not boss_shot:
+			run["bullets"].remove_at(i)
+			continue
+		var candidates: Array = combat_grid.query(p, 6.0, projectile_candidates) if use_grid and not boss_shot else all_indices
+		for index in candidates:
+			var e: Dictionary = targets[index]
 			var boss_contact: bool = boss_shot and e["type"] == "boss"
 			if dead and not boss_contact:
 				if boss_shot:
@@ -1519,7 +1538,7 @@ func update_bullets(dt: float) -> void:
 				continue
 			b["hit"].append(e["id"])
 			if b["explode"] > 0:
-				explode_at(b)
+				explode_at(b, targets if use_grid else [])
 				dead = true
 			else:
 				hit_with_weapon(e, b["dmg"], b["vel"] * 0.15, w, contact)
@@ -2049,6 +2068,8 @@ func step(dt: float, dir: Vector2) -> void:
 			# Breathing room after the burst.
 			run["spawn_t"] += Data.HORDE_PAUSE
 
+	var enemy_bounds := Rect2(Data.ARENA_RECT.position, Data.ARENA_RECT.size - Vector2.ONE)
+	var kb_retention := pow(0.001, dt)
 	for j in range(run["enemies"].size() - 1, -1, -1):
 		var e: Dictionary = run["enemies"][j]
 		if e["hp"] <= 0:
@@ -2078,14 +2099,13 @@ func step(dt: float, dir: Vector2) -> void:
 		var slowed_time := maxf(0.0, minf(dt, slow) - stun)
 		if e.has("ai"):
 			update_boss(e, dt, moving_time - 0.5 * slowed_time)
-			e["kb"] *= pow(0.001, dt)
+			e["kb"] *= kb_retention
 			continue
 		var t: Dictionary = e["t"]
 		var move_time := moving_time - 0.5 * slowed_time
-		var enemy_bounds := Rect2(Data.ARENA_RECT.position, Data.ARENA_RECT.size - Vector2.ONE)
 		if e["type"] == "charger":
 			update_charger(e, dt, move_time / dt if dt > 0.0 else 0.0)
-			e["kb"] *= pow(0.001, dt)
+			e["kb"] *= kb_retention
 			continue
 		var to: Vector2 = p["pos"] - e["pos"]
 		var direction := to.normalized()
@@ -2109,7 +2129,7 @@ func step(dt: float, dir: Vector2) -> void:
 		var movement := spitter_travel(e, to, moving_time, travel) if e["type"] == "spitter" else direction * travel
 		e["pos"] += movement + e["kb"] * moving_time
 		e["pos"] = e["pos"].clamp(enemy_bounds.position, enemy_bounds.end)
-		e["kb"] *= pow(0.001, dt)
+		e["kb"] *= kb_retention
 		if e["type"] == "summoner":
 			update_summoner(e, dt, enemy_bounds)
 		var contact: float = (t["size"] + 14.0) * Data.ENTITY_VISUAL_SCALE
@@ -2131,11 +2151,15 @@ func step(dt: float, dir: Vector2) -> void:
 			collect_drop(d, true)
 			run["drops"].remove_at(c)
 
-	for q in range(run["floaters"].size() - 1, -1, -1):
-		run["floaters"][q]["pos"].y -= 30.0 * dt
-		run["floaters"][q]["life"] -= dt
-		if run["floaters"][q]["life"] <= 0:
-			run["floaters"].remove_at(q)
+	var floaters: Array = run["floaters"]
+	var kept := 0
+	for floater: Dictionary in floaters:
+		floater["pos"].y -= 30.0 * dt
+		floater["life"] -= dt
+		if floater["life"] > 0.0:
+			floaters[kept] = floater
+			kept += 1
+	floaters.resize(kept)
 
 	activate_spawn_warnings()
 	activate_prop_warnings(run["spawn_clock"])
@@ -6146,6 +6170,9 @@ func walk_frame(id: String, t: float) -> Texture2D:
 # Draws a sprite centered at pos with height h; adds shadow, walk bob/sway and horizontal flip.
 func draw_sprite(t: Texture2D, pos: Vector2, h: float, flip: bool, phase: float, tint: Color, moving: bool, shadow_opacity := 1.0) -> void:
 	var w: float = t.get_width() * h / t.get_height()
+	# Cover rotated/bobbing sprites as well as the elliptical ground shadow.
+	if not world_draw_rect.grow(maxf(w, h)).has_point(pos):
+		return
 	var bob := absf(sin(phase * 9.0)) * h * 0.05 if moving else 0.0
 	var sway := sin(phase * 9.0) * 0.07 if moving else 0.0
 	draw_world_local(pos + Vector2(0, h * 0.46), 0.0, Vector2(1.0, 0.3))
@@ -6341,6 +6368,8 @@ func draw_arena() -> void:
 	draw_texture_rect(arena_shade, arena, false)
 	for i in arena_stones.size():
 		var stone := arena_stones[i]
+		if not stone.grow(2.0).intersects(world_draw_rect):
+			continue
 		draw_rect(stone, Color("37413a").lerp(Color("586057"), (i * 7 % 11) / 10.0))
 		draw_line(stone.position, Vector2(stone.end.x, stone.position.y), Color(0.7, 0.73, 0.62, 0.24))
 		draw_line(Vector2(stone.position.x, stone.end.y), stone.end, Color(0.04, 0.07, 0.04, 0.55))
@@ -6562,6 +6591,8 @@ func draw_projectile(b: Dictionary, offset: Vector2, index: int) -> void:
 	var age: float = b["age"]
 	# Blend the visual origin from the muzzle into the unchanged gameplay trajectory.
 	var pos: Vector2 = b["pos"] + offset + b["visual_offset"] * maxf(0.0, 1.0 - age / SHOT_ALIGN_TIME)
+	if not world_draw_rect.grow(72.0).has_point(pos):
+		return
 	var vel: Vector2 = b["vel"]
 	var dir := vel.normalized()
 	var color: Color = b["color"]
@@ -6705,6 +6736,9 @@ func draw_tamal(at: Vector2) -> void:
 
 
 func draw_charge_lane(origin: Vector2, target: Vector2, width: float, fill: Color, edge: Color) -> void:
+	# A lane whose endpoints are both off-screen can still cross the camera.
+	if not Rect2(origin, target - origin).abs().grow(width + 12.0).intersects(world_draw_rect):
+		return
 	var angle := origin.angle_to_point(target)
 	var zone := PackedVector2Array()
 	for i in 13:
@@ -6811,6 +6845,8 @@ func draw_boss_sprite(e: Dictionary, player: Vector2, offset: Vector2) -> void:
 
 func draw_enemy_bullet(b: Dictionary, offset: Vector2) -> void:
 	var at: Vector2 = b["pos"] + offset
+	if not world_draw_rect.grow(maxf(12.0, Data.SPIT_RADIUS * 2.4 + 12.0)).has_point(at):
+		return
 	if b["kind"] == "spit":
 		var direction: Vector2 = b["vel"].normalized()
 		for i in range(3, 0, -1):
@@ -6875,14 +6911,18 @@ func _draw() -> void:
 		hud_captions.clear()
 	draw_wave_backdrop()
 	world_draw_base = world_transform()
+	world_draw_rect = world_draw_base.affine_inverse() * Rect2(0, 0, Data.W, Data.H)
 	draw_world_local()
 	draw_arena()
 
 	# Only the combat plane shakes; the arena frame, HUD and menus stay fixed.
 	var offset := shake_offset()
+	var small_fx_view := world_draw_rect.grow(64.0)
 	for f in run["fx"]:
 		if f["kind"] == "acid_splash":
 			var at: Vector2 = f["pos"] + offset
+			if not small_fx_view.has_point(at):
+				continue
 			var alpha: float = minf(1.0, f["life"] * 2.5)
 			draw_circle(at, 17.0, Color(Data.SPIT_INK, alpha), true, -1.0, true)
 			draw_circle(at, 13.0, Color(Data.SPIT_COLOR, alpha * 0.85), true, -1.0, true)
@@ -6923,6 +6963,8 @@ func _draw() -> void:
 		draw_circle(ring["pos"] + offset, ring["r"], Color("ff9c87"), false, 3.0, true)
 	for d in run["drops"]:
 		var at: Vector2 = d["pos"] + offset
+		if not small_fx_view.has_point(at):
+			continue
 		if d.has("tamal"):
 			draw_tamal(at)
 		else:
@@ -6932,17 +6974,22 @@ func _draw() -> void:
 	if textured_boom:
 		for f in run["fx"]:
 			if f["kind"] == "boom":
+				var at: Vector2 = f["pos"] + offset
+				if not world_draw_rect.grow(f["r"] + 1.0).has_point(at):
+					continue
 				var size: Vector2 = Vector2.ONE * f["r"] * 2.0
-				draw_fx_frame("explosion", f["pos"] + offset, 0.0, Rect2(-size / 2.0, size),
+				draw_fx_frame("explosion", at, 0.0, Rect2(-size / 2.0, size),
 					1.0 - f["life"] / f["max"], Color(1, 1, 1, 0.80))
 	var pp: Vector2 = run["p"]["pos"]
 	for e in run["enemies"]:
 		if e.has("ai"):
 			draw_boss_sprite(e, pp, offset)
 			continue
-		var fps: float = e["t"].get("walk_fps", 10.0 if e["type"] in ["runner", "swarm"] else 6.0)
-		var et: Texture2D = tex.get(e["type"]) if e.get("charge_phase") in ["telegraph", "recover"] else (
-			walk_frame(e["type"], (anim_t + e["ph"]) * fps))
+		var type: String = e["type"]
+		var phase: String = e.get("charge_phase", "")
+		var fps: float = e["t"].get("walk_fps", 10.0 if type == "runner" or type == "swarm" else 6.0)
+		var et: Texture2D = tex.get(type) if phase == "telegraph" or phase == "recover" else (
+			walk_frame(type, (anim_t + e["ph"]) * fps))
 		var eh: float = e["t"]["size"] * 3.4 * Data.ENTITY_VISUAL_SCALE * enemy_hit_scale(e)
 		var pos: Vector2 = e["pos"] + offset
 		var base_tint: Color = Data.ELITE["tint"] if e["elite"] else Color.WHITE
@@ -6951,9 +6998,9 @@ func _draw() -> void:
 			if e["flash"] > 0.0:
 				et = flash_textures.get(et, et)
 			draw_sprite(et, pos, eh, pp.x < e["pos"].x, anim_t + e["ph"], tint, true)
-		else:
+		elif world_draw_rect.grow(eh).has_point(pos):
 			txt(pos, "🧟", roundi(eh / 1.7), tint)
-		if e.get("spit_windup", 0.0) > 0.0:
+		if e.get("spit_windup", 0.0) > 0.0 and small_fx_view.has_point(pos):
 			var glow: Vector2 = pos + e["spit_direction"] * 9.0 + Vector2(0, -9)
 			var charge: float = 1.0 - e["spit_windup"] / Data.SPIT_WINDUP
 			draw_circle(glow, 10.0 + 7.0 * charge, Color(Data.SPIT_INK, 0.9), true, -1.0, true)
@@ -6968,10 +7015,14 @@ func _draw() -> void:
 		var al: float = maxf(0.0, f["life"] / f["max"])
 		var pos: Vector2 = f["pos"] + offset
 		if f["kind"] == "impact":
+			if not world_draw_rect.grow(f["size"] + 1.0).has_point(pos):
+				continue
 			var size: Vector2 = Vector2.ONE * f["size"]
 			draw_fx_frame("impact", pos, f["angle"], Rect2(-size / 2.0, size), 1.0 - al, f["color"])
 			continue
 		if f["kind"] == "boom" and textured_boom:
+			continue
+		if not world_draw_rect.grow(f["r"] * 1.4 + 4.0).has_point(pos):
 			continue
 		if f["kind"] == "puff":
 			draw_circle(pos, f["r"] * (1.4 - al * 0.6), Color(f.get("color", Color(0.5, 0.8, 0.3)), 0.5 * al))
@@ -7000,6 +7051,8 @@ func _draw() -> void:
 	draw_equipped_weapons(pp + offset)
 	for spark in run["particles"]:
 		var tip: Vector2 = spark["pos"] + offset
+		if not small_fx_view.has_point(tip):
+			continue
 		var bright: bool = spark["bright"]
 		var long_spark := bright and not fx_art.has("impact")
 		var alpha := minf(1.0, spark["life"] / (IMPACT_TIME if bright else 0.15))
@@ -7021,9 +7074,12 @@ func _draw() -> void:
 				color = Color("ff6b6b")
 			"dodge":
 				color = Color("8bc4ff")
-		var half_width := font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2.0 + 6.0
-		var label_inset := Vector2(half_width, 15.0)
+		if not f.has("half_width"):
+			f["half_width"] = font.get_string_size(f["txt"], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x / 2.0 + 6.0
+		var label_inset := Vector2(f["half_width"], 15.0)
 		at = at.clamp(Data.ARENA_RECT.position + label_inset, Data.ARENA_RECT.end - label_inset)
+		if not world_draw_rect.grow_individual(label_inset.x + 4.0, size + 4.0, label_inset.x + 4.0, size + 4.0).has_point(at):
+			continue
 		if kind == "levelup":
 			draw_rect(Rect2(at - label_inset, label_inset * 2.0), Color(0.04, 0.1, 0.08, 0.9))
 		txt(at, f["txt"], size, color, HORIZONTAL_ALIGNMENT_CENTER, 4, label_inset.x * 2.0)
