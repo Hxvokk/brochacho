@@ -831,14 +831,24 @@ func play_sfx(name: String, now := -1, adjustment := 0.0) -> void:
 
 
 # ------------------------------------------------------------------ run setup
-# A null RNG keeps the legacy global draw (including its seeded sequence).
+# Prefer less-seen bosses; use the global RNG for ties unless a test injects one.
 func pick_bosses(count: int, rng: RandomNumberGenerator = null) -> Array[String]:
+	var faced: Dictionary = stats.snapshot()["bosses_faced"]
 	var chosen: Array[String] = []
 	var pool: Array = []
 	for i in count:
 		if pool.is_empty():
 			pool = Data.BOSSES.keys()
-		var id: String = pool.pick_random() if rng == null else pool[rng.randi_range(0, pool.size() - 1)]
+		var least_faced: int = faced[pool[0]]
+		var tied: Array[String] = []
+		for candidate: String in pool:
+			var times: int = faced[candidate]
+			if times < least_faced:
+				least_faced = times
+				tied.clear()
+			if times == least_faced:
+				tied.append(candidate)
+		var id: String = tied.pick_random() if rng == null else tied[rng.randi_range(0, tied.size() - 1)]
 		chosen.append(id)
 		pool.erase(id)
 	return chosen
@@ -940,7 +950,11 @@ func start_wave() -> void:
 		slot["muzzle"] = 0.0
 	run["p"]["hp"] = minf(max_hp(), run["p"]["hp"])
 	if boss_round:
-		spawn_enemy("boss", current_boss_id(), Vector2.INF, true)
+		var boss_id := current_boss_id()
+		if run["wave"] <= total:
+			stats.record_boss_faced(boss_id)
+			save_lifetime_stats()
+		spawn_enemy("boss", boss_id, Vector2.INF, true)
 		for type in ["runner", "runner", "runner", "zombie", "zombie", "bloater"]:
 			spawn_enemy(type, "", Vector2.INF, true)
 		if run["wave"] < total:

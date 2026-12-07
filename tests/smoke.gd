@@ -850,22 +850,6 @@ func test_s41(m) -> void:
 			and not is_same(pending, m.run["prop_warnings"]) and m.run["spawn_clock"] == 0.0
 	check(timing_ok, "S41: staggered prop warnings, 1 s before activation, pause freezes and restart replaces them")
 
-	var boss_ok: bool = m.has_method("pick_bosses")
-	if boss_ok:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 55
-		var picks: Array = m.pick_bosses(6, rng)
-		var bosses := Data.BOSSES.keys()
-		for batch in [picks.slice(0, 3), picks.slice(3, 6)]:
-			batch.sort()
-			bosses.sort()
-			boss_ok = boss_ok and batch == bosses
-		seed(25)
-		var previous: String = Data.BOSSES.keys().pick_random()
-		seed(25)
-		boss_ok = boss_ok and m.pick_bosses(1) == [previous] and m.pick_bosses(0, rng).is_empty()
-	check(boss_ok, "S41: boss selection exhausts distinct IDs before reuse and preserves the one-boss pick")
-
 	var loot_ok := true
 	for kind in ["pinata", "basket"]:
 		for level in [0, 4, 5]:
@@ -1245,6 +1229,7 @@ func _initialize() -> void:
 	await test_card_scroll_titles(m)
 	test_s41(m)
 	await test_t28(m)
+	test_boss_variety()
 	test_weapon_audio(m)
 	test_playtest_combat(m)
 	test_reference_roles(m)
@@ -1254,6 +1239,84 @@ func _initialize() -> void:
 	print("CHECKS: %d passed, %d failed" % [checks - fails, fails])
 	print("RESULT: %d failures" % fails)
 	quit.call_deferred(fails)
+
+func test_boss_variety() -> void:
+	var dir := make_temp_dir("boss-variety")
+	var path := dir.path_join("stats.json")
+	var zero := {"boss": 0, "mariachi": 0, "luchador": 0}
+	var faced := {"boss": 3, "mariachi": 0, "luchador": 2}
+	var legacy := {"kills_total": 4, "kills_by_enemy": {"zombie": 4}}
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	var m = load("res://main.tscn").instantiate()
+	m.save_best = false
+	m.bindings.path = ""
+	m.stats.path = path
+	root.add_child(m)
+	var s: Dictionary = m.stats.snapshot()
+	check(s.kills_total == 4 and s.kills_by_enemy.zombie == 4 and s.get("bosses_faced", {}) == zero,
+		"boss variety: legacy stats keep existing counters and initialize all faced counts to zero")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 55
+	var picks: Array = m.pick_bosses(6, rng)
+	rng.seed = 55
+	check(picks == m.pick_bosses(6, rng), "boss variety: injected RNG repeats tie draws from the same seed")
+	var bosses := Data.BOSSES.keys()
+	bosses.sort()
+	var distinct_batches := true
+	for batch in [picks.slice(0, 3), picks.slice(3, 6)]:
+		batch.sort()
+		distinct_batches = distinct_batches and batch == bosses
+	var first_picks := {}
+	for i in 30:
+		first_picks[m.pick_bosses(1, rng)[0]] = true
+	seed(25)
+	var previous: String = Data.BOSSES.keys().pick_random()
+	seed(25)
+	check(first_picks.size() == bosses.size() and m.pick_bosses(1) == [previous]
+		and distinct_batches and m.pick_bosses(0, rng).is_empty(),
+		"boss variety: ties admit all bosses and preserve the seeded global draw and distinct batches")
+	m.set_mode("short")
+	m.new_run("pastor")
+	m.new_run("pastor")
+	check(m.stats.snapshot().get("bosses_faced", {}) == zero,
+		"boss variety: starting and abandoning runs before round ten leave faced counts unchanged")
+	var seen := zero.duplicate()
+	for i in 9:
+		m.new_run("pastor")
+		m.run["wave"] = 9
+		m.start_wave()
+		var id: String = m.run["spawn_warnings"][0]["enemy"]["boss_id"]
+		seen[id] += 1
+	var balanced := {"boss": 3, "mariachi": 3, "luchador": 3}
+	check(seen == balanced and m.stats.snapshot().get("bosses_faced", {}) == balanced,
+		"boss variety: nine short runs encounter each boss exactly three times")
+	m.stats.load_file()
+	check(m.stats.snapshot().get("bosses_faced", {}) == balanced,
+		"boss variety: faced counts survive reload before a boss is defeated")
+	file = FileAccess.open(path, FileAccess.WRITE)
+	legacy["bosses_faced"] = faced
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	m.stats.load_file()
+	check(m.pick_bosses(1, rng) == ["mariachi"], "boss variety: a single pick prioritizes the least-faced boss")
+	m.set_mode("standard")
+	m.new_run("pastor")
+	check([m.run["boss"], m.run["final_boss"]] == ["mariachi", "luchador"],
+		"boss variety: standard assigns the two least-faced bosses in order without duplicates")
+	m.run["wave"] = 9
+	m.start_wave()
+	check(m.stats.snapshot().get("bosses_faced", {}) == {"boss": 3, "mariachi": 1, "luchador": 2},
+		"boss variety: the standard midpoint counts only its own boss")
+	m.run["wave"] = 19
+	m.start_wave()
+	check(m.stats.snapshot().get("bosses_faced", {}) == {"boss": 3, "mariachi": 1, "luchador": 3},
+		"boss variety: the standard final counts its own boss when it starts")
+	root.remove_child(m)
+	m.queue_free()
+	check(remove_temp_dir(dir), "boss variety: temporary stats cleaned up")
+
 
 func test_t28(m) -> void:
 	m.new_run("pastor")

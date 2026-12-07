@@ -18,6 +18,10 @@ func _defaults() -> Dictionary:
 	for id in Data.ENEMIES.keys() + Data.BOSSES.keys():
 		kills[id] = 0
 	result["kills_by_enemy"] = kills
+	var faced := {}
+	for id in Data.BOSSES:
+		faced[id] = 0
+	result["bosses_faced"] = faced
 	return result
 
 
@@ -47,6 +51,14 @@ func load_file() -> void:
 		if not _valid_number(value, true):
 			return
 		normalized["kills_by_enemy"][id] = int(value)
+	var faced: Variant = parsed.get("bosses_faced", {})
+	if not faced is Dictionary:
+		return
+	for id in normalized["bosses_faced"]:
+		var value: Variant = faced.get(id, 0)
+		if not _valid_number(value, true):
+			return
+		normalized["bosses_faced"][id] = int(value)
 	_data = normalized
 
 
@@ -75,6 +87,12 @@ func record_kill(id: String) -> void:
 	add("kills_total")
 	if _data["kills_by_enemy"].has(id):
 		_data["kills_by_enemy"][id] += 1
+
+
+func record_boss_faced(id: String) -> void:
+	if _data["bosses_faced"].has(id):
+		_data["bosses_faced"][id] += 1
+		_dirty = true
 
 
 func record_bests(survived: float, score: int) -> void:
