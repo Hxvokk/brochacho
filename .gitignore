@@ -18,3 +18,7 @@ docs/gdd/
 docs/proyecto/
 odd/
 tools/restructure/
+
+# Local launchers (machine-specific paths)
+jugar.bat
+jugar_consola.bat
