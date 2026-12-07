@@ -113,6 +113,8 @@ func _initialize() -> void:
 					m.menu_card_index = 0
 					m.show_menu()
 					await snap_audited_page(m, "menusmall", target)
+	elif "--bosses" in args:
+		await snap_boss_attacks(m)
 	elif "--overflow" in args:
 		await snap_overflow(m)
 	elif "--picante" in args:

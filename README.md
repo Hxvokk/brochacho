@@ -10,6 +10,15 @@ Al iniciar, pulsa una tecla o haz clic. **Jugar** permite elegir 10 o 20 rondas 
 
 Pruebas: `bash tools/run_smoke.sh`. Para regenerar y auditar las 18 capturas del menú y las pantallas nuevas: `godot --path . --script res://tests/shot.gd -- --frontend` (sin `--headless`).
 
+## Documentación
+
+La documentación técnica está en `docs/documentacion.md`. Para generar el PDF (portada, índice, números de página y capturas) en `build/documentacion.pdf`:
+
+```bash
+python -m pip install fpdf2 pillow
+python tools/docs/build_pdf.py
+```
+
 ## Carpetas
 
 - `scripts/`, `tests/`: lógica del juego (incluye `stats.gd` y `bindings.gd`), pruebas y generación de capturas; las imágenes salen en `captures/`.

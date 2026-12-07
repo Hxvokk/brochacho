@@ -1,5 +1,7 @@
 # Godot cache (regenerated on import)
 .godot/
+# Generated documents (python tools/docs/build_pdf.py)
+build/
 # OS / editor noise
 .DS_Store
 Thumbs.db

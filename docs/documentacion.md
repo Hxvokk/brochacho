@@ -1,117 +1,186 @@
-# Documentación Técnica — Brochacho
+# Brochacho
 
-> Completa los campos marcados con `[...]` y agrega tus capturas en `captures/` antes de exportar a PDF.
+**Documentación técnica del videojuego**
+
+![Pantalla de presentación de Brochacho](../captures/intro_splash_1080.png)
+
+**Videojuego:** Brochacho
+
+**Equipo e integrantes:** **[POR COMPLETAR: integrantes]**
+
+**Materia y grupo:** **[POR COMPLETAR: materia y grupo]**
+
+**Fecha de entrega:** **[POR COMPLETAR: fecha de entrega]**
+
+**Versión documentada:** rama `ajustes-v3` del repositorio https://github.com/Hxvokk/brochacho (Godot 4.7.2)
+
+## Índice
+
+- [Introducción](#introducción)
+- [Objetivo del documento](#objetivo-del-documento)
+- [1. Datos Generales](#1-datos-generales)
+- [2. Concepto y Propósito](#2-concepto-y-propósito)
+- [3. Diseño del Juego](#3-diseño-del-juego)
+- [4. Requisitos Técnicos y Herramientas](#4-requisitos-técnicos-y-herramientas)
+- [5. Controles e Interacción](#5-controles-e-interacción)
+- [6. Preparación e Instalación](#6-preparación-e-instalación)
+- [7. Guía de Ejecución](#7-guía-de-ejecución)
+- [8. Matriz de Características y Mecánicas](#8-matriz-de-características-y-mecánicas)
+- [9. Documentación de Pruebas](#9-documentación-de-pruebas)
+- [10. Limitaciones y Trabajo Pendiente](#10-limitaciones-y-trabajo-pendiente)
+- [Proceso de desarrollo](#proceso-de-desarrollo)
+- [Conclusiones](#conclusiones)
+- [Capturas por tomar manualmente](#capturas-por-tomar-manualmente)
+- [Antes de entregar](#antes-de-entregar)
+
+## Introducción
+
+**Brochacho** es un videojuego de supervivencia por rondas con vista desde arriba, inspirado en *Brotato*. El jugador controla a un guerrero de comida callejera mexicana que resiste oleadas de zombis en un mercado nocturno. Entre rondas compra armas y objetos, sube de nivel y elige mejoras hasta enfrentarse a un jefe final.
+
+El juego está hecho en **Godot 4.7.2** con **GDScript**. Tiene cinco personajes, 40 armas, 32 objetos, 11 mejoras de nivel, nueve tipos de zombi, tres jefes, seis niveles de dificultad (Picante) y dos modos de partida.
+
+## Objetivo del documento
+
+Este documento permite que una persona ajena al equipo pueda:
+
+1. Conocer el concepto, las reglas, las mecánicas y los controles del videojuego.
+2. Preparar el equipo, instalar Godot y ejecutar el juego sin ayuda.
+3. Comprobar cada característica comprometida en la [matriz de características](#8-matriz-de-características-y-mecánicas) mediante las [pruebas documentadas](#9-documentación-de-pruebas).
 
 ## 1. Datos Generales
-- **Videojuego:** Brochacho
-- **Integrantes:** [...]
-- **Materia y grupo:** [...]
-- **Fecha de entrega:** [...]
 
-## 2. Presentación y Descripción
-**Brochacho** es un juego de supervivencia por rondas, inspirado en *Brotato*, visto desde arriba. El jugador controla un guerrero de comida mexicana que pelea contra oleadas de zombis. El estilo visual es oscuro y maduro (cómic oscuro).
+| Dato | Valor |
+|---|---|
+| Nombre del videojuego | Brochacho |
+| Integrantes del equipo | **[POR COMPLETAR: integrantes]** |
+| Materia y grupo | **[POR COMPLETAR: materia y grupo]** |
+| Fecha de entrega | **[POR COMPLETAR: fecha de entrega]** |
+| Género | Supervivencia por rondas (*arena shooter* con ataque automático) |
+| Plataforma | PC con Windows (proyecto de Godot 4.7.2) |
+| Jugadores | Uno |
 
-- **Objetivo general:** sobrevivir 10 rondas y enfrentarse al jefe final.
-- **Objetivos específicos:** moverse esquivando enemigos, recoger fichas doradas, elegir mejoras al subir de nivel y comprar objetos, combinar armas repetidas o reciclarlas entre rondas.
-- **Cómo se juega:** el jugador solo se mueve; las armas apuntan al enemigo más cercano y atacan solas.
-- **Experiencia buscada:** partidas cortas (unos 5 min), con decisiones de construcción de personaje tanto al subir de nivel como en la tienda.
-- **Historia:** una plaga zombi invadió la ciudad. El Taco al Pastor y sus compañeros, guerreros de la comida callejera, resisten hasta que aparece el Zombi Carnicero.
-- **Portada y menú:** la portada se muestra una vez por inicio del juego; cualquier tecla o clic continúa al menú. El menú ofrece JUGAR (enfocado al entrar), CÓMO JUGAR, OPCIONES, ESTADÍSTICAS y SALIR, con una placa de mejor puntuación. `python tools/ui/prepare_ui.py --frontend` prepara el arte; `godot --path . --script res://tests/shot.gd -- --frontend` captura y audita las nueve pantallas a 1080p y 720p.
-- **Tienda:** cabecera de mercado, cartas de pergamino por rareza, precios dorados y ranuras visibles. `python tools/ui/prepare_ui.py --shop` genera las 19 piezas; si falta alguna, se conserva la interfaz plana. Usa `tests/shot.gd -- --shop` para capturar la tienda completa a 1080p y 720p.
-- **Cómo jugar y Pausa:** seis instrucciones ilustradas y una pausa con columnas de acciones, armas y estadísticas. `python tools/ui/prepare_ui.py --screens` genera los iconos; `tests/shot.gd -- --ui` captura ambas pantallas a 1080p y 720p.
-- **Listones e iconos de armas:** los títulos siguen la curva del listón. Las vistas grandes usan iconos de 256×256 con mipmaps (`python -B tools/icons/export_weapon_icons.py --hires`); las pequeñas conservan los de 96×96.
-- **ELIGE A TU BRO, arma inicial y Picante:** cartas de lotería, fichas de estadísticas y seis niveles de Picante en una sola fila. `python tools/ui/prepare_ui.py --picante` genera los seis emblemas; `tests/shot.gd -- --ui` captura las tres pantallas a 1080p y 720p.
-- **Ilustraciones de héroes:** el menú y la selección usan `assets/ui/cards/<id>_card.png`, con respaldo al retrato y luego al sprite del juego. `python tools/ui/prepare_ui.py --heroes` genera las cinco cartas de 520×780 desde `source_art/sprites/heroes/<id>_card_art.png` sin modificar los originales.
-- **Marcos de mejora I–IV:** `python tools/ui/prepare_ui.py --card-frames` corta la hoja original y prepara cuatro marcos de 360×540 en `assets/ui/cards/`; si falta uno, se dibuja la tarjeta anterior.
-- **Texturas de interfaz:** `python tools/ui/prepare_ui.py` prepara las piezas de `source_art/ui/pieces/`. Con `--new-upgrades` genera `salsa`, `monedero` y `paso_ligero` a 256×256 en `assets/icons/upgrades/` sin modificar los originales. `python tools/icons/export_stat_icons.py` corta la hoja de 16 en `assets/icons/stats/<stat_id>.png`; si falta un archivo, solo se muestra el texto. Usa `-- --levelup-cards` con `tests/shot.gd` para capturar cartas, tienda y pausa en ambas resoluciones.
-- **Efectos de armas:** `python tools/fx/prepare_effects.py` genera las texturas de juego en `assets/fx/`; Godot ignora los originales de `source_art/fx/`. Las hojas `<nombre>_<n>f.png` tienen `n` celdas cuadradas en una fila; `trail.png` es una sola imagen. Importa los PNG generados en Godot. Si falta una textura, se conserva su dibujo por código cuando existe. `-- --weapon-anim` captura los efectos; añade `--before` para capturar el dibujo de respaldo.
+**Presentación general.** Una plaga zombi invadió el mercado nocturno. El Taco, El Burrito, El Churro, El Elote y La Quesadilla defienden el tianguis. Cada ronda dura un minuto: las armas atacan solas y el jugador se concentra en moverse, esquivar y recoger fichas doradas. Entre rondas se construye el personaje en la tienda. La partida se gana al derrotar al jefe final.
 
-- **Derrota y victoria:** carta del héroe, resumen ilustrado y acciones para continuar o volver al menú. `python tools/ui/prepare_ui.py --results` genera los emblemas y `tests/shot.gd -- --results` captura ambas pantallas a 1080p y 720p.
-- **Desbordamiento de texto:** `bash tools/run_smoke.sh` mide el texto visible y sus marcos con 2 px de tolerancia en 1080p y 720p. `tests/shot.gd -- --overflow` captura los casos con contenido largo.
+![Menú principal](../captures/main_menu_v3_1080.png)
 
-**Personajes jugables (5)**
+*Figura 1. Menú principal: JUGAR, CÓMO JUGAR, OPCIONES, ESTADÍSTICAS, SALIR y la placa de mejor puntuación.*
 
-Las cintas de selección y de la carta del menú tienen una cara de pergamino más grande y elevada, separada de los pies del personaje y del borde inferior. La cinta del héroe 1 dice «El Taco» (su nombre completo, Taco al Pastor, sigue en la historia y las estadísticas). Los cinco nombres, incluido «La Quesadilla», caben en una sola línea en Nunito negrita, con tinta oscura, un contorno crema fino y una curva suave. El ajuste mide los límites de los glifos girados para mantenerlos íntegramente dentro del pergamino. La vista previa y las pantallas de resultado conservan su tipografía. `tests/shot.gd -- --selector` captura y audita la selección a 720p, 1080p y 1260p y la carta del menú a 720p y 1080p. Añade `--before` para guardar las capturas de comparación de 1080p por separado.
+## 2. Concepto y Propósito
 
-| Personaje | Característica | Arma preseleccionada |
+- **Idea principal y temática:** supervivencia contra hordas con estética de lotería, papel picado y mercado mexicano. Héroes, armas y objetos son comida callejera, utensilios de cocina y elementos de lucha libre.
+- **Objetivo general:** desarrollar un videojuego completo y jugable en Godot, con un ciclo de combate, progresión, tienda, jefes, menús, opciones y pruebas automatizadas.
+- **Objetivos específicos:**
+  1. Programar movimiento, ataque automático y apuntado manual opcional.
+  2. Implementar rondas cronometradas, enemigos con roles distintos y tres jefes con ataques anunciados.
+  3. Implementar la economía de monedas, la experiencia, las mejoras de nivel y la tienda con combinación y reciclaje de armas.
+  4. Ofrecer seis niveles de dificultad y dos modos de partida.
+  5. Integrar arte, interfaz, música y efectos de sonido propios del proyecto.
+  6. Verificar la lógica con una batería automática de pruebas.
+- **¿De qué trata?** De sobrevivir 10 o 20 rondas contra zombis cada vez más numerosos y fuertes, y vencer al jefe final.
+- **¿Cuál es su propósito?** Entretener con partidas cortas y rejugables, y demostrar los conocimientos de diseño y programación de videojuegos del equipo.
+- **¿Cómo se juega?** El jugador solo mueve al personaje; las armas apuntan y atacan solas. Recoge fichas para obtener monedas y experiencia, elige mejoras al subir de nivel y compra armas u objetos entre rondas.
+- **Experiencia buscada:** tensión creciente dentro de cada minuto de combate y decisiones de construcción del personaje entre rondas. Una partida corta dura unos 12–15 minutos.
+
+## 3. Diseño del Juego
+
+### 3.1 Historia y ambientación
+
+La acción ocurre en una sola arena de 2000 × 1500 unidades: el suelo de un mercado nocturno con borde de piedra y cuatro variantes de terreno. La cámara sigue al jugador; la opción «Mapa completo» muestra toda la arena. La interfaz usa cartas de lotería, listones y papel picado.
+
+### 3.2 Personajes
+
+| Personaje (nombre completo) | Ventajas y desventajas | Arma preseleccionada |
 |---|---|---|
-| 🌮 Taco al Pastor | Equilibrado | Cuchillo de Trompo |
-| 🌯 Burrito Tanque | +30 vida, −15% velocidad, regenera 1/s | Sartén de Hierro |
-| 🥖 Churro Veloz | +25% velocidad, +10% vel. ataque, −20 vida | Cuchillas Gemelas |
-| 🌽 Elote Francotirador | +25% daño a distancia | Dagas de Mazorca |
-| 🧀 Quesadilla Curativa | Regenera 3 vida/s, −10% daño | Espátula |
+| El Taco (Taco al Pastor) | Versátil: sin ventajas ni penalizaciones | Cuchillo de Trompo |
+| El Burrito (Burrito Tanque) | +30 PS máximos, −15 % velocidad, regenera 1 PS/s | Sartén de Hierro |
+| El Churro (Churro Veloz) | +25 % velocidad, +10 % velocidad de ataque, −20 PS máximos | Cuchillas Gemelas |
+| El Elote (Elote Francotirador) | +25 % daño a distancia | Dagas de Mazorca |
+| La Quesadilla (Quesadilla Curativa) | Regenera 3 PS/s, −10 % daño | Espátula |
 
-**Enemigos:** Zombi (básico), Corredor (rápido, más frecuente desde la ronda 3), Hinchado (resistente y lento, desde la ronda 4), Zombi Enjambre (grupos de tres, desde la ronda 3), Zombi Escupidor (ataque a distancia, desde la ronda 4) y Zombi Acorazado (resiste el empuje, desde la ronda 5). Hay tres jefes: Zombi Carnicero (cuerpo a cuerpo), Mariachi Zombi (a distancia) y Luchador Zombi (saltos y carreras). Al empezar la partida se eligen los jefes menos enfrentados, con desempate al azar: uno para la ronda 10 en corta y dos distintos para las rondas 10 y 20 en estándar. Cada jefe se registra solo al comenzar su ronda.
-El **Costalero** (ronda 3, máx. 1) huye con el botín y escapa a los 14 s (al huir elige entre 16 direcciones la que más lo aleja del héroe sin acercarse a las paredes, rodea al héroe si queda acorralado y gira como máximo 6 rad/s, con +12 % de velocidad si el héroe está a menos de 120 unidades); el **Embestidor** (ronda 5, máx. 3) avisa con un carril rojo antes de cargar; el **Invocador** (ronda 7, máx. 2) mantiene distancia e invoca pares de zombis Enjambre anunciados con una X.
+Cada personaje empieza con 50 PS base (más su bonificación), 10 monedas y una de sus ocho armas propias (cuatro cuerpo a cuerpo y cuatro a distancia).
 
-**Armas (40)**  
-Cada personaje tiene 8 armas propias: 4 cuerpo a cuerpo y 4 a distancia. El jugador elige con cuál empezar; el arma de la tabla queda preseleccionada. La ficha compara el daño, la recarga, el alcance y los efectos especiales. Entre rondas la tienda ofrece solo armas de ese personaje, además de 32 objetos inspirados en la comida callejera, el tianguis y la lucha libre. La mayoría intercambia una ventaja por una desventaja. Cada arma tiene un nivel de I a IV, identificado por el marco y la insignia en su icono.
+### 3.3 Enemigos
 
-El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). Entre los efectos especiales están el golpe de 360° del Trompo Giratorio, el aturdimiento del Escudo con Picos, la explosión amplia del Cañón de Arroz, la explosión del Lanzapiñas al primer impacto (60 px de radio, sin perforación), la ida y vuelta del Boomerang de Churro, la quemadura de la Plancha Caliente, la ralentización de la Pistola de Queso Fundido y la curación de los Frascos de Salsa al acertar.
+| Enemigo | Rol | Aparece desde |
+|---|---|---|
+| Zombi | Básico, persigue al jugador | Ronda 1 |
+| Corredor | Rápido y frágil | Ronda 2 |
+| Zombi Enjambre | Grupos de tres zombis pequeños | Ronda 3 |
+| Zombi Costalero | No ataca: huye con el botín y escapa a los 14 s; si muere suelta 8 monedas (máx. 1 vivo) | Ronda 3 |
+| Hinchado | Lento y resistente | Ronda 4 |
+| Zombi Escupidor | A distancia: mantiene 380–450 unidades, avisa 0,45 s y escupe ácido; huye si el jugador se acerca | Ronda 4 |
+| Zombi Acorazado | Resiste el empuje (recibe el 25 %) | Ronda 5 |
+| Zombi Embestidor | Marca un carril rojo y carga (máx. 3 vivos) | Ronda 5 |
+| Zombi Invocador | Mantiene distancia e invoca pares de Enjambre anunciados con una X (máx. 2 vivos) | Ronda 7 |
 
-**Animación de armas:** los sprites de las armas equipadas se dibujan en posiciones separadas alrededor del personaje. Las armas cuerpo a cuerpo barren un arco con una estela; las de distancia retroceden al disparar y emiten un destello. La captura `captures/weapons.png` muestra ambos ataques a la vez.
+Las rondas indicadas son del modo Corto; el modo Estándar estira la misma curva a 20 rondas. Las rondas 3, 6 y 9 (5, 12 y 18 en Estándar) empiezan con una horda extra. Cada aparición se anuncia con una **X roja** durante 0,6 s, entre 450 y 1000 unidades del jugador.
 
-**Escenario:** arena de 2000×1500 unidades, con una diagonal de 2500. A 1920×1080 la cámara sigue al jugador a escala 1:1 sin mostrar fuera del marco. En Opciones (también desde pausa), `view` guarda «Seguir al jugador» (`follow`, predeterminado) o «Mapa completo» (`full`, ajuste original de ≈1326×995 px con HUD a los lados). Tiene un borde de piedra y una viñeta; las variantes del suelo se dibujan en cuatro piezas reflejadas. Si no hay variantes, se usa `assets/backgrounds/ground.png` o el suelo procedural.
+**Zombis élite:** más grandes y con tinte violeta; ×2,5 PS, ×1,5 daño y su ficha vale el doble. Aparecen según el Picante (tabla 3.6).
 
-## 3. Reglas y Mecánicas
-- **Objetivo del jugador:** sobrevivir las 10 rondas de forma predeterminada (`short`). `main.set_mode("standard")` configura la próxima partida para 20 rondas, sin selector por ahora.
-- **Ganar:** derrotar al jefe de la última ronda. En `standard`, hay dos jefes distintos en las rondas 10 y 20, ambas sin cronómetro; después del primero la partida continúa. En Picante 4 y 5, el jefe intermedio trae 3 y 5 escoltas extra, respectivamente. **Perder:** que la vida llegue a 0.
-- **Balance de `standard`:** estira la curva de enemigos a 20 rondas y mantiene el bono de vida cuadrático de hasta 0,25 veces la vida base. Precios, XP y recolección se ajustan a la duración.
-- **Estadísticas persistentes:** `main.stats.snapshot()` devuelve una copia de los totales, bajas por enemigo, récords y encuentros por jefe (`bosses_faced`) en `user://stats.json`. El tiempo refleja la simulación activa de combate; la distancia mide píxeles recorridos. Se guarda al iniciar una ronda de jefe, cerrar una ronda, ganar, perder y salir. Un archivo ausente o ilegible se trata como vacío; los archivos antiguos conservan sus estadísticas y empiezan con cero encuentros por jefe. Abre **Estadísticas** en el menú para ver los totales. La primera fila abre el desglose por enemigo: cada barra es relativa al enemigo con más bajas; el total se muestra aparte.
-- **Rondas:** las rondas normales duran 60 s; solo derrotar al jefe cierra una ronda de jefe. Los refuerzos aparecen a 450–1000 unidades del jugador si hay un punto válido, con una X de aviso de 0,6 s. Al cerrar la ronda se resuelven las mejoras y se abre la tienda o se muestra la victoria.
-- **Avisos de ronda:** «RONDA N» y «¡RONDA COMPLETADA!» aparecen brevemente sin interceptar controles. En la ronda 10, «¡JEFE!» se acompaña de una sacudida del campo de batalla.
-- **Presión:** el director genera plazas por segundo sin esperar a que mueran enemigos. Conserva el ritmo, vida, daño y velocidad de las rondas 1–3; después añade hasta +28 % de plazas, ×3,2 a los PS de ronda, +0,45 al multiplicador de daño y +28 % de velocidad. Desde la ronda 4, el Corredor crece menos en PS y el Hinchado, el Acorazado y el Embestidor crecen más. Las hordas conservan su ráfaga y su pausa. Las rondas de jefe mantienen sus escoltas iniciales (incluidas las adicionales de Picante 4–5 en la ronda intermedia). El goteo de refuerzos con ×2,5 PS consume el 40 % de su presupuesto anterior (`BOSS_TRICKLE_MULT = 0,4` sobre el ritmo especial del jefe; no afecta a rondas cronometradas).
-- **Apuntado contra jefes:** en Automático, cada arma a distancia prioriza al jefe si está a su alcance. Los disparos no explosivos dirigidos al jefe atraviesan zombis sin dañarlos durante la ida; los explosivos detonan en el primer contacto. El cuerpo a cuerpo conserva su selección habitual.
-- **Escupidor:** avanza a 100 unidades/s (como el resto de rondas, escala con la presión) hasta 450 unidades del héroe y se mantiene entre 380 y 450 cuando tiene espacio, siempre dentro de la cámara (media pantalla: 960×540), así que nunca dispara desde fuera de la vista. Si el héroe se acerca a menos de 260 unidades huye con la misma dirección inteligente del Costalero sin dejar de disparar en su cadencia, y vuelve a mantener la distancia cuando el héroe queda a más de 330. Medición (`tests/flee_sim.gd`, héroe persiguiendo 30 s desde el centro, una pared y una esquina): el Costalero pasaba 75 %/100 %/100 % del tiempo a menos de 60 unidades de un borde y ahora 0 %/1,3 %/2,2 %; el Escupidor pasaba 70 %/100 %/100 % (quieto hasta 29,6 s) y ahora 0 %/1,6 %/2,6 %. El primer escupitajo sale 0,9 s después de entrar en rango; luego dispara cada 2,4 s en Suave, con 0,1 s menos por nivel de Picante hasta 1,9 s. La garganta brilla y una línea indica la dirección del disparo durante 0,45 s. El ácido verde vuela a 240 unidades/s, deja una estela y una salpicadura breve que no inflige daño adicional; el daño por impacto y el DPS sostenido no cambian. Medición (`tests/spitter_probe.gd`, 40 apariciones normales, héroe quieto, Suave): antes tardaba 10,7 s de media en disparar (llegaba a 230 unidades a 55 unidades/s y esperaba una cadencia completa); ahora tarda 3,35 s.
-- **Topes y Picante:** a partir de 120 plazas ocupadas (70 en jefe), las nuevas apariciones conservan su especie y reciben ×1,8 PS y ×1,35 daño. A 300, contando también los avisos, cada plaza refuerza a un enemigo presente (preferentemente de la misma especie, nunca al jefe): ×1,25 PS y ×1,2 daño una vez; las siguientes restauran hasta un 15 % de PS, sin superar su máximo. **Picante 0 · Suave** es el predeterminado.
+**Presión de aparición:** el director genera enemigos de forma continua sin esperar a que mueran los anteriores. A partir de **120** enemigos vivos (**70** en rondas de jefe), las nuevas apariciones se convierten en élites de presión (×1,8 PS, ×1,35 daño). El tope absoluto es **300** (contando avisos): al llegar a él, cada nueva aparición refuerza a un enemigo existente (×1,25 PS y ×1,2 daño una vez; después restaura hasta un 15 % de PS).
 
-  | Picante | Nivel | Vida | Daño | Cantidad | Zombis élite | Vida del jefe | Objetos del mapa | Probabilidad de tamales |
-  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-  | 0 | Suave | ×1 | ×1 | ×1 | — | ×1 | ×1 | ×1 |
-  | 1 | Jalapeño | ×1,25 | ×1,25 | ×1,20 | — | ×1,02 | ×0,85 | ×1 |
-  | 2 | Serrano | ×1,50 | ×1,50 | ×1,40 | Cada 10 desde ronda 3 | ×1,04 | ×0,7 | ×1 |
-  | 3 | De árbol | ×1,75 | ×1,75 | ×1,60 | Cada 8 desde ronda 3 | ×1,06 | ×0,5 | ×1 |
-  | 4 | Habanero | ×2 | ×2 | ×1,80 | Cada 6 desde ronda 3 | ×1,08 | ×0 | ×0,5 |
-  | 5 | Reaper | ×2,50 | ×2,25 | ×2 | Cada 4 desde ronda 2 | ×1,10 | ×0 | ×0 |
+### 3.4 Jefes
 
-  La cadencia cuenta apariciones normales, no al jefe ni a las invocaciones. El zombi élite es más grande, tiene un tinte violeta, multiplica por 2,5 sus PS y por 1,5 su daño, y suelta una ficha con el doble de monedas y XP. Las seis escoltas iniciales del jefe se mantienen. Desde la ronda 4, cada nivel de Picante añade peso acumulativo a un enemigo existente, en este orden: Corredor, Escupidor, Acorazado, Embestidor e Invocador. El Embestidor (Picante 4–5) y el Invocador (5) pueden aparecer una ronda equivalente antes, sin cambiar sus topes.
-- **Jefes:** la ronda 10 anuncia «¡JEFE!: <nombre>». Los avisos rojos marcan carriles o zonas fijadas; hay al menos 0,6 s para reaccionar. El **Carnicero** avisa la embestida durante 0,8 s, fija un tajo de área durante 1 s e invoca a tres zombis cada 8 s. El **Mariachi** busca distancia, lanza un anillo de 14 notas lentas, toca una espiral durante 3 s y apunta un abanico de tres notas. El **Luchador** fija la zona de aterrizaje durante 1 s, salta y crea un anillo de choque en expansión; también encadena tres carreras cortas con avisos independientes, sin agarres.
-- **Vida y furia de jefes:** PS = el mayor de (DPS esperado por ronda × duración objetivo) o (102 × PS de un Hinchado no élite de esa ronda en Suave), multiplicado por Picante e identidad (Carnicero ×1, Mariachi ×0,96, Luchador ×1,04). `Data` calibra 1295 DPS en ronda 10 y un 12 % más en ronda 20; los objetivos base son 30 s en corta, 26 s en el intermedio y 44 s sobre el DPS esperado en la final estándar. No son cronómetros. Bajo 40 % de PS se recuperan antes, el Mariachi añade un anillo desfasado y el Luchador añade estrellas. Se mantienen el daño de los ataques, la Armadura y los 0,5 s de invulnerabilidad.
-- **HUD:** los paneles ilustrados muestran vida, nivel, XP, monedas (con `x2: N` si hay reserva) y puntos; a la derecha se ven la cuenta regresiva, el Picante y la cadena de diez rondas. En la última ronda se muestra «JEFE», con su barra de vida y aviso de Furia. Si falta una textura, se usa el HUD anterior.
-- **Pausa:** se activa también al perder el foco de la ventana durante una ronda. Permite continuar, abrir Opciones, reiniciar desde la ronda 1 con el mismo personaje, arma inicial y Picante, o volver al menú principal. Muestra armas equipadas, estadísticas y Picante. La velocidad se puede elegir entre 1x, 1.5x y 2x y vuelve a 1x al iniciar o terminar una partida o al volver al menú.
-- **Animaciones y efectos de armas:** las armas flotan alrededor del personaje y apuntan hacia su objetivo. Las ligeras dan estocadas, las pesadas hacen barridos con una estela breve y las de 360° giran alrededor del personaje. Las armas a distancia retroceden al disparar, con un destello corto, proyectiles de estela corta y chispas al impactar. Los golpes iluminan al enemigo de blanco y lo agrandan por un instante; los críticos añaden chispas amarillas y una cifra mayor. Solo los barridos que aciertan usan el sonido de barrido y una sacudida leve; las explosiones conservan su sacudida y añaden un anillo con humo oscuro. No cambia el momento ni el alcance del daño. La pausa y la congelación de impacto detienen los efectos, con un máximo de 200 partículas activas y sin sangre.
-- **Combate:** los críticos duplican el daño directo del golpe y se muestran en amarillo, grandes y con «!». La curación instantánea se muestra en verde con «+N». Se mantienen hasta 64 números o avisos flotantes. El robo de vida da una probabilidad por golpe válido de recuperar 1 PS. Tras recibir daño de contacto hay 0,5 s de invulnerabilidad. Con armadura no negativa el daño se multiplica por `15 / (15 + armadura)`; la negativa aumenta el daño (−15 armadura implica ×1,5).
-- **Botín:** cada baja deja una ficha dorada con valores independientes de monedas y XP. A partir de 40 fichas, el botín nuevo se suma a la más cercana si está a 56 px o menos; a partir de 80 se suma a la más cercana sin límite de distancia. El tamaño crece por tramos de valor, el halo indica XP y los tamales no se fusionan. El imán de monedas y XP atrae a 480 px/s desde `96 × máx(0,1; 1 + bono de alcance)` px: 96 px de base, 113,28 px con Nopal (+18 %) y 192 px con +100 %. En **Pausa → Secundaria**, «Rango de recolección» muestra el radio en píxeles. Al terminar la ronda, las monedas no recogidas pasan a la reserva: esta puede duplicar el valor en monedas de futuras fichas hasta agotarse, sin modificar la XP. La cosecha multiplica el cobro total y conserva las fracciones.
-- **Recolección:** al completar una ronda, un valor positivo otorga esa cantidad de monedas y de XP, sin usar reserva ni multiplicadores de recogida. Después del pago, sube un 5 % redondeado hacia arriba (20 → 21 → 23); se reinicia con la partida. El aviso y la tienda muestran «+N recolección».
-- **Objetos destructibles:** en las rondas 1–9, la base es `2 + piso(ronda / 3)`, multiplicada por Picante y redondeada al entero más cercano (los medios suben y el mínimo es uno salvo multiplicador cero). No hay objetos en la ronda 10. Las cajas, piñatas y canastas se anuncian con X verdes escalonadas (entre 0 y 1,5 s): cada X pulsa 1 s y luego aparece el objeto con una transición de 0,25 s. La pausa congela el aviso y los avisos anteriores se descartan al reiniciar. Ya revelados, no bloquean el paso y son objetivos si no hay enemigos al alcance. Al romperlos sueltan fichas; las piñatas y canastas también pueden soltar tamales según Picante.
-- **Tamal:** los enemigos normales pueden soltarlo al morir (6,5 % de base, ajustable en código y con un pequeño bono por suerte). Cura el 15 % de los PS máximos sin superarlos. Hay hasta tres en el suelo; los no recogidos desaparecen al acabar la ronda.
-- **Experiencia y niveles:** la ficha de un zombi o corredor da 1 XP, la de un hinchado da 3, las de élite dan el doble y la de un jefe da 25. La XP que queda en el suelo se cobra automáticamente al cerrar la ronda. El bono de experiencia multiplica la XP de ambas recogidas por `máx(0, 1 + bono)`; la XP sobrante se conserva. El umbral es `12 + 10 × nivel` (22, 32, 42… XP). Cada nivel da +1 PS máximo y una elección; durante la ronda aparece «¡MÁS NIVEL!» y suena el clic existente.
-- **Mejoras de nivel:** en «¡SUBISTE DE NIVEL!» elige una carta de lotería con clic, foco o teclas **1–4**; se muestra el cambio de cada estadística y se resuelve un nivel pendiente a la vez. **Repetir** cuesta 3 monedas al abrir cada elección y sube de una en una después de cada pago (3, 4, 5…); si no alcanza, conserva las opciones y el precio. Mejorar I–IV (gris, azul, morado y rojo) multiplica el bono por 1–4. La rareza depende de la ronda y la suerte; el nivel IV aparece desde la ronda 8.
-  Cada carta usa `assets/icons/upgrades/<id>.png` si existe; de lo contrario muestra el emoji de la mejora.
-- **Tienda:** cuatro ofertas distintas de armas propias u objetos. Haz clic en una tarjeta para comprarla. **Bloquear** conserva la oferta, posición y precio al repetir o pasar a la siguiente tienda; no devuelve monedas gastadas. **Repetir** (**R**, reasignable) cambia las demás ofertas. El botón muestra el precio actual: 3, 4, 5… monedas, igual que las mejoras. Cada tienda nueva vuelve a 3. **Ir** empieza la siguiente ronda. Se pueden equipar hasta seis armas. Las tarjetas y el detalle de armas indican la clase; el panel de armas muestra las clases equipadas, su conteo y sus bonos activos. Los objetos se apilan salvo los de límite explícito; Agua de Jamaica se consume al comprarla.
-- **Niveles de armas:** I (gris), II (azul), III (morado) y IV (naranja). El arma inicial es de nivel I. En las rondas 1 a 3 casi todas las armas de tienda son I; en el modo corto pueden salir III desde la ronda 4 y IV desde la 6. El modo estándar estira esa progresión a 20 rondas; la suerte aumenta levemente los niveles superiores. Por nivel, el daño se multiplica por ×1 / ×1,6 / ×2,4 / ×3,6, la recarga por ×1 / ×0,92 / ×0,85 / ×0,78 y el precio base por ×1 / ×1,9 / ×3 / ×4,6 (redondeado antes del ajuste por ronda). Los niveles III y IV tienen +10 % de alcance. Por cada nivel después de I, se añade un 25 % de la duración base de aturdimiento, quemadura y ralentización, o de la curación base. No cambian los proyectiles por disparo ni la perforación.
-- Las ofertas de armas muestran su clase centrada con un icono. La ficha de inventario usa el marco de la tienda; **Cancelar** o **Esc** cierran la ficha sin cambios.
-- **Combinar:** en la tienda, pulsa un arma equipada y elige **Combinar**. Se consumen dos copias de la misma arma y nivel para producir una del siguiente nivel en el primer hueco del par; se libera el otro. El nivel IV no se combina. Con seis armas, la compra de una copia compatible combina automáticamente; sin pareja, no se cobra.
-- **Reciclar:** en el mismo menú, **Reciclar +N monedas** libera el hueco y devuelve el 50 % del precio pagado, redondeado hacia abajo, con mínimo de 1 moneda. Para un arma inicial o combinada se usa el precio nominal de su nivel al obtenerla. No se puede reciclar la última arma.
-- **Rareza de objetos:** común (gris claro), raro (azul), épico (morado) y legendario (naranja), con precios base de 15/30/50/80 monedas. Armas y objetos suben un 8 % del precio base por ronda. Las rondas posteriores y la suerte mejoran la frecuencia de rarezas superiores; para el cálculo la suerte se limita entre −25 % y +100 %.
-- **Estadísticas:** en tienda y pausa se consultan **Principal** (nivel, PS máximos, recuperación, daños, velocidad de ataque, crítico) y **Secundaria** (robo de vida, armadura, esquiva, velocidad, alcance de recolección, cosecha, recolección, experiencia y suerte). Verde indica positivo, rojo negativo y blanco neutro. **Esquiva** evita el daño sin activar invulnerabilidad, con un máximo del 60 % por golpe. Los bonos de clase se suman a los valores de estas pestañas; en pausa también se muestra el resumen de clases activas.
+En el modo Corto hay un jefe en la ronda 10. En Estándar hay dos jefes distintos, en las rondas 10 y 20. Al empezar la partida se eligen los jefes **menos enfrentados** según las estadísticas guardadas (desempate al azar), para rotar entre los tres. Las rondas de jefe **no tienen cronómetro**: terminan al derrotar al jefe. Empiezan con seis escoltas (más 3 o 5 en el jefe intermedio con Picante 4 o 5).
 
-**Probabilidades de nivel (%), sin suerte, partida corta.** Cada columna muestra I / II / III / IV por oferta (redondeados). Antes, la mejora usaba el nivel del personaje; la columna anterior compara el nivel del mismo número, no una probabilidad fija de esa ronda.
+| Jefe | Ataques (todos con aviso rojo de al menos 0,6 s) |
+|---|---|
+| Zombi Carnicero | Embestida en carril (aviso 0,8 s), tajo de área (aviso 1 s) e invocación de tres zombis cada 8 s |
+| Mariachi Zombi | Mantiene distancia; anillo de 14 notas, espiral de 3 s y abanico de tres notas |
+| Luchador Zombi | Salto con zona de aterrizaje marcada (1 s) y onda de choque; tres carreras cortas encadenadas |
 
-| Ronda | Mejora antes (nivel) | Mejora ahora | Arma antes | Arma ahora |
-|---:|---|---|---|---|
-| 1 | 73,5 / 19,0 / 5,0 / 2,5 | 95,0 / 4,5 / 0,5 / 0,0 | 96,5 / 3,5 / 0,0 / 0,0 | 96,5 / 3,5 / 0,0 / 0,0 |
-| 2 | 73,5 / 19,0 / 5,0 / 2,5 | 93,1 / 5,8 / 1,1 / 0,0 | 96,5 / 3,5 / 0,0 / 0,0 | 96,5 / 3,5 / 0,0 / 0,0 |
-| 3 | 70,3 / 20,3 / 6,2 / 3,1 | 91,2 / 7,1 / 1,7 / 0,0 | 96,5 / 3,5 / 0,0 / 0,0 | 96,5 / 3,5 / 0,0 / 0,0 |
-| 4 | 67,2 / 21,6 / 7,4 / 3,8 | 89,3 / 8,4 / 2,3 / 0,0 | 90,4 / 7,3 / 2,1 / 0,1 | 92,9 / 6,0 / 1,1 / 0,0 |
-| 5 | 64,1 / 22,9 / 8,6 / 4,5 | 87,4 / 9,7 / 2,9 / 0,0 | 84,1 / 11,1 / 4,3 / 0,6 | 89,4 / 8,5 / 2,1 / 0,0 |
-| 6 | 60,9 / 24,2 / 9,8 / 5,1 | 85,5 / 11,0 / 3,5 / 0,0 | 77,4 / 14,9 / 6,4 / 1,3 | 85,7 / 11,0 / 3,2 / 0,1 |
-| 7 | 57,8 / 25,5 / 11,0 / 5,8 | 83,6 / 12,3 / 4,1 / 0,0 | 70,5 / 18,6 / 8,6 / 2,3 | 81,9 / 13,5 / 4,3 / 0,3 |
-| 8 | 54,6 / 26,8 / 12,2 / 6,4 | 81,3 / 13,6 / 4,7 / 0,4 | 63,3 / 22,4 / 10,7 / 3,6 | 78,0 / 16,0 / 5,4 / 0,6 |
-| 9 | 51,4 / 28,1 / 13,4 / 7,1 | 79,0 / 14,9 / 5,3 / 0,8 | 55,8 / 26,2 / 12,9 / 5,1 | 73,9 / 18,5 / 6,4 / 1,2 |
-| 10 | 48,3 / 29,4 / 14,6 / 7,7 | 76,7 / 16,2 / 5,9 / 1,2 | 48,0 / 30,0 / 15,0 / 7,0 | 69,7 / 21,0 / 7,5 / 1,8 |
+Por debajo del 40 % de vida entran en **Furia**: se recuperan antes entre ataques y el Mariachi y el Luchador añaden proyectiles. La vida del jefe se calcula a partir del daño por segundo esperado del jugador para que el combate dure unos 30 s en el modo Corto.
 
-**Clases de armas.** Cada arma tiene una clase. Las fichas de tienda y pausa, las tarjetas de tienda y el detalle del arma muestran el icono ilustrado junto al nombre. La vista previa de selección también lo muestra; si el PNG no está disponible, se conserva solo el nombre, sin emoji. Exporta los seis iconos de 128×128 desde la hoja de 3×2 `source_art/ui/pieces/class_icons.jpg` con `python -B tools/icons/export_class_icons.py`; se guardan en `assets/icons/classes/`. Se cuentan las ranuras equipadas: dos copias cuentan como dos, pero al combinarlas queda una. Con una sola arma no hay bono. Solo se aplica el mayor umbral alcanzado por clase; los umbrales no se acumulan. Las fichas de tienda muestran el conteo de ranuras por clase (por ejemplo, `2/6`); en pausa solo aparecen las clases con bono activo. Ambas usan fichas oscuras con texto claro y el bono en dorado, con el icono de la estadística si está disponible. Para revisar las capturas a 720p, 1080p y 1260p: `godot --path . --script res://tests/shot.gd -- --weapon-classes`.
+### 3.5 Objetivos del jugador, reglas y condiciones de victoria y derrota
+
+- **Ganar:** derrotar al jefe de la última ronda (10 en Corto, 20 en Estándar). Aparece la pantalla **¡VICTORIA!**.
+- **Perder:** quedarse sin vida (PS = 0). Aparece la pantalla **¡HAS CAÍDO!**.
+- **Rondas:** las rondas normales duran **60 s**. Al terminar el tiempo desaparecen los enemigos y se resuelven las mejoras pendientes antes de abrir la tienda.
+- **Daño recibido:** el contacto con zombis y sus proyectiles quita vida; después de un golpe hay 0,5 s de invulnerabilidad. La armadura reduce el daño con el factor `15 / (15 + armadura)`; la esquiva evita un golpe (máximo 60 %).
+- **Armas:** hasta seis equipadas. Atacan solas a su cadencia. Los críticos duplican el daño y se muestran en amarillo con «!».
+
+### 3.6 Dificultad (Picante) y modos
+
+| Picante | Nombre | Vida / daño enemigo | Cantidad | Zombis élite | Objetos del mapa | Tamales |
+|---|---|---|---|---|---|---|
+| 0 | Suave (predeterminado) | ×1 / ×1 | ×1 | No | ×1 | ×1 |
+| 1 | Jalapeño | ×1,25 / ×1,25 | ×1,2 | No | ×0,85 | ×1 |
+| 2 | Serrano | ×1,5 / ×1,5 | ×1,4 | 1 de cada 10 desde ronda 3 | ×0,7 | ×1 |
+| 3 | De árbol | ×1,75 / ×1,75 | ×1,6 | 1 de cada 8 desde ronda 3 | ×0,5 | ×1 |
+| 4 | Habanero | ×2 / ×2 | ×1,8 | 1 de cada 6 desde ronda 3 | ×0 | ×0,5 |
+| 5 | Reaper | ×2,5 / ×2,25 | ×2 | 1 de cada 4 desde ronda 2 | ×0 | ×0 |
+
+**Modos:** **Corto** (10 rondas, un jefe) y **Estándar** (20 rondas, jefes en las rondas 10 y 20). En Estándar el umbral de experiencia es un 25 % mayor y la curva de enemigos, precios y rarezas se estira a 20 rondas.
+
+### 3.7 Acciones e interacciones disponibles
+
+| Sistema | Reglas |
+|---|---|
+| Fichas doradas | Cada baja deja una ficha con monedas y experiencia (XP). Se atraen a 480 px/s dentro de un radio de 96 px (ampliable con «alcance de recolección»). Con 40 fichas o más en el suelo, las nuevas se fusionan con una cercana (56 px); con 80 o más, con la más cercana. |
+| Reserva de monedas | Las monedas no recogidas al terminar la ronda pasan a una reserva que duplica las monedas de fichas futuras hasta agotarse. El HUD muestra `x2: N`. |
+| Recolección | Objetos como Costal de Maíz dan monedas y XP al terminar cada ronda; el pago crece un 5 % por ronda en Corto. |
+| Experiencia | Umbral de nivel `12 + 10 × nivel` (22, 32, 42… XP). Cada nivel da +1 PS máximo, el aviso «¡MÁS NIVEL!» y una elección de mejora al terminar la ronda. |
+| Mejoras de nivel | Cuatro cartas distintas entre 11 mejoras (daño, regeneración, crítico, armadura, velocidad, recolección, PS, velocidad de ataque, robo de vida, cosecha, esquiva), con nivel I–IV que multiplica el bono ×1–×4. **Repetir** cuesta 3, 4, 5… monedas y vuelve a 3 en cada nueva elección. |
+| Tienda | Cuatro ofertas (armas del personaje u objetos). **Bloquear** conserva una oferta; **Repetir** (botón o **R**) cuesta 3, 4, 5… y vuelve a 3 en cada tienda nueva. Precios: objetos 15/30/50/80 según rareza; todo sube un 8 % por ronda. Sin saldo aparece un aviso y no se cobra. |
+| Niveles de arma | I (gris), II (azul), III (morado), IV (naranja). Daño ×1/×1,6/×2,4/×3,6 y recarga ×1/×0,92/×0,85/×0,78. |
+| Combinar | Dos copias de la misma arma y nivel (I–III) se convierten en una del nivel siguiente. Con seis armas, comprar una copia compatible combina automáticamente. |
+| Reciclar | Retira un arma y devuelve el 50 % de lo pagado (mínimo 1 moneda). La última arma no se puede reciclar. |
+| Clases de armas | Cada arma pertenece a una de seis clases. Con 2, 4 o 6 armas de la misma clase se activa un bono (tabla 3.8). |
+| Objetos destructibles | Cajas, canastas y piñatas aparecen anunciadas con X verdes en rondas normales; al romperlas sueltan fichas y, a veces, tamales. |
+| Tamales | Curan el 15 % de los PS máximos. Hay como máximo tres en el suelo y desaparecen al terminar la ronda. |
+
+**Probabilidades por oferta (modo Corto, sin suerte).** La suerte mejora ligeramente las rarezas altas.
+
+| Ronda | Mejora de nivel I / II / III / IV (%) | Arma de tienda I / II / III / IV (%) | Objeto común / raro / épico / legendario (%) |
+|---:|---|---|---|
+| 1 | 95,0 / 4,5 / 0,5 / 0 | 96,5 / 3,5 / 0 / 0 | 71 / 20 / 7 / 2 |
+| 5 | 87,4 / 9,7 / 2,9 / 0 | 89,4 / 8,5 / 2,1 / 0 | 59 / 24 / 12 / 5 |
+| 8 | 81,3 / 13,6 / 4,7 / 0,4 | 78,0 / 16,0 / 5,4 / 0,6 | 51 / 28 / 15 / 6 |
+| 10 | 76,7 / 16,2 / 5,9 / 1,2 | 69,7 / 21,0 / 7,5 / 1,8 | 44 / 30 / 18 / 8 |
+
+### 3.8 Armas, clases y objetos
+
+Hay **40 armas** (ocho por personaje). Algunas tienen efectos especiales: giro de 360° (Trompo Giratorio), aturdimiento (Escudo con Picos), explosiones (Lanzapiñas, Bomba de Salsa Roja, Cañón de Arroz, Lanzaollas, Lanzagranadas de Palomitas, Frascos de Salsa), búmeran (Boomerang de Churro), quemadura (Plancha Caliente), ralentización (Pistola de Queso Fundido), perforación (Ballesta Ligera, Rifle de Elote, Lanzaquesos) y curación al acertar (Frascos de Salsa).
 
 | Clase | Estadística | 2 armas | 4 armas | 6 armas |
 |---|---|---:|---:|---:|
@@ -122,354 +191,736 @@ El listado completo está en [Lista de armas](prompts/armas.md#lista-de-armas). 
 | Curativas | Regeneración | +1 PS/s | +2 PS/s | +3 PS/s |
 | Veloces | Velocidad de ataque | +5 % | +10 % | +16 % |
 
-**Catálogo de mejoras de nivel** (valores de Mejorar I)
+Solo se aplica el umbral más alto alcanzado por clase. Hay **32 objetos** (8 comunes, 10 raros, 10 épicos y 4 legendarios); la mayoría combina una ventaja con una desventaja, por ejemplo Salsa Picosa (+15 % daño, −2 armadura) o Metate Ancestral (+20 armadura, +25 % daño, −25 % alcance de recolección, máximo 2).
 
-| Mejora | Bono |
+### 3.9 Puntuación y progresión
+
+- +10 puntos por zombi, +500 por jefe, +1 por cada moneda recogida durante la ronda y +100 × número de ronda al completarla.
+- La **mejor puntuación** se guarda y se muestra en el menú principal y en el resumen final.
+- El resumen final muestra la ronda alcanzada, los zombis eliminados, las monedas ganadas, el nivel final, el Picante y la mejor puntuación.
+- **Estadísticas** (menú principal) acumula datos de todas las partidas: zombis eliminados (con desglose por tipo), tiempo jugado, mayor tiempo sobrevivido, rondas jugadas, ganadas y perdidas, daño infligido, distancia recorrida, dinero obtenido y gastado, y repeticiones en tienda y en mejoras.
+
+![Combate en una ronda normal](../captures/game_combat.png)
+
+*Figura 2. Combate: HUD de vida, nivel, XP y monedas (arriba a la izquierda), ronda y cuenta regresiva (arriba a la derecha), avisos de aparición (X roja) y carril de un Embestidor.*
+
+![Enemigos especiales y objetos destructibles](../captures/game_new_enemies.png)
+
+*Figura 3. Enemigos especiales, carril de carga y objetos destructibles.*
+
+### 3.10 Audio
+
+- **Música por pantalla:** portada (`music_intro`), menú y pantallas del menú (`music_lobby`), selección y pausa (`music_select_weapon`), diez variantes de combate (`music_var1`–`music_var10`) que cambian por ronda, una pista propia por jefe y *jingles* de victoria y derrota. La tienda y la subida de nivel son silenciosas.
+- Los grupos con varias variantes se reproducen en orden aleatorio sin repetir la última pista. Al volver de la pausa se retoma la pista de combate en la misma posición.
+- **Efectos:** familias de sonido por tipo de arma (estocada, barrido, golpe pesado, lanzamiento ligero, disparo, lanzamiento pesado, explosión e impacto), sonidos de interfaz (cursor, confirmar, volver) y avisos. Una mezcla de 12 voces prioriza explosiones y críticos y baja el volumen cuando hay muchas armas para evitar saturación.
+
+## 4. Requisitos Técnicos y Herramientas
+
+| Requisito | Detalle |
 |---|---|
-| Guantes de Cocina | +5 % daño |
-| Pulmones de Fuego | +1 recuperación de PS |
-| Mirilla de Chile | +3 % probabilidad de crítico |
-| Delantal Reforzado | +1 armadura |
-| Botas del Tianguis | +4 % velocidad |
-| Canasto Imantado | +10 % alcance de recolección |
-| Caldo de Guardia | +6 PS máximos |
-| Batidor Relámpago | +5 % velocidad de ataque |
-| Salsa Colmillo | +3 % robo de vida |
-| Mandil con Bolsillo | +5 % cosecha |
-| Paso Ligero | +3 % esquiva |
+| Equipo | PC con teclado y ratón; tarjeta gráfica compatible con Vulkan (renderizador Forward+ de Godot); 4 GB de RAM o más; ~1 GB libre para Godot y el proyecto |
+| Sistema operativo | Windows 10 u 11 de 64 bits (probado en Windows 11, compilación 26300) |
+| Motor | Godot Engine **4.7.2** estable, versión estándar (sin .NET) |
+| Lenguaje | GDScript (juego y pruebas) |
+| Herramientas de recursos | Python 3.13 con Pillow, numpy, scipy y soundfile (scripts de `tools/`); solo hacen falta para regenerar arte o audio |
+| Control de versiones | git 2.56 y GitHub |
+| Pruebas | `tests/smoke.gd` (batería automática), `tests/shot.gd` (capturas), `tests/bench.gd` y `tests/real_play.gd` (rendimiento), `tests/flee_sim.gd` y `tests/spitter_probe.gd` (simulaciones de IA); Git Bash para `tools/run_smoke.sh` |
+| Documentación | Python con fpdf2 para generar el PDF (`tools/docs/build_pdf.py`) |
+| Recursos | Sprites, iconos e interfaz generados con IA a partir de prompts del equipo y procesados con los scripts de `tools/`; música OGG y efectos WAV en `assets/audio/`; fuentes Bangers y Nunito (licencia SIL Open Font License 1.1, en `assets/fonts/`) |
 
-**Catálogo de objetos**
+## 5. Controles e Interacción
 
-| Objeto | Rareza | Efectos por compra |
-|---|---|---|
-| Aguacate | Común | +15 PS máximos |
-| Salsa Picosa | Común | +15 % daño; -2 armadura |
-| Taco de Café | Común | +10 % velocidad; -4 PS máximos |
-| Refresco | Común | +15 % vel. de ataque; -8 % alcance de recolección |
-| Horchata | Común | +2 PS/s de recuperación; -5 % suerte |
-| Agua de Jamaica | Común | Cura toda la vida; se consume |
-| Cilantro | Común | +10 % daño a distancia; -5 % daño cuerpo a cuerpo |
-| Nopal | Común | +18 % alcance de recolección; -5 % velocidad |
-| Chile Habanero | Raro | +10 % crítico; -6 PS máximos |
-| Tortilla Blindada | Raro | +7 armadura; -8 % vel. de ataque |
-| Máscara de Luchador | Raro | +9 armadura; -8 % velocidad |
-| Salsa Verde | Raro | +9 % robo de vida; -7 % daño a distancia |
-| Piloncillo | Raro | +16 % experiencia; -3 armadura |
-| Tejolote | Raro | +22 % daño cuerpo a cuerpo; -5 % crítico |
-| Bolsa del Mandado | Raro | +25 % alcance de recolección; +10 % cosecha; -7 % velocidad |
-| Sal de Chile | Raro | +20 % daño a distancia; -0,5 PS/s de recuperación |
-| Costal de Maíz | Raro | +8 recolección; -4 % velocidad |
-| Capa de Luchador | Raro | +8 % esquiva; -2 armadura |
-| Tamal de la Suerte | Épico | +20 % suerte; +8 monedas al comprar; máx. 3 |
-| Piñata | Épico | +12 % alcance de recolección; 20 % de soltar 1 moneda extra por baja; máx. 1 |
-| Molcajete | Épico | +35 % daño cuerpo a cuerpo; -12 % vel. de ataque; máx. 3 |
-| Comal de Barro | Épico | +12 armadura; +8 PS máximos; -12 % velocidad; máx. 3 |
-| Chocolate de Mesa | Épico | +17 % robo de vida; -8 % crítico; máx. 3 |
-| Mole Negro | Épico | +26 % daño; -12 % daño a distancia |
-| Canasta del Tianguis | Épico | +32 % cosecha; +22 % alcance de recolección; -10 % vel. de ataque; máx. 3 |
-| Café de Olla | Épico | +26 % vel. de ataque; -1 PS/s de recuperación |
-| Alacena | Épico | +14 recolección; -8 % vel. de ataque; máx. 2 |
-| Zapatos de Baile | Épico | +14 % esquiva; -10 % daño; máx. 2 |
-| Cinturón de Campeón | Legendario | +24 % crítico; +18 PS máximos; -15 % velocidad; máx. 2 |
-| Metate Ancestral | Legendario | +20 armadura; +25 % daño; -25 % alcance de recolección; máx. 2 |
-| Alebrije de Mercado | Legendario | +42 % suerte; +32 % experiencia; -1,5 PS/s de recuperación; máx. 2 |
-| Caja de Propinas | Legendario | +55 % cosecha; -6 armadura; máx. 2 |
-
-- **Puntuación:** +10 por enemigo, +500 por el jefe, +1 por moneda, +100 × número de ronda al completarla. Se guarda la mejor puntuación. El resumen final muestra ronda, bajas, monedas ganadas, nivel y récord.
-- **Impactos:** solo la muerte de un jefe detiene la simulación y el reloj durante 40 ms, como máximo una vez cada 1,5 s de simulación activa. Los críticos y las muertes de élites no detienen el reloj. La pausa o un cambio de estado cancela el efecto pendiente. Los sonidos de impacto, baja, disparo y barrido varían el tono hasta ±6 %.
-
-## 4. Requisitos y Herramientas
-- **Equipo:** PC con Windows 10/11, tarjeta gráfica con soporte Vulkan u OpenGL 3.3; 4 GB de RAM.
-- **Motor:** Godot Engine 4.7.2 estable (versión estándar, sin .NET).
-- **Lenguaje:** GDScript.
-- **Recursos gráficos:** sprites de personajes y enemigos generados con IA (ChatGPT) por el equipo, recortados y reducidos con `tools/sprites/prepare_sprites.py` (Python + Pillow). Las fichas doradas se dibujan por código. Los 40 iconos de armas se exportan con `tools/icons/export_weapon_icons.py`; si falta un PNG, el juego usa el emoji.
-- **Música** (bus Música): coloca las pistas en `assets/audio/music/` como `<nombre>.ogg` o `<nombre>_var1.ogg` hasta `_var10`. Godot las descubre al iniciar. Por nombre se prefiere OGG, luego MP3, luego WAV. En rondas normales, las variantes numeradas de `music` se reproducen en orden, saltando los números ausentes y volviendo a la primera cuando se agotan. El ciclo vuelve a empezar en la ronda 11 del modo de 20 rondas y al reiniciar la partida. Con siete variantes, las rondas 8 y 9 usan `music_var1` y `music_var2`. `music` sin número solo se usa si no hay variantes numeradas. Las rondas 10 y 20 conservan la música de jefe. Los grupos de jefe, menú y selección conservan sus bolsas independientes: se usa cada pista antes de barajar de nuevo, sin repetir la última pista al cruzar de bolsa si hay más de una. Al volver de pausa se retoman la pista y la posición de la ronda. Al cambiar de pista entre pantallas se hace un fundido; si la pista efectiva es la misma, no se reinicia.
-
-  | Pantalla | Grupo de pistas | Alternativa si falta |
-  |---|---|---|
-  | Menú, Cómo jugar, Estadísticas (resumen y detalle) y Opciones del menú | `music_lobby` | Silencio |
-  | Selección de modo, bro, arma y Picante | `music_select_weapon` (`_var1` / `_var2`) | Silencio |
-  | Portada inicial | `music_intro` | Silencio |
-  | Pausa y Opciones abiertas desde Pausa | `music_select_weapon` (`_var1` / `_var2`) | Silencio |
-  | Rondas normales | `music` | Silencio |
-  | Zombi Carnicero | `music_boss_carnicero` | `music_boss` |
-  | Mariachi Zombi | `music_boss_mariachi` | `music_boss` |
-  | Luchador Zombi | `music_boss_luchador` | `music_boss` |
-  | Jefe: grupo compartido | `music_boss` | `music`, luego silencio |
-  | Tienda y subida de nivel | Ninguno | Silencio |
-  | Derrota | `jingle_defeat` | Pitido de derrota |
-  | Victoria | `jingle_victory` | Pitido de victoria |
-
-  Al ir y volver entre el menú y las pantallas de selección, cada grupo reanuda la misma variante desde la posición guardada. Cómo jugar, Estadísticas y Opciones del menú no interrumpen la pista del menú. Al empezar una partida se descartan esas posiciones. La pausa usa el grupo de selección y abrir o cerrar sus Opciones no lo interrumpe. Al volver con Esc, P o Continuar, la pista de combate o jefe de esa ronda se reanuda con un fundido desde la posición guardada. Los jingles suenan una sola vez y la pantalla queda en silencio al terminar.
-- **Efectos de selección** (bus Efectos): `cursor.wav` suena al cambiar de tarjeta, `confirm.wav` al avanzar y `back.wav` al volver. En personaje y arma, las teclas numéricas eligen la tarjeta en orden (desde 1); en picante, el número coincide con el nivel (0–5). Los WAV incluidos son provisionales, creados con `tools/audio/generate_cursor_sfx.py`. Para reemplazarlos, guarda tus WAV con esos mismos nombres en `assets/audio/sfx/` y deja que Godot los reimporte.
-- **Audio y efectos de armas** (bus Efectos): cada arma tiene una familia de ataque. Una descarga pide un solo sonido aunque lance varios proyectiles. El Trompo suena al iniciar su giro; los barridos suenan al conectar. El rodillo conserva su animación de estocada, pero suena contundente.
-
-  | Familia | Muestra | Intervalo mínimo / nivel inicial | Armas |
-  |---|---|---:|---|
-  | C | `thrust_light.wav` | 90 ms / -16 dB | `cuchillo`, `cuchillas_gemelas`, `latigo_churro`, `katana_caramelo`, `garras_canela`, `dagas_mazorca`, `tenedor_parrilla` |
-  | B | `swing.wav` | 100 ms / -15 dB | `machete_adobo`, `trompo_giratorio`, `hoz_maiz` |
-  | G | `melee_heavy.wav` | 130 ms / -14 dB | `hacha_carnicero`, `sarten`, `martillo_molcajete`, `rodillo`, `escudo_picos`, `maza_espinosa`, `garrote_mazorca`, `espatula`, `cucharon`, `plancha_caliente` |
-  | L | `throw_light.wav` | 105 ms / -16 dB | `dardos_cilantro`, `shuriken_azucar`, `dardos_canela`, `boomerang_churro`, `ballesta_ligera`, `ballesta_nopales` |
-  | D | `shoot.wav` | 105 ms / -16 dB | `ametralladora_frijoles`, `ametralladora_granos`, `pistola_mazorca`, `pistola_queso` |
-  | H | `launch_heavy.wav` | 140 ms / -14 dB | `pinas`, `bomba_salsa_roja`, `escopeta_tortillas`, `frijolera`, `canon_arroz`, `lanzaollas`, `rifle_elote`, `lanzagranadas_palomitas`, `frascos_salsa`, `lanzaquesos` |
-  | X | `explosion.wav` | 150 ms / −11 dB | `pinas`, `bomba_salsa_roja`, `canon_arroz`, `lanzaollas`, `lanzagranadas_palomitas`, `frascos_salsa` |
-  | I | `hit.wav` / `impact_crit.wav` | 85 / 125 ms; −16 / −12 dB | Impactos de todas las armas: el crítico sustituye al sonido normal. |
-
-  Hay **12 voces**: 4 exclusivas para interfaz, daño al jugador y avisos, 6 ordinarias de combate y 2 reservadas para detonaciones y críticos. Cada familia puede ocupar hasta dos voces simultáneas; C, L y D ocupan una como máximo. La prioridad es **explosión > crítico > baja > ataque pesado > ataque común > impacto normal**. Cada fotograma agrupa solicitudes del mismo sonido; una explosión no añade los impactos normales de sus víctimas. El sonido de baja (`zombie_die.wav`, 60 ms, −15 dB) no se superpone a un crítico letal. Los sonidos descartados no se aplazan ni cancelan daño o efectos visuales.
-
-  Con `n` armas equipadas, el volumen de combate ordinario baja `min(6, 10 × log10(n))` dB (0, 3,01 y 6 dB para 1, 2 y 6 armas). Las detonaciones y los críticos bajan como máximo 2 dB, y la interfaz y avisos no cambian. Si el arma supera 4 ataques/s, su ataque baja 3 dB adicionales; si supera 7/s, baja 5 dB en vez de 3. Las señales frecuentes varían el tono ±6 %. El limitador mantiene el techo de −2 dB.
-
-  Las estocadas mantienen el corte pequeño orientado en la punta. Los lanzamientos ligeros tienen destellos y estelas más tenues y finos; las armas pesadas muestran destellos más anchos y estelas más gruesas. El primer impacto contundente destaca por tamaño; el crítico conserva su tinte dorado y su escala. Los seis proyectiles explosivos detonan en el primer contacto, una sola vez por proyectil, con la lámina existente o su anillo de respaldo. Lanzapiñas tiene radio de 60 px y no perfora. Fallar y agotar el alcance no provoca una detonación.
-
-- **Tipografía:** Bangers para títulos y Nunito para el cuerpo de la interfaz. Ambas son SIL Open Font License 1.1; consulta [licencia de Bangers](../assets/fonts/bangers_ofl.txt) y [licencia de Nunito](../assets/fonts/nunito_ofl.txt). Si falta una fuente, se usa la de Godot.
-- **Herramientas:** Godot, winget (instalación), asistente de IA para generar el código, ChatGPT para los sprites, Python 3 para los scripts de audio y sprites, Windows Terminal.
-
-## 5. Controles
-| Control | Acción |
+| Tecla o dispositivo | Acción |
 |---|---|
-| W A S D o flechas | Mover al personaje |
-| Apuntado automático (predeterminado) | Las armas apuntan y atacan solas. Las armas a distancia priorizan al jefe si está al alcance; en los demás casos se conserva el apuntado habitual. |
-| Apuntado manual (mouse) | Mueve el mouse para orientar las armas y la mira. Los ataques siguen su cadencia sin hacer clic; las armas a distancia solo disparan si hay un enemigo u objeto al alcance. |
-| P o Esc | Abrir la pausa o continuar durante una ronda |
-| Esc | Atrás en la selección, Estadísticas, Opciones y Cómo jugar. En Controles, cancela primero la captura de una tecla. No hace nada en el menú principal. Desde Opciones abiertas en pausa, vuelve a Pausa. |
-| F11 | Alternar el modo de pantalla completa |
-| R | Repetir ofertas solo en tienda; se reasigna en **Controles → REPETIR TIENDA** |
-| Opciones (menú principal o pausa) | **Sonido:** volumen general, música y efectos. **Video:** pantalla completa, resolución, límite de FPS y Mostrar FPS. **Jugabilidad:** vista de la arena y **Apuntado** (Automático / Manual (mouse)). En Manual la mira sustituye al cursor durante la ronda; el cursor vuelve al pausar y en los menús. Estos ajustes se aplican al instante y se guardan en `user://settings.cfg`. **Controles:** pulsa la tecla en pantalla y luego la nueva tecla; **Restablecer** recupera los valores originales. Las filas miden 58 px y van en una lista con barra de desplazamiento temática que solo aparece si no caben (rueda del ratón o foco del teclado). Solo hay un jugador; los cambios se guardan en `user://bindings.json`. |
-| Clic del ratón | Navegar por el menú, elegir personaje, arma y Picante, elegir o repetir mejoras de nivel, comprar, bloquear o repetir ofertas, elegir un arma equipada para combinarla o reciclarla, cambiar de pestaña y avanzar de ronda; en pausa, continuar, reiniciar, volver al menú o ajustar la velocidad |
+| **W A S D** o **flechas** | Mover al personaje en ocho direcciones |
+| (ninguna) | Las armas apuntan y atacan solas (apuntado **Automático**, predeterminado) |
+| **Ratón** (apuntado **Manual**) | Con *Opciones → Jugabilidad → Apuntado → Manual (mouse)*, las armas apuntan hacia la mira; siguen atacando sin hacer clic |
+| **Esc** o **P** | Pausar o continuar durante una ronda |
+| **Esc** | Volver atrás en selección, Opciones, Estadísticas y Cómo jugar; cerrar la ficha de un arma en la tienda |
+| **R** | Repetir las ofertas de la tienda (solo en la tienda) |
+| **1–4** | Elegir una carta en «¡SUBISTE DE NIVEL!» |
+| **1–5** / **1–8** | Elegir personaje o arma inicial en la selección |
+| **0–5** | Elegir el nivel de Picante |
+| **F11** | Alternar pantalla completa |
+| **Flechas + Enter/Espacio** | Moverse entre botones y activarlos en los menús |
+| **Clic izquierdo** | Usar cualquier botón: menús, cartas, compras, bloquear, repetir, combinar, reciclar, pestañas y velocidad de juego |
+| Cualquier tecla o clic | Continuar desde la portada |
 
-Los controles de movimiento, pausa y repetición en tienda usan `InputMap`. `main.bindings.set_key(acción, tecla)` cambia la tecla primaria y, si pertenece a otra acción, intercambia las dos teclas. `reset_defaults()` recupera WASD/flechas, Esc/P y R. Se guardan en `user://bindings.json`; Esc para volver y F11 para pantalla completa mantienen su función. En Controles se edita la tecla primaria; la alternativa se consulta al pasar el cursor sobre la tecla.
+Movimiento, pausa y repetir tienda son **reasignables** en *Opciones → Controles*: se pulsa la tecla en pantalla y luego la nueva tecla; **Restablecer** recupera los valores originales. Si la tecla ya está asignada a otra acción, ambas se intercambian.
 
-El **Volumen general** ajusta toda la mezcla; Música y Efectos conservan sus niveles relativos. En **Video**, elige **30, 60, 120 FPS** o **Sin límite** (predeterminado) y activa **Mostrar FPS** para ver el contador en la esquina inferior derecha tanto en partida como en los menús. VSync queda desactivado y la calidad de efectos mantiene su valor predeterminado (Alto). Las siguientes calidades son presupuestos internos, no opciones del menú.
+![Opciones de controles](../captures/options_controls_1080.png)
 
-| Calidad de efectos | Partículas | Estelas de proyectil | Piezas de confeti | Detalles de explosión y números de daño |
-|---|---:|---:|---:|---|
-| Bajo | 60 | 16 | 12 | Sin anillo secundario ni humo del dibujo procedural; los números duran la mitad |
-| Medio | 120 | 32 | 24 | Detalles completos y duración normal |
-| Alto (predeterminado) | 200 | 48 | 32 | Detalles completos y duración normal |
-
-La deformación por impacto, los sprites de tajo y fogonazo, y el efecto principal de la explosión se mantienen en todos los niveles.
-
-Los doce iconos de **Estadísticas → Zombis eliminados** usan los sprites de pie del juego. `python tools/ui/prepare_ui.py --enemy-portraits` regenera solo esos iconos.
+*Figura 4. Opciones → Controles, con la acción Pausa esperando una tecla («PULSA UNA TECLA…»).*
 
 ## 6. Preparación e Instalación
-1. Instalar Godot: abrir PowerShell y ejecutar `winget install GodotEngine.GodotEngine`.
-2. Copiar la carpeta `brochacho` (con `project.godot`, `main.tscn`, `scripts/`) a la PC.
-3. No requiere más dependencias ni configuración.
 
-## 7. Manual de Ejecución
-1. Abrir Godot. En el Administrador de Proyectos pulsar **Importar**, elegir `project.godot` de la carpeta del juego y pulsar **Importar y editar**.
-2. Pulsar **F5** (o el botón ▶ arriba a la derecha).
-3. Pulsa cualquier tecla o haz clic para entrar al menú. Consulta **Cómo jugar** o pulsa **Jugar**, elige **Corto** (10 rondas) o **Estándar** (20 rondas) y pulsa **Siguiente**.
-4. Escoge uno de los cinco personajes o pulsa **Al azar**. Pasa el cursor por un retrato para ver sus bonos y sus armas; pulsa **Continuar** para confirmar el personaje seleccionado.
-5. Escoge una de las ocho armas iniciales (o conserva la preseleccionada), revisa su ficha y pulsa **Continuar**.
-6. En **ELIGE TU PICANTE**, escoge uno de los seis niveles con el ratón, las flechas o el mando. Las teclas **0–5** eligen directamente. Pulsa **¡Empezar!** para iniciar la ronda 1. Cada paso tiene un botón **Atrás**.
-7. Para reiniciar con las mismas opciones, abre la pausa y pulsa **Reiniciar**. Para salir, pulsa **Salir** desde el menú principal o cierra la ventana.
+1. **Instalar git** (si no está instalado): descargarlo de https://git-scm.com/download/win o, en PowerShell, ejecutar `winget install Git.Git`. La instalación incluye **Git Bash**, necesario para las pruebas automáticas.
+2. **Instalar Godot 4.7.2 estándar:** descargar *Godot Engine 4.7.2 – Windows 64 bits* (no la versión .NET) desde https://godotengine.org/download/archive/ y descomprimirlo, o ejecutar `winget install GodotEngine.GodotEngine`. Comprobar la versión en una terminal:
 
-## 8. Tabla de Características y Mecánicas
+   ```bash
+   godot --version
+   ```
 
-| # | Característica / mecánica | Resultado esperado |
-|---|---|---|
-| 1 | Menú y selección de partida | **Jugar** abre cuatro pasos con botón **Atrás**: modo (Corto, 10 rondas; Estándar, 20), personaje (5 retratos y **Al azar**), arma inicial y Picante. El menú también muestra la mejor puntuación, la ayuda y **Salir** |
-| 2 | Movimiento con WASD/flechas | El personaje se mueve en 8 direcciones sin salir de la arena |
-| 3 | Ataque automático (40 armas; 8 por personaje) | Cada personaje empieza con una de sus ocho armas, elegida antes de la ronda 1; las armas atacan sin pulsar nada, con apuntado automático (prioridad de jefe a distancia) o manual |
-| 4 | Enemigos que persiguen | Una X roja anuncia su aparición dentro de la arena antes de que persigan al jugador |
-| 5 | Daño y vida | Al tocar un enemigo baja la barra de vida; con 0 se pierde |
-| 6 | Monedas | Los enemigos sueltan fichas y su parte de monedas aumenta el saldo al recogerlas |
-| 7 | 10 rondas con temporizador | Al acabar el tiempo, tras resolver las mejoras pendientes se abre la tienda o se gana si era la ronda 10 |
-| 8 | Tienda por personaje | Cuatro ofertas distintas de armas propias y objetos con rareza. Comprar descuenta monedas; hay hasta 6 armas equipadas. Repetir cambia las ofertas libres; las bloqueadas conservan precio y posición |
-| 9 | Jefe final | Un jefe aleatorio por partida, solo en la ronda 10 con seis escoltas; ataques anunciados en rojo, barra de PS con nombre y Furia |
-| 10 | Puntuación y mejor puntuación | Se muestra al terminar la partida y se conserva entre partidas |
-| 11 | Pausa interactiva | P/Esc congela y reanuda el juego; el panel muestra armas, las pestañas Principal y Secundaria, y botones de partida y velocidad |
-| 12 | Arena delimitada | El suelo texturizado y el borde de piedra delimitan el mapa; «Mapa completo» muestra toda la arena |
-| 13 | HUD y progreso | Se ven PS numéricos, LV.N con barra de XP, monedas, ronda, temporizador, Picante y marcadores de las diez rondas |
-| 14 | Escalado y hordas | Aumentan las apariciones y el daño; las rondas 3, 6 y 9 tienen una horda temprana y el jefe trae escoltas |
-| 15 | Animación de armas equipadas | Los sprites apuntan al enemigo; cada golpe deja una estela y cada disparo produce retroceso y destello. |
-| 16 | Proyectiles e impactos | Se ven proyectiles con rastro, un búmeran que gira, chispas al acertar y ondas expansivas con sacudida leve. |
-| 17 | Picante 0–5 y zombis élite | Los niveles superiores aumentan vida, daño y apariciones. Hay élites desde la ronda 3 en Picante 2–4 y desde la ronda 2 en Picante 5. |
-| 18 | Experiencia y niveles | Las fichas llenan la barra de XP según su valor y la bonificación; cada nivel da +1 PS máximo. |
-| 19 | Elección de mejora | Antes de la tienda hay una pantalla por nivel pendiente, cuatro tarjetas distintas y repetición con costo en monedas. |
-| 20 | Niveles de armas | Cuatro niveles con marcos e insignias en tienda y armas equipadas; la pausa muestra las insignias. El nivel cambia las estadísticas y el precio. |
-| 21 | Combinar armas | Dos copias del mismo nivel (I–III) suben un nivel y liberan un espacio. Al comprar con seis armas, se combina automáticamente si hay pareja. |
-| 22 | Reciclar armas | Devuelve la mitad del precio, con mínimo de una moneda; la última arma está protegida. |
-| 23 | Opciones persistentes | Los buses Música y Efectos se ajustan por separado; F11 y el interruptor cambian la pantalla completa. Los valores se recuperan al iniciar. |
-| 24 | Avisos y números flotantes | Se anuncian el inicio y el fin de la ronda y la llegada del jefe. Críticos amarillos con «!» y curaciones verdes con «+N». |
-| 25 | Tamales | Al recogerlos recuperas hasta el 15 % de los PS máximos. Como máximo hay tres simultáneamente. |
-| 26 | Pausa por pérdida de foco | Abre la pausa solo si hay una ronda en curso y no se reanuda automáticamente. |
-| 27 | Presentación | Tipografía con licencia OFL, título e icono de Brochacho y música en bucle. |
-| 28 | Patrones y proyectiles del jefe | Embestidas, golpes de área, notas, estrellas y ondas de choque; el daño respeta Armadura e invulnerabilidad |
+   Debe mostrar `4.7.2.stable.official…`. Si `godot` no se reconoce, usar la ruta completa del ejecutable, por ejemplo `"C:/Godot/Godot_v4.7.2-stable_win64.exe"`, en lugar de `godot` en todos los comandos.
+3. **Descargar el proyecto** en la carpeta deseada:
+
+   ```bash
+   git clone -b ajustes-v3 https://github.com/Hxvokk/brochacho.git
+   cd brochacho
+   ```
+
+   La carpeta debe contener `project.godot`, `main.tscn`, `scripts/`, `assets/` y `tests/`. Sin git, se puede usar *Code → Download ZIP* en GitHub (con la rama `ajustes-v3` seleccionada) y descomprimir el archivo.
+4. **Importar los recursos la primera vez** (crea la carpeta `.godot/`; tarda uno o dos minutos):
+
+   ```bash
+   godot --headless --path . --import
+   ```
+
+5. No requiere más dependencias ni configuración. Python solo se necesita para regenerar arte o el PDF de esta documentación.
+
+**Datos guardados.** Opciones, controles, estadísticas y mejor puntuación se guardan en `%APPDATA%\Godot\app_userdata\Brochacho\` (`settings.cfg`, `bindings.json`, `stats.json`, `best.cfg`). Para empezar desde cero se puede borrar esa carpeta con el juego cerrado.
+
+## 7. Guía de Ejecución
+
+**Opción A: desde la terminal** (en la carpeta `brochacho`):
+
+```bash
+godot --path .
+```
+
+**Opción B: desde el editor:** abrir Godot, pulsar **Importar**, elegir el archivo `project.godot` de la carpeta, pulsar **Importar y editar** y después **F5** (o el botón triangular de reproducir, en la esquina superior derecha).
+
+**Cómo iniciar una partida:**
+
+1. Se abre una ventana de 1280 × 720 con la portada: el título **BROCHACHO** y el letrero parpadeante **PULSA PARA CONTINUAR** (figura de la portada). Suena la música de introducción. **Así se confirma que el juego se ejecutó correctamente.**
+2. Pulsar cualquier tecla o hacer clic. Aparece el **menú principal** (figura 1) con **JUGAR** resaltado.
+3. Pulsar **JUGAR**. En **ELIGE TU MODO** seleccionar **MODO CORTO** (10 rondas) o **MODO ESTÁNDAR** (20 rondas) y pulsar **SIGUIENTE**.
+4. En **ELIGE A TU BRO** hacer clic en uno de los cinco personajes (o **ALEATORIO**) y pulsar **SIGUIENTE**.
+5. En **ELIGE TU ARMA INICIAL** elegir una de las ocho armas (la recomendada viene preseleccionada) y pulsar **COMENZAR**.
+6. En **ELIGE TU PICANTE** elegir un nivel (0 · Suave es el predeterminado) y pulsar **EMPEZAR**. Comienza la ronda 1: aparece el aviso «RONDA 1», el personaje está en el centro y la cuenta regresiva empieza en 60.
+
+Cada pantalla de selección tiene **ATRÁS** (o **Esc**) para volver al paso anterior.
+
+**Salir o reiniciar:**
+
+- **Reiniciar la partida:** pulsar **Esc** o **P** y elegir **REINICIAR**: empieza de nuevo en la ronda 1 con el mismo personaje, arma y Picante.
+- **Volver al menú:** en la pausa, **MENÚ PRINCIPAL**.
+- **Tras ganar o perder:** **REINTENTAR** (derrota, misma configuración), **JUGAR DE NUEVO** (victoria, vuelve a la selección) o **MENÚ PRINCIPAL**.
+- **Salir del juego:** **SALIR** en el menú principal, o cerrar la ventana.
+
+![Selección de modo](../captures/mode_select_1080.png)
+
+*Figura 5. ELIGE TU MODO: Corto (10 rondas) y Estándar (20 rondas).*
+
+![Selección de personaje](../captures/ui_character_select_1080.png)
+
+*Figura 6. ELIGE A TU BRO: cinco personajes y el botón ALEATORIO.*
+
+![Selección de arma inicial](../captures/ui_weapon_select_1080.png)
+
+*Figura 7. ELIGE TU ARMA INICIAL: ocho armas propias y su ficha (daño, recarga, alcance y clase).*
+
+![Selección de Picante](../captures/ui_picante_select_1080.png)
+
+*Figura 8. ELIGE TU PICANTE: seis niveles de dificultad con su descripción.*
+
+## 8. Matriz de Características y Mecánicas
+
+Todas las filas pueden comprobarse en una demostración de 10 a 15 minutos en modo Corto, Picante 0. Las filas 24 y 25 requieren llegar a la ronda 10 (unos 10 minutos de juego); se recomienda tener una partida avanzada en pausa para la demostración. La columna «Prueba» remite a la ficha de la sección 9.
+
+| # | Característica / Mecánica | Descripción (¿qué debe hacer?) | Resultado esperado | Prueba |
+|---:|---|---|---|---|
+| 1 | Inicio y portada | Abrir el juego muestra la portada; una tecla o clic continúa | Portada con «PULSA PARA CONTINUAR» y música; al pulsar aparece el menú | PR-01 |
+| 2 | Menú principal | Ofrecer JUGAR, CÓMO JUGAR, OPCIONES, ESTADÍSTICAS y SALIR | Los cinco botones funcionan; se ve la mejor puntuación; SALIR cierra el juego | PR-01 |
+| 3 | Cómo jugar | Explicar el juego en seis pasos ilustrados | Se ven las seis instrucciones; ATRÁS o Esc vuelven al menú | PR-02 |
+| 4 | Selección de modo | Elegir Corto (10 rondas) o Estándar (20) | La carta elegida queda marcada como SELECCIONADO y SIGUIENTE avanza | PR-03 |
+| 5 | Selección de personaje | Elegir uno de cinco héroes o ALEATORIO | Se muestran sus estadísticas; sin elegir, SIGUIENTE está desactivado | PR-03 |
+| 6 | Selección de arma inicial | Elegir una de las ocho armas del personaje | La ficha muestra daño, recarga, alcance y clase; la partida empieza con esa arma | PR-03 |
+| 7 | Selección de Picante | Elegir dificultad 0–5 (clic o teclas 0–5) | La partida empieza con ese Picante; la pausa lo muestra | PR-03 |
+| 8 | Movimiento | Mover al personaje con WASD o flechas | Se mueve en ocho direcciones y no sale de la arena | PR-04 |
+| 9 | HUD | Mostrar vida, nivel, XP, monedas, ronda y tiempo | Los valores cambian al recibir daño, recoger fichas y pasar el tiempo | PR-04 |
+| 10 | Ataque automático | Las armas atacan solas al enemigo más cercano | Sin pulsar nada, aparecen números de daño y los zombis mueren | PR-05 |
+| 11 | Apuntado manual | Opción para apuntar con el ratón | Aparece una mira; las armas atacan hacia el cursor | PR-06 |
+| 12 | Enemigos y avisos | Anunciar cada aparición y perseguir al jugador | Una X roja aparece antes de cada zombi; los zombis persiguen al jugador | PR-07 |
+| 13 | Enemigos especiales | Roles distintos según la ronda | En las rondas 3–5 aparecen Costalero (huye), Escupidor (dispara) y Embestidor (carril rojo) | PR-07 |
+| 14 | Daño, vida y derrota | Perder vida al ser tocado; perder con 0 PS | La barra de vida baja; con 0 PS aparece «¡HAS CAÍDO!» con resumen | PR-08 |
+| 15 | Fichas: monedas y XP | Recoger fichas doradas al acercarse | La ficha se atrae; suben las monedas y la barra de XP | PR-09 |
+| 16 | Subida de nivel | Ganar un nivel al llenar la barra de XP | Aparece «¡MÁS NIVEL!»; el nivel sube y los PS máximos aumentan en 1 | PR-10 |
+| 17 | Elección de mejora | Elegir una de cuatro cartas al terminar la ronda | Pantalla «¡SUBISTE DE NIVEL!»; la mejora cambia la estadística; Repetir cuesta 3, 4, 5… | PR-10 |
+| 18 | Rondas de 60 s | Terminar la ronda al acabar el tiempo | «¡RONDA COMPLETADA!»; se abre la elección de mejora o la tienda | PR-11 |
+| 19 | Tienda: comprar | Comprar armas u objetos con monedas | Se descuenta el precio; sin saldo aparece un aviso y no se compra | PR-11 |
+| 20 | Tienda: repetir y bloquear | Cambiar ofertas (botón o R) y conservar una | Repetir cuesta 3, 4, 5… y vuelve a 3 en la siguiente tienda; la oferta bloqueada permanece | PR-12 |
+| 21 | Combinar armas | Unir dos copias iguales | Queda una sola arma del nivel siguiente y se libera un espacio | PR-13 |
+| 22 | Reciclar armas | Vender un arma equipada | Suma la mitad del precio pagado; la última arma no se puede reciclar | PR-13 |
+| 23 | Clases de armas | Bonos por 2/4/6 armas de la misma clase | La franja de clases muestra el conteo y el bono activo; la estadística cambia | PR-14 |
+| 24 | Jefe final | En la ronda 10 aparece un jefe con ataques anunciados | Aviso «¡JEFE!: nombre», barra de vida del jefe, zonas rojas antes de cada ataque | PR-17 |
+| 25 | Victoria | Ganar al derrotar al jefe final | Pantalla «¡VICTORIA!» con resumen y JUGAR DE NUEVO / MENÚ PRINCIPAL | PR-17 |
+| 26 | Objetos destructibles y tamales | Romper cajas, canastas y piñatas; curarse con tamales | Los objetos sueltan fichas; el tamal cura y muestra «+N» en verde | PR-15 |
+| 27 | Picante y zombis élite | Más dificultad y élites en Picante 2+ | Desde la ronda 3 aparecen zombis violetas más grandes que sueltan fichas dobles | PR-16 |
+| 28 | Puntuación | Sumar puntos y guardar la mejor puntuación | El resumen muestra la mejor puntuación y el menú la conserva al reiniciar el juego | PR-18 |
+| 29 | Pausa | Congelar el juego y ofrecer acciones | Esc/P congelan la ronda; CONTINUAR, REINICIAR, OPCIONES, MENÚ PRINCIPAL y velocidad 1x/1.5x/2x funcionan | PR-19 |
+| 30 | Opciones de sonido y video | Ajustar volúmenes, pantalla completa, resolución, FPS | Los cambios se aplican al instante y se conservan al reiniciar el juego | PR-20 |
+| 31 | Controles reasignables | Cambiar teclas de movimiento, pausa y repetir | La nueva tecla funciona en la partida; Restablecer vuelve a WASD/Esc/R | PR-21 |
+| 32 | Estadísticas | Consultar totales de todas las partidas | Resumen con 12 datos y desglose de zombis eliminados por tipo | PR-22 |
+| 33 | Música y efectos | Música distinta por pantalla y sonidos de acciones | Cambia la música entre portada, menú, selección, combate y jefe; suenan ataques e interfaz | PR-23 |
 
 ## 9. Documentación de Pruebas
 
-**Herramientas y dispositivo (todas):** Godot 4.7.2, Windows [versión], PC [modelo].
-**Resultado obtenido / Estado / Evidencia:** completar tras ejecutar cada prueba. `tests/smoke.gd` ya verificó automáticamente la lógica (ver P12).
+### 9.1 Condiciones comunes
 
-### P1 — Inicio del videojuego
-- **Objetivo:** comprobar que el juego abre y muestra el menú.
-- **Condición inicial:** proyecto importado en Godot.
-- **Procedimiento:** 1) Abrir el proyecto. 2) Pulsar F5.
-- **Esperado:** ventana con título BROCHACHO, botones **Jugar**, **Cómo jugar** y **Salir**, y mejor puntuación. **Cómo jugar** abre una ayuda que se cierra con **Atrás**.
-- **Obtenido / Estado / Captura:** [...] (referencia: `captures/menu.png`)
+- **Equipo de desarrollo y pruebas automáticas (E-1):** PC con Windows 11 (compilación 26300), tarjeta NVIDIA RTX 5070 Ti, Godot 4.7.2.stable.official.ed1daf0bf, Git Bash 5.3, Python 3.13.
+- **Equipo de pruebas manuales (E-2):** **[POR COMPLETAR: equipo de pruebas manuales (modelo, Windows, monitor)]**, teclado y ratón, Godot 4.7.2.
+- **Preparación general de las pruebas manuales:** proyecto instalado según la sección 6, juego cerrado antes de empezar, volumen del equipo audible y, salvo que se indique otra cosa, opciones predeterminadas (ventana 1280 × 720, apuntado Automático, controles predeterminados).
+- **Evidencia automática:** la batería `bash tools/run_smoke.sh` se ejecutó el 2026-12-06 sobre esta versión con resultado **CHECKS: 2159 passed, 0 failed** y **RESULT: 0 failures** (ficha PR-24). Cada ficha cita los nombres exactos de las comprobaciones relacionadas, tal como aparecen en el registro.
+- **Capturas:** las figuras se generaron con `tests/shot.gd`, que prepara cada pantalla por código; algunos valores (por ejemplo, el resumen de victoria o los totales de Estadísticas) son datos de ejemplo del script. Las capturas de partidas reales están en [Capturas por tomar manualmente](#capturas-por-tomar-manualmente).
+- **Regla de registro:** en las pruebas manuales, «Resultado obtenido» y «Estado» se llenan solo después de ejecutar la prueba. Si el resultado no coincide, se marca como parcial o no satisfactoria y se registra la corrección.
 
-### P2 — Selección de personaje, arma y Picante
-- **Objetivo:** iniciar una partida con la configuración elegida.
-- **Condición inicial:** menú abierto.
-- **Procedimiento:** 1) Pulsar **Jugar** e inspeccionar un retrato. 2) Elegir personaje o **Al azar**. 3) Pulsar **Continuar** y elegir un arma. 4) Pulsar **Continuar**, seleccionar Picante 2 y usar **Atrás** para comprobar que el arma sigue seleccionada. 5) Avanzar de nuevo y pulsar **¡Empezar!**.
-- **Esperado:** no se puede continuar sin personaje. Al completar los tres pasos comienza la ronda 1 con el personaje y arma elegidos; el HUD y la pausa muestran **Picante 2 · Serrano**.
-- **Obtenido / Estado / Captura:** [...] (referencias: `captures/select_character.png`, `captures/select_weapon.png`, `captures/select_danger.png`, `captures/select_danger_720.png`, `captures/hud_picante_3.png`)
+### PR-01 Inicio del videojuego y menú principal
 
-### P3 — Movimiento
-- **Objetivo:** verificar los controles de movimiento.
-- **Condición inicial:** partida en curso.
-- **Procedimiento:** 1) Pulsar W, A, S, D y luego las flechas. 2) Mantener una dirección hasta llegar al borde.
-- **Esperado:** el personaje se mueve en cada dirección y se detiene antes del borde de piedra.
-- **Obtenido / Estado / Captura:** [...]
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-01 |
+| **Nombre de la prueba** | Inicio del videojuego, portada y menú principal |
+| **Objetivo** | Comprobar que el juego abre, muestra la portada y llega al menú principal con todas sus opciones |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Proyecto importado (sección 6, paso 4); juego cerrado |
+| **Procedimiento paso a paso** | 1. Abrir una terminal en la carpeta `brochacho`.<br>2. Ejecutar `godot --path .`.<br>3. Esperar la portada y escuchar la música.<br>4. Pulsar la barra espaciadora.<br>5. Observar el menú y la placa MEJOR PUNTUACIÓN.<br>6. Pulsar la flecha abajo y comprobar que el resaltado pasa a CÓMO JUGAR.<br>7. Hacer clic en SALIR. |
+| **Resultado esperado** | Ventana de 1280 × 720 con BROCHACHO y «PULSA PARA CONTINUAR» parpadeando. Tras pulsar, el menú muestra JUGAR (resaltado), CÓMO JUGAR, OPCIONES, ESTADÍSTICAS y SALIR. SALIR cierra la ventana sin errores. |
+| **Resultado obtenido** | Evidencia automática (2026-12-06): pasan «T29: scene starts at the intro», «intro continues to the menu», «T29: click continues and clears intro music», «JUGAR has focus when the menu opens», «down from JUGAR moves to CÓMO JUGAR» y «best score plate shows the current score». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura de la portada y figura 1 (`captures/intro_splash_1080.png`, `captures/main_menu_v3_1080.png`) |
+| **Observaciones, errores y correcciones** | Al hacer la prueba automática por primera vez se corrigió un fallo de orden al cargar la escena. Esc en la portada continúa al menú sin activar ningún botón («T29: Escape continues from intro without activating a menu item»). |
 
-### P4 — Ataque automático
-- **Objetivo:** comprobar que las armas atacan solas.
-- **Condición inicial:** ronda 1, enemigos presentes.
-- **Procedimiento:** 1) No pulsar ningún botón de ataque. 2) Acercar un enemigo al personaje.
-- **Esperado:** el arma ataca y aparecen números de daño sobre el enemigo hasta eliminarlo.
-- **Obtenido / Estado / Captura:** [...]
+### PR-02 Pantalla Cómo jugar
 
-### P5 — Daño al jugador y derrota
-- **Objetivo:** verificar la condición de derrota.
-- **Condición inicial:** partida en curso.
-- **Procedimiento:** 1) Dejar que los enemigos toquen al personaje sin moverse. 2) Observar la barra de vida.
-- **Esperado:** la vida baja con cada golpe; al llegar a 0 aparece "Te comieron en la ronda N" con puntuación.
-- **Obtenido / Estado / Captura:** [...]
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-02 |
+| **Nombre de la prueba** | Ayuda «Cómo jugar» |
+| **Objetivo** | Verificar que la ayuda explica el juego y permite volver al menú |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Menú principal abierto |
+| **Procedimiento paso a paso** | 1. Hacer clic en CÓMO JUGAR.<br>2. Leer las seis instrucciones numeradas.<br>3. Pulsar Esc.<br>4. Volver a abrir CÓMO JUGAR y pulsar ATRÁS. |
+| **Resultado esperado** | Se ven seis instrucciones con icono (moverse, ataque automático, fichas, subir de nivel, tienda, sobrevivir 10 rondas). Esc y ATRÁS vuelven al menú; la música del menú no se reinicia. |
+| **Resultado obtenido** | Evidencia automática: pasan «help displays six numbered lessons with ordered icons and focused back», «S34: Escape matches Atrás once from help» y «Lobby music continues through HowTo → help». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 9 (`captures/ui_help_1080.png`) |
+| **Observaciones, errores y correcciones** | La ayuda dice «Sobrevive 10 rondas» también en modo Estándar (20 rondas); ver sección 10. |
 
-### P6 — Monedas
-- **Objetivo:** verificar la recolección.
-- **Procedimiento:** 1) Matar un enemigo. 2) Acercarse a la moneda.
-- **Esperado:** la moneda se atrae al jugador y el contador 💰 aumenta.
-- **Obtenido / Estado / Captura:** [...]
+![Cómo jugar](../captures/ui_help_1080.png)
 
-### P7 — Fin de ronda y tienda
-- **Objetivo:** verificar el cambio de pantalla.
-- **Procedimiento:** 1) Sobrevivir hasta que el temporizador llegue a 0.
-- **Esperado:** desaparecen los enemigos y se abre la tienda con 4 ofertas (referencia: `captures/shop.png`), inmediatamente si no hay mejoras pendientes o después de elegirlas.
-- **Obtenido / Estado / Captura:** [...]
+*Figura 9. CÓMO JUGAR: seis instrucciones ilustradas.*
 
-### P8 — Compras, bloqueos y repetición
-- **Objetivo:** verificar precios, inventario y persistencia de ofertas.
-- **Condición inicial:** tienda abierta.
-- **Procedimiento:** 1) Comprar un objeto y revisar su cantidad, su tooltip y las dos pestañas de estadísticas. 2) Intentar comprar sin dinero. 3) Bloquear una oferta, pulsar **Repetir** y comparar las cuatro tarjetas. 4) Pulsar **Ir** y acabar la ronda.
-- **Esperado:** la compra descuenta el precio y deja la tarjeta vendida; sin dinero aparece «No te alcanza el dinero.» y no se compra. Repetir cambia las tarjetas libres y encarece la siguiente repetición. La oferta bloqueada conserva posición y precio, también en la tienda siguiente.
-- **Evidencia visual:** `captures/shop.png`, `captures/shop_secondary.png`.
+### PR-03 Selección de modo, personaje, arma y Picante
 
-### P9 — Jefe y victoria
-- **Objetivo:** verificar la condición de victoria.
-- **Procedimiento:** 1) Llegar a la ronda 10. 2) Sobrevivir hasta que acabe el tiempo.
-- **Esperado:** aparece el Habanero Gigante con barra de vida; al terminar el tiempo se muestra "¡Ganaste!".
-- **Obtenido / Estado / Captura:** [...]
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-03 |
+| **Nombre de la prueba** | Flujo de selección antes de la partida |
+| **Objetivo** | Comprobar que la partida empieza con el modo, personaje, arma y Picante elegidos, y que ATRÁS conserva las elecciones |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Menú principal abierto |
+| **Procedimiento paso a paso** | 1. Pulsar JUGAR, elegir MODO CORTO y pulsar SIGUIENTE.<br>2. Sin elegir personaje, comprobar que SIGUIENTE está desactivado.<br>3. Elegir El Churro y revisar sus estadísticas; pulsar SIGUIENTE.<br>4. Elegir Látigo de Churro y revisar su ficha; pulsar COMENZAR.<br>5. Pulsar la tecla 2 (Serrano); pulsar ATRÁS y comprobar que Látigo de Churro sigue elegido.<br>6. Pulsar COMENZAR y luego EMPEZAR.<br>7. Pulsar Esc y leer la línea de resumen de la pausa. |
+| **Resultado esperado** | Comienza la ronda 1 con El Churro y el Látigo de Churro. La pausa muestra «Churro Veloz / RONDA 01 / Picante 2 · Serrano». |
+| **Resultado obtenido** | Evidencia automática: pasan «T29: Play opens mode selection», «T29: short mode confirms to character selection», «T29: standard mode confirms to character selection», «T29: character Escape returns to mode», «danger screen builds six choices», «churro starts with latigo_churro» y «pause subtitle shows the selected Picante number, name and score». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 5, 6, 7 y 8 |
+| **Observaciones, errores y correcciones** | Los nombres largos de las cartas (por ejemplo «La Quesadilla») se salían del listón; se agrandó la placa y se ajustó la tipografía para que quepan en una línea (capturas `selectorafter.png`, `menuafter.png`). |
 
-### P10 — Pausa
-- **Procedimiento:** 1) Pulsar P durante una ronda. 2) Pulsar P otra vez.
-- **Esperado:** el juego se congela y muestra armas, estadísticas y los botones de pausa. P/Esc reanuda la partida (referencia: `captures/pause.png`).
-- **Obtenido / Estado / Captura:** [...]
+### PR-04 Movimiento, límites de la arena y HUD
 
-### P11 — Puntuación
-- **Procedimiento:** 1) Terminar una partida. 2) Volver al menú.
-- **Esperado:** se muestra la puntuación y "Mejor puntuación" en el menú.
-- **Obtenido / Estado / Captura:** [...]
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-04 |
+| **Nombre de la prueba** | Movimiento del personaje y lectura del HUD |
+| **Objetivo** | Verificar el movimiento en ocho direcciones, los límites de la arena y que el HUD refleja el estado |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado |
+| **Condiciones iniciales** | Partida nueva en modo Corto, Picante 0, ronda 1 |
+| **Procedimiento paso a paso** | 1. Pulsar W, A, S y D por separado, y luego W+D.<br>2. Repetir con las flechas.<br>3. Mantener D hasta llegar al borde derecho.<br>4. Observar la cuenta regresiva y el texto «RONDA 1».<br>5. Dejar que un zombi toque al personaje y observar la vida.<br>6. Recoger una ficha y observar monedas y XP. |
+| **Resultado esperado** | El personaje se mueve en cada dirección y en diagonal, se detiene en el borde de piedra y la cámara lo sigue. La cuenta regresiva baja desde 60, la vida baja con el golpe y las monedas y la XP suben al recoger la ficha. |
+| **Resultado obtenido** | Evidencia automática: pasan «T28 preserve: WASD and arrow bindings move at the old speed», «follow camera tracks the player at unit zoom and clamps at the outer frame without moving the HUD», «HUD ribbon, ceiling countdown and boss text» y «HUD health and XP widths handle zero, partial, full and clamped fill». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 2 (`captures/game_combat.png`); borde de la arena en `captures/game_edge.png` |
+| **Observaciones, errores y correcciones** | La arena se amplió a 2000 × 1500 con cámara que sigue al jugador; antes las entidades se veían demasiado pequeñas. |
 
-### P12 — Prueba automática de la lógica (`tests/smoke.gd`)
-- **Objetivo:** verificar sin interfaz que el juego completo funciona.
-- **Herramientas:** Godot 4.7.2 en modo headless.
-- **Procedimiento:** en la carpeta del proyecto ejecutar
-  `godot --headless --path . --script res://tests/smoke.gd`
-- **Esperado:** `RESULT: 0 failures`.
-- **Obtenido:** `RESULT: 0 failures`. Comprueba: 5 personajes con 8 armas propias (4+4), todas las combinaciones de personaje y arma inicial, el flujo de selección, y la salud, daño y frecuencia de aparición por Picante, incluidos los élites; los 5 completan las 10 rondas; cada una de las 40 armas mata enemigos por sí sola; las ofertas respetan al personaje; los efectos especiales, la derrota y las reglas de compra funcionan. También verifica los límites de la arena, la entrada de enemigos, el escalado, las hordas, los escoltas y los controles de pausa. Las pruebas de tienda cubren las cuatro rarezas, los 28 objetos, sus modificadores y límites, las tiradas reproducibles y la persistencia de los bloqueos. Las pruebas de combate y recolección comprueban crítico, armadura, robo de vida, alcance y cosecha.
-- **Estado:** satisfactoria.
-- **Errores encontrados y correcciones:** al hacer la prueba se corrigieron (1) un fallo de orden al cargar la escena y (2) el texto de las tarjetas, que se cortaba y mostraba los emojis muy pequeños.
+### PR-05 Ataque automático
 
-### Medición de rendimiento en combate
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-05 |
+| **Nombre de la prueba** | Ataque automático de las armas |
+| **Objetivo** | Comprobar que las armas atacan sin intervención del jugador |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado |
+| **Condiciones iniciales** | Ronda 1 en curso con El Taco y Cuchillo de Trompo; apuntado Automático |
+| **Procedimiento paso a paso** | 1. No pulsar ninguna tecla de ataque.<br>2. Acercarse a un zombi.<br>3. Observar el arma y los números sobre el zombi.<br>4. Esperar a que muera y observar la ficha que suelta. |
+| **Resultado esperado** | El arma se orienta al zombi más cercano y lo golpea con una estela; aparecen números de daño (amarillos con «!» si es crítico) y el zombi muere dejando una ficha dorada. |
+| **Resultado obtenido** | Evidencia automática: pasan las 40 comprobaciones «weapon <id> kills enemies» (una por arma), «auto hides crosshair and still targets the nearest enemy» y «critical hits show doubled damage and an exclamation». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 2; `captures/weapon_fx_slash.png` y `captures/weapon_fx_explosion.png` |
+| **Observaciones, errores y correcciones** | Las armas a distancia no alcanzaban al jefe porque los zombis cercanos absorbían los disparos; ahora priorizan al jefe si está a su alcance y los disparos no explosivos lo atraviesan hasta él. |
 
-Desde la raíz, con ventana visible, sin el editor y con el juego enfocado:
+### PR-06 Apuntado manual con ratón
 
-```bash
-godot --path . --script res://tests/bench.gd -- --scenario dense_round --software-stress
-godot --path . --script res://tests/bench.gd -- --scenario boss_mariachi --software-stress
-```
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-06 |
+| **Nombre de la prueba** | Opción de apuntado manual |
+| **Objetivo** | Verificar que el jugador puede apuntar con el ratón y que el ajuste se guarda |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Menú principal abierto |
+| **Procedimiento paso a paso** | 1. Abrir OPCIONES → JUGABILIDAD.<br>2. En «Apuntado» elegir «Manual (mouse)» y pulsar ATRÁS.<br>3. Empezar una partida con El Elote y la Pistola de Mazorca (arma a distancia).<br>4. Mover el ratón alrededor del personaje con zombis cerca.<br>5. Pulsar Esc y comprobar que vuelve el cursor normal.<br>6. Cerrar y abrir el juego y revisar la opción. |
+| **Resultado esperado** | Durante la ronda aparece una mira en lugar del cursor y las armas disparan hacia ella sin hacer clic (solo si hay un objetivo al alcance). En pausa y menús vuelve el cursor. La opción sigue en «Manual (mouse)» al reiniciar el juego. |
+| **Resultado obtenido** | Evidencia automática: pasan «Jugabilidad offers automatic aim by default and manual mouse aim», «manual bullet and melee arc follow cursor rather than nearest enemy», «manual mode exposes aim direction and crosshair state» y «manual aim persists alongside other settings». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 10 (`captures/options_gameplay_aim_1080.png`) |
+| **Observaciones, errores y correcciones** | Sin incidencias registradas. |
 
-En Git Bash también puedes usar `cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path . --script res://tests/bench.gd -- --scenario dense_round --software-stress"`. Escenarios: `dense_round` (seis armas, hasta 300 enemigos), `explosives_chain`, `elite_soft_cap` y `elite_hard_cap` (arrancan con 120 y 300 reforzados artificialmente), `boss_mariachi`, `boss_carnicero` y `boss_luchador` (con escoltas reales). Por defecto funciona a 1920 × 1080, sin límite de FPS y sin VSync; `--software-stress` usa 2560 × 1440 nativo, no un renderizador por software. `--cold` omite la preparación previa de recursos. `--cap-120` sirve para comparar cómo se reparte el tiempo entre cuadros bajo ese límite; no mide el techo de FPS.
+![Opciones de jugabilidad](../captures/options_gameplay_aim_1080.png)
 
-Cada cuadro avanza un paso fijo de 1/60 s. Los primeros ocho segundos del informe son 480 pasos solicitados, no ocho segundos de reloj. `frame_ms` es el tiempo entre cuadros completos; **8,33 ms** es el presupuesto de 120 FPS y **16,67 ms** el de 60 FPS. Compara promedio, p95, p99, máximo, llamadas de dibujo y el máximo de cada bloque de 60 cuadros. `achievable_fps` es `1000 / promedio`, no una garantía de estabilidad. `script_draw_ms` y `update_ms` son cronómetros directos; los monitores internos `process_ms` y `physics_ms` se actualizan a otra cadencia y no deben sumarse ni leerse como medición instantánea de cada cuadro. El tiempo GPU del viewport depende del controlador. `hitstop_s` es la pausa **de simulación**, no pérdida de FPS: un crítico sobre un élite o jefe aplica 40 ms de pausa intencional. Los patrones del Mariachi registran cuadros de inicio y balas hostiles; el tercero puede comenzar después del corte inicial de ocho segundos.
+*Figura 10. Opciones → Jugabilidad: vista de la arena y apuntado Automático / Manual (mouse).*
 
-`real_play` usa la escena de producción, compra y elige mejoras por los controles normales, inyecta acciones de movimiento y mide 180 s de reloj con audio, autoapuntado y el contador a 120 FPS. Su progreso depende de la supervivencia; no salta rondas. Usa `--manual --seconds=780` si quieres jugar tú hasta el jefe y comparar el mismo recorrido. Mantén el foco en la ventana. Para separar modo local de depuración, ventana y salida de audio:
+### PR-07 Enemigos, avisos de aparición y enemigos especiales
 
-```bash
-godot --path . --script res://tests/real_play.gd -- --fullscreen
-godot --debug --path . --script res://tests/real_play.gd -- --fullscreen
-godot --headless --path . --script res://tests/real_play.gd -- --seconds=70
-```
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-07 |
+| **Nombre de la prueba** | Aparición y comportamiento de enemigos |
+| **Objetivo** | Comprobar los avisos de aparición, la persecución y los roles de los enemigos especiales |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Partida en modo Corto, Picante 0, con El Burrito (más resistente) |
+| **Procedimiento paso a paso** | 1. En la ronda 1, observar las X rojas antes de cada zombi.<br>2. Comprobar que los zombis persiguen al personaje.<br>3. Jugar hasta la ronda 3 y buscar al Costalero (zombi con costal que huye).<br>4. En las rondas 4–5, observar al Escupidor (brilla y lanza ácido verde) y al Embestidor (marca un carril rojo y carga).<br>5. Esquivar la carga saliendo del carril. |
+| **Resultado esperado** | Cada zombi aparece después de su X roja, lejos del jugador. El Costalero huye y escapa si no se le alcanza; el Escupidor dispara desde dentro de la pantalla; el Embestidor solo daña dentro de su carril. |
+| **Resultado obtenido** | Evidencia automática: pasan «random enemies spawn at least 60 from the walls and 450–1000 from the player», «round pools introduce swarm at 3, spitter at 4 and armored at 5 exactly once», «T26 looter flees, wanders, escapes without rewards and drops 8 coins/3 XP on death», «T26 charger locks its lane, sweeps once, respects dodge/iframes, recovers and cools down», «T26 summoner holds its band and warns before spawning scaled, capped, independent summons» y «spitter in range telegraphs then fires its first glob after 0.8-1.0 s at danger 0». Simulación `tests/spitter_probe.gd` (2026-12-06, 40 apariciones, Picante 0): primer disparo a los 3,35 s de media y 0 disparos desde fuera de la pantalla. Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 2 y 3; `captures/spitter_ground1.png` |
+| **Observaciones, errores y correcciones** | **Escupidor que casi no atacaba:** antes tardaba 10,7 s de media en disparar, porque se acercaba a 230 unidades a 55 unidades/s y esperaba una cadencia completa. Se cambió a 100 unidades/s, distancia de 380–450 dentro de la cámara y primer disparo 0,9 s después de entrar en rango: ahora 3,35 s. **Costalero y Escupidor atrapados en las paredes:** al huir pasaban el 75 %/100 %/100 % del tiempo junto a un borde (centro/pared/esquina). Se añadió una dirección de huida que evita las paredes; `tests/flee_sim.gd` (2026-12-06) mide 0 %/1,3 %/2,2 % para el Costalero y 0 %/1,6 %/2,6 % para el Escupidor. |
 
-Añade `--vsync` solo si quieres probarlo activado. Headless emplea audio Dummy y no mide render. El modo `canvas_items` conserva el lienzo lógico de 1920 × 1080 y dibuja a la resolución física (`keep` mantiene 16:9). En ventana, el selector limita la resolución al área útil de la pantalla: el preset de 2560 × 1440 puede resultar menor por la barra de tareas. Usa pantalla completa para medir exactamente 2560 × 1440 en un monitor de ese tamaño. Ningún benchmark sustituye `bash tools/run_smoke.sh`.
+### PR-08 Daño, vida y derrota
 
-#### Referencia: RTX 5070 Ti, Forward+, Godot 4.7.2
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-08 |
+| **Nombre de la prueba** | Condición de derrota |
+| **Objetivo** | Verificar que el jugador pierde vida al ser golpeado y pierde la partida con 0 PS |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Partida nueva con El Churro (menos vida), Picante 5 · Reaper |
+| **Procedimiento paso a paso** | 1. Empezar la ronda 1 y no moverse.<br>2. Observar la barra de vida en cada golpe.<br>3. Esperar a que la vida llegue a 0.<br>4. Leer el resumen.<br>5. Pulsar REINTENTAR y comprobar el personaje, el arma y el Picante.<br>6. Perder de nuevo y pulsar MENÚ PRINCIPAL. |
+| **Resultado esperado** | La vida baja con cada contacto (con una breve invulnerabilidad entre golpes). Con 0 PS aparece «¡HAS CAÍDO!» con la ronda alcanzada, zombis eliminados, monedas, nivel, Picante y mejor puntuación, y suena el *jingle* de derrota. REINTENTAR repite la configuración; MENÚ PRINCIPAL vuelve al menú. |
+| **Resultado obtenido** | Evidencia automática: pasan «larger player and normal zombie make contact at 32 units but not 38», «enemy note damage respects armor and applies invulnerability», «boss: boss mechanics defeat the stationary level-one build» y «S33: jingle_defeat fades combat, plays once without beep, then stays silent». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 11 (`captures/derrota_1080p.png`, valores de ejemplo) |
+| **Observaciones, errores y correcciones** | Sin incidencias registradas. |
 
-Cada celda de tiempos indica **promedio / p99 / máximo (ms)**. FPS y llamadas de dibujo son valores medios. El máximo incluye el primer cuadro de combate.
+![Pantalla de derrota](../captures/derrota_1080p.png)
 
-| Escenario | Resolución | ms antes → después | FPS antes → después | Draw calls antes → después |
-|---|---|---|---|---|
-| Densa | 1440p | 10,41 / 16,99 / 64,99 → 4,16 / 9,45 / 28,03 | 96 → 241 | 1729 → 1126 |
-| Densa | 1080p | 10,47 / 17,58 / 71,99 → 4,18 / 10,70 / 39,22 | 96 → 239 | 1729 → 1126 |
-| Explosivos | 1440p | 8,18 / 18,04 / 78,84 → 4,87 / 12,46 / 31,53 | 122 → 205 | 1391 → 1168 |
-| Explosivos | 1080p | 8,20 / 17,25 / 81,55 → 4,83 / 11,99 / 23,36 | 122 → 207 | 1391 → 1168 |
-| Mariachi | 1440p | 2,30 / 10,27 / 57,22 → 1,39 / 7,11 / 21,93 | 435 → 722 | 440 → 354 |
-| Mariachi | 1080p | 2,31 / 10,48 / 57,34 → 1,40 / 7,12 / 29,24 | 433 → 717 | 440 → 354 |
-| Carnicero | 1440p | 1,59 / 9,42 / 65,81 → 1,33 / 5,48 / 28,92 | 630 → 753 | 316 → 316 |
-| Carnicero | 1080p | 1,63 / 11,32 / 58,15 → 1,36 / 7,11 / 33,13 | 614 → 737 | 316 → 316 |
-| Luchador | 1440p | 1,59 / 8,08 / 58,84 → 1,39 / 8,15 / 23,43 | 629 → 719 | 315 → 314 |
-| Luchador | 1080p | 1,60 / 9,49 / 65,84 → 1,41 / 9,24 / 25,66 | 625 → 711 | 315 → 314 |
-| 120 élites iniciales | 1440p | — → 3,14 / 10,39 / 42,20 | — → 318 | — → 743 |
-| 300 élites iniciales | 1440p | — → 6,10 / 11,39 / 68,44 | — → 164 | — → 1452 |
+*Figura 11. Pantalla «¡HAS CAÍDO!» con resumen y botones REINTENTAR y MENÚ PRINCIPAL (valores de ejemplo).*
 
-Mariachi a 1440p: primeros 480 cuadros **1,70 / 14,02 / 57,22 → 1,18 / 7,62 / 21,93 ms**; resto **2,70 / 10,08 / 17,91 → 1,52 / 7,01 / 13,64 ms**. El anillo radial empezó en el cuadro 205, la espiral en el 334 y las tres notas en el 618; se observaron 31 balas hostiles en los primeros 480 cuadros y 39 en total, antes y después. Preparar los recursos redujo `start_wave` de 34,61 a 1,02 ms: el suelo ocupaba 30,88 ms y la carga de música 2,77 ms antes de la preparación. Una repetición registró una compilación de pipeline de Canvas durante el primer bloque, pero el monitor da un recuento, no una duración: no permite atribuir todo el pico restante a compilación.
+### PR-09 Fichas doradas: monedas, experiencia y reserva
 
-Los élites reutilizan el mismo dibujo con tinte (sin aura, barra adicional, nodo ni sonido de conversión). El refuerzo al techo recorre las reservas cuando llega una oportunidad de aparición, no cada cuadro. En el caso denso tomó 0,186 ms para 13 llamadas en el octavo bloque; aplicar 300 refuerzos de golpe costó ~23 ms, un pico artificial de inicialización. Antes de quitar el `hitstop` de los críticos, la carga de 300 élites acumuló 2,26 s de congelación en 20 s solicitados, independientemente del tiempo de render.
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-09 |
+| **Nombre de la prueba** | Recolección de fichas y reserva de monedas |
+| **Objetivo** | Verificar que las fichas dan monedas y XP, que se atraen al jugador y que las no recogidas pasan a la reserva |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado |
+| **Condiciones iniciales** | Ronda 1 en curso, 10 monedas |
+| **Procedimiento paso a paso** | 1. Eliminar un zombi y anotar las monedas del HUD.<br>2. Acercarse a la ficha sin tocarla y observar cómo se atrae.<br>3. Comprobar el aumento de monedas y de la barra de XP.<br>4. Dejar varias fichas sin recoger hasta que acabe la ronda.<br>5. En la ronda 2, revisar `x2: N` junto a las monedas y recoger una ficha. |
+| **Resultado esperado** | La ficha se mueve hacia el personaje al entrar en su radio; las monedas y la XP aumentan. Las fichas no recogidas se convierten en reserva; en la ronda siguiente cada ficha recogida da monedas dobles hasta agotar la reserva. |
+| **Resultado obtenido** | Evidencia automática: pasan «pickup range attracts the orb without awarding distant loot», «bloater death drops one orb worth 3 coins and 3 XP», «coin gain multiplies coin pickup», «HUD only shows a positive coin reserve» y «restart from pause clears the reserve». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 12 (`captures/game_coin_reserve.png`) |
+| **Observaciones, errores y correcciones** | **Demasiadas fichas en pantalla:** en rondas densas se acumulaban cientos de fichas. Se añadió la fusión: con 40 fichas o más, las nuevas se suman a una cercana (56 px), y con 80 a la más cercana. La fusión no tiene una comprobación automática específica; debe verificarse a mano en una ronda avanzada. Recoger monedas no produce sonido para no saturar la mezcla («picking up a coin plays no sound»). |
 
-Con `--debug --cap-120` (depurador local, no F5) los tres jefes promediaron ~8,33 ms; p99 entre 9,19 y 9,24 ms. En `real_play` a 1440p, WASAPI (latencia reportada de 10 ms), ambas ejecuciones de 180 s se mantuvieron habitualmente en 8,33 ms por cuadro en combate. La ejecución local con depuración llegó a ronda 3, 201 enemigos, seis voces SFX simultáneas, 25 nodos de combate y 106,7 → 128,3 MiB de memoria estática; los picos mayores de 80 ms coincidieron con transiciones. Sin depuración llegó a ronda 2 con dos reinicios, y la memoria subió por escalones de 105,2 a 215,3 MiB; no se observó crecimiento sostenido de nodos ni caída progresiva en los tramos de combate medidos. Hubo 39 avisos de compilación al iniciar con `--debug`, ninguno durante la partida medida. La prueba no alcanzó el jefe por la ruta larga ni mide underruns del dispositivo de audio.
+![Reserva de monedas](../captures/game_coin_reserve.png)
 
-### Rendimiento: ejecutar sin el editor
+*Figura 12. HUD con reserva de monedas (`x2: 19`) al inicio de la ronda 2.*
 
-1. Ejecuta `godot --path .` (o `cmd.exe //c "%USERPROFILE%\.godot-bin\godot-console.cmd --path ."`) y compara la misma ronda, armas y resolución con F5. En F5, desactiva **Embed Game** y la visualización de colisiones/navegación; deja el perfilador detenido al medir. Un `--debug` local no reproduce el editor, su depurador remoto ni la composición de una ventana embebida. Si la prueba cambia, guarda el registro de **Output**, la resolución real y el estado de VSync junto al contador de FPS.
-2. Para comparar con una compilación sin depuración: **Editor → Manage Export Templates**, instala las plantillas para tu versión de Godot; luego **Project → Export**, añade **Windows Desktop** y exporta sin **Export With Debug** a una carpeta fuera del repositorio. Con ese preset guardado también puedes usar `godot --headless --path . --export-release "Windows Desktop" "C:/ruta/fuera-del-repo/Brochacho.exe"`. No se encontró la plantilla Windows release 4.7.2 en la máquina de las pruebas; no se midió un exportado.
+### PR-10 Experiencia, nivel y elección de mejoras
 
-En la RTX 5070 Ti con Forward+, subir de 1080p a 1440p aumentó el GPU del escenario denso optimizado de 0,083 a 0,124 ms, pero el cuadro se mantuvo cerca de 4,2 ms: el costo investigado fue principalmente de preparación de dibujo en CPU. La arena y la pista de la siguiente ronda se preparan desde la tienda; la preparación puede seguir apareciendo como un pico al **entrar** a la tienda, no al comenzar a pelear. El test sintético aún muestra algunos picos; no demuestra que hayan desaparecido los tirones específicos de F5.
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-10 |
+| **Nombre de la prueba** | Subida de nivel y elección de mejora |
+| **Objetivo** | Comprobar la barra de XP, la subida de nivel y la pantalla de mejoras con su costo de repetición |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Partida nueva, modo Corto, Picante 0 |
+| **Procedimiento paso a paso** | 1. Recoger fichas hasta llenar la barra (22 XP para el nivel 2).<br>2. Observar «¡MÁS NIVEL!» sobre el personaje y el nivel del HUD.<br>3. Al terminar la ronda, observar «¡SUBISTE DE NIVEL!» y el contador «1 DE N».<br>4. Pulsar REPETIR y comprobar que cuesta 3 y luego 4 monedas.<br>5. Pulsar la tecla 1 para elegir la primera carta.<br>6. Revisar en la tienda la estadística mejorada (pestaña Principal o Secundaria). |
+| **Resultado esperado** | El nivel sube y los PS máximos aumentan en 1. Hay una pantalla por nivel pendiente con cuatro cartas distintas. Repetir cobra 3, 4, 5… monedas; sin saldo no cobra y muestra «No te alcanza para repetir.». La estadística cambia según la carta elegida. |
+| **Resultado obtenido** | Evidencia automática: pasan «run starts at level 1 with zero XP», «level-up costs 3/4/5 and R does nothing there», «each queued level-up resets the reroll cost», «poor reroll preserves coins, queue and offers and shows the error», «the level-up reroll button charges and refreshes without consuming a choice», «choosing applies exact stats and resets the next screen's cost» y «default run reaches at least LV.6 by round 10». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 13 (`captures/levelup_cards_1080.png`) |
+| **Observaciones, errores y correcciones** | Las mejoras de nivel IV salían demasiado pronto; se bajaron las probabilidades (tabla de la sección 3.7) y el nivel IV aparece desde la ronda 8. El costo de repetir era fijo; ahora sube 3, 4, 5… y vuelve a 3 en cada elección. |
 
-### P13 — Experiencia y elección de mejoras
-- **Procedimiento:** en una partida, derrota enemigos, acércate a sus fichas y gana dos niveles en una misma ronda. Al terminar, intenta **Repetir** sin saldo y elige una tarjeta en cada pantalla. En la ronda siguiente revisa el nivel y, desde pausa, reinicia.
-- **Esperado:** fichas atraídas, barra con progreso real y +1 PS máximo por nivel; cuatro tarjetas distintas, rechazo de repetición sin cargo y una elección exacta por nivel antes de la tienda. Se conserva el nivel entre rondas y se vuelve a LV.1 al reiniciar.
-- **Jefe intermedio y final:** en estándar, derrotar al jefe de la ronda 10 conserva las elecciones pendientes y luego abre la tienda. Derrotar al jefe final (ronda 10 en corto o 20 en estándar) lleva directamente a victoria: se contabilizan monedas, XP y puntuación de la ronda, pero se descartan las elecciones pendientes.
-- **Evidencia automática:** la prueba de progresión con semilla `7328` verifica que las elecciones anteriores se consumen una vez y en orden, y que la última ronda no abre una pantalla de mejoras. Véanse `captures/game.png` y `captures/levelup.png`.
+![Subida de nivel](../captures/levelup_cards_1080.png)
 
-### P14 — Combinar y reciclar armas
-- **Objetivo:** verificar niveles, orden del inventario y cambios de saldo.
-- **Condición inicial:** en la tienda, con dos copias del mismo nivel inferior a IV y al menos un arma adicional.
-- **Procedimiento:** 1) Pulsa una copia y revisa su ficha (ver `captures/shop_combine.png`). 2) Pulsa **Combinar**. 3) Pulsa el arma adicional, anota el reembolso y pulsa **Reciclar**. 4) Intenta reciclar la última arma.
-- **Esperado:** el arma combinada sube un nivel en la primera posición del par, sin reordenar el resto. Reciclar suma la cantidad indicada y libera un hueco. La última arma no se retira ni cambia el saldo.
+*Figura 13. «¡SUBISTE DE NIVEL!»: cuatro cartas con su nivel (I–IV), el cambio de estadística y REPETIR · 3 MONEDAS.*
 
-### P15 — Opciones, guardado y pantalla completa
-- **Pasos:** abre Opciones, pon Música en 0 %, Efectos en 37 % y activa pantalla completa. Cierra y abre el juego. Pulsa F11 y entra a Opciones desde la pausa.
-- **Esperado:** la música queda silenciada sin silenciar los efectos; se conservan los valores al reiniciar. F11 cambia el modo y «Atrás» vuelve a pausa sin reanudar la partida.
-- **Evidencia:** `tests/smoke.gd` comprueba persistencia con un archivo temporal; `captures/options.png` muestra los controles.
+### PR-11 Fin de ronda y compras en la tienda
 
-### P16 — Tamales y recuperación
-- **Pasos:** en una ronda, recibe daño y recoge un Tamal. En la prueba automática, fuerza cinco caídas sin recogerlas.
-- **Esperado:** curación del 15 % de los PS máximos, limitada a la vida que falte, con «+N» verde. Solo quedan tres Tamales en el suelo y se descartan al completar la ronda.
-- **Evidencia:** `tests/smoke.gd` comprueba curación, límite y descarte; `captures/game.png` muestra el icono y los números de combate.
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-11 |
+| **Nombre de la prueba** | Cierre de ronda de 60 s y compra |
+| **Objetivo** | Verificar el cierre de la ronda, la apertura de la tienda y las reglas de compra |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, ratón |
+| **Condiciones iniciales** | Ronda 1 en curso |
+| **Procedimiento paso a paso** | 1. Sobrevivir hasta que la cuenta llegue a 0.<br>2. Observar «¡RONDA COMPLETADA!» y la desaparición de los enemigos.<br>3. Resolver las mejoras pendientes, si las hay.<br>4. En «TIENDA (RONDA 1)», anotar las monedas y comprar la oferta más barata.<br>5. Intentar comprar una oferta más cara que el saldo restante.<br>6. Pulsar «Ir (Ronda 2)». |
+| **Resultado esperado** | La tienda muestra cuatro ofertas con rareza o nivel y precio. La compra descuenta el precio exacto y la carta queda vendida; el arma aparece en «Armas (n/6)» o el objeto en «Objetos». Sin saldo aparece «No te alcanza el dinero.» y no cambia nada. «Ir» empieza la ronda 2 con 60 s. |
+| **Resultado obtenido** | Evidencia automática: pasan «uncollected Tamales expire and completion banner survives the transition», «standard midpoint choice proceeds to the shop», «affordable shop price stays bright and unaffordable price dims with a red amount», las 32 comprobaciones «<objeto>: buys and stacks exact mods or consumes immediately» y «T28: a rejected shop reroll leaves the wallet and stats unchanged». Partidas simuladas sin interfaz: los cinco personajes ganan la ronda 10 («pastor: wins after wave 10» y equivalentes). Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 14 (`captures/shop_showcase_1080.png`) |
+| **Observaciones, errores y correcciones** | El texto de las tarjetas se cortaba y los emojis se veían muy pequeños; se rediseñó la tienda con cartas ilustradas y una auditoría automática de desbordamiento de texto a 720p y 1080p («text overflow …»). |
 
-### P17 — Jefes y patrones de ataque
-- **Pasos:** inicia partidas con varias semillas. Fuerza cada jefe en una partida separada y avanza a la ronda 10. Esquiva las zonas rojas y observa los patrones al bajar del 40 % de PS.
-- **Esperado:** no aparece ningún jefe en las rondas 1 a 9. Solo aparece el elegido en la 10; su nombre y PS son visibles. Todos los ataques tienen aviso, respetan el área indicada y escalan con Picante. Un personaje de nivel 10 con cinco armas puede derrotar a cualquiera; un personaje débil que no esquiva cae.
-- **Evidencia:** `tests/smoke.gd`; `captures/boss_carnicero.png`, `captures/boss_mariachi.png`, `captures/boss_luchador.png`.
+![Tienda](../captures/shop_showcase_1080.png)
 
-## 10. Alcances y Limitaciones
-- Una sola arena. El audio incluido es sintético (estilo retro), sin música ni efectos profesionales; se pueden añadir bucles dedicados (véase [docs/prompts/pendientes.md](prompts/pendientes.md)).
-- Todos los personajes y enemigos tienen sprites generados con IA (ChatGPT y Gemini). Los cinco héroes se usan sin arma dibujada (`<id>_sinarma.png`), porque las armas equipadas se dibujan aparte y animadas. Los ciclos de caminata de cuatro cuadros de los héroes salen de `tools/sprites/generate_walk_frames.py` (balanceo de piernas y rebote del torso), y los de los zombis y jefes se recortan de las hojas generadas con IA con `tools/sprites/prepare_sprites.py`, que separa cuadros por huecos de alfa o por componentes conectados.
-- Los tres jefes (Carnicero, Mariachi Zombi y Luchador Zombi) tienen sprite, caminata, poses de ataque y proyectiles propios (nota musical y estrella de lucha). Los 28 objetos originales y las 40 armas tienen iconos generados con IA; los cuatro objetos nuevos usan emojis. Las fichas y algunos efectos se dibujan por código.
-- Solo teclado para moverse; no hay control de gamepad. El volumen y la pantalla completa se ajustan en Opciones.
-- No hay bonos de conjunto por usar armas repetidas. No se compran armas de otros personajes; se pueden equipar hasta 6.
-- Solo se probó en Windows.
-- El balance de dificultad no se probó con jugadores reales; [anotar aquí lo que observen].
+*Figura 14. Tienda: cuatro ofertas por rareza, Bloquear, precios, estadísticas, objetos, armas (6/6) e «Ir (Ronda 4)». Captura anterior a la tecla R: el botón ahora dice «REPETIR (R) - N».*
+
+### PR-12 Repetir y bloquear ofertas
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-12 |
+| **Nombre de la prueba** | Repetición con costo creciente y bloqueo de ofertas |
+| **Objetivo** | Comprobar el costo de Repetir, la tecla R y la conservación de ofertas bloqueadas |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Tienda abierta con al menos 15 monedas |
+| **Procedimiento paso a paso** | 1. Pulsar «Bloquear» en la primera oferta.<br>2. Pulsar «REPETIR (R) - 3».<br>3. Comprobar que el botón ahora indica 4 y que la primera oferta no cambió.<br>4. Pulsar la tecla R.<br>5. Pulsar «Ir», terminar la ronda y volver a la tienda. |
+| **Resultado esperado** | Cada repetición cobra 3, 4, 5… y cambia solo las ofertas libres. La oferta bloqueada conserva posición y precio, también en la tienda siguiente. En la nueva tienda, Repetir vuelve a costar 3. |
+| **Resultado obtenido** | Evidencia automática: pasan «locked card survives paid reroll», «unlocked offers change on reroll», «reroll cost increases», «R and click share shop pricing and preserve locked offers», «unaffordable R preserves shop state and reports the error», «R does not reroll in combat», «locked offer carries to next round without refund» y «lock button reflects the locked offer». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 14 |
+| **Observaciones, errores y correcciones** | Se añadió la tecla R (reasignable) y se unificó el costo de repetir con el de las mejoras de nivel. |
+
+### PR-13 Combinar y reciclar armas
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-13 |
+| **Nombre de la prueba** | Combinación y reciclaje de armas |
+| **Objetivo** | Verificar los niveles de arma, el orden del inventario y el cambio de saldo |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, ratón |
+| **Condiciones iniciales** | Tienda abierta con dos copias de la misma arma y nivel (I–III) y al menos otra arma |
+| **Procedimiento paso a paso** | 1. Hacer clic en una de las copias en «Armas».<br>2. En la ficha, pulsar «Combinar».<br>3. Hacer clic en otra arma, anotar el reembolso de «Reciclar +N monedas» y pulsarlo.<br>4. Reciclar hasta dejar una sola arma e intentar reciclarla.<br>5. Abrir una ficha y pulsar «Cancelar» (o Esc). |
+| **Resultado esperado** | La combinación deja una sola arma del nivel siguiente en la posición de la primera copia y libera un espacio. Reciclar suma la cantidad indicada (50 % de lo pagado, mínimo 1). La última arma no se puede reciclar. Cancelar cierra la ficha sin cambios. |
+| **Resultado obtenido** | Evidencia automática: pasan «buying matching duplicate enables combine», «combine frees a slot and preserves order», «combining from later slot upgrades earlier slot to III without reordering», «matching seventh weapon auto-combines and charges once», «tier IV never merges, including at full capacity», «recycle pays floor of half actual tier purchase price, minimum one» y «starter begins at I and last weapon cannot be recycled». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 15 (`captures/shop_combine.png`) |
+| **Observaciones, errores y correcciones** | Sin incidencias registradas. |
+
+![Combinar y reciclar](../captures/shop_combine.png)
+
+*Figura 15. Ficha de un arma equipada con Combinar, «Reciclar +43 monedas» y Cancelar.*
+
+### PR-14 Clases de armas
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-14 |
+| **Nombre de la prueba** | Bonos de clase por 2, 4 y 6 armas |
+| **Objetivo** | Comprobar que las clases se cuentan y que su bono modifica las estadísticas |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, ratón |
+| **Condiciones iniciales** | Tienda abierta con El Taco y el Cuchillo de Trompo (Utensilios) |
+| **Procedimiento paso a paso** | 1. Revisar la franja «CLASES» de la tienda (Utensilios 1/6).<br>2. Comprar otra arma de la clase Utensilios (por ejemplo, Trompo Giratorio).<br>3. Revisar la franja: «UTENSILIOS 2/6, +6,0 % Daño c. a c.».<br>4. Revisar «Daño cuerpo a cuerpo» en la pestaña Principal.<br>5. Pausar en la siguiente ronda y revisar «CLASES ACTIVAS». |
+| **Resultado esperado** | Con dos armas de una clase se activa su bono y la estadística sube en la cantidad indicada; la pausa lista la clase activa. Con una sola arma no hay bono. |
+| **Resultado obtenido** | Evidencia automática: pasan «T25: six classes have metadata and exact, ascending 2/4/6 bonuses», «T25: all six effective stats follow the highest tier at 1–6 slots including duplicates and at-cap auto-combine», «T25: shop card, tooltip, detail, Clases strip and effective stats expose the class and bonus» y «T25: pause lists the active class bonus». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 16 y 23 (`captures/shop_classes.png`, `captures/pause_classes.png`) |
+| **Observaciones, errores y correcciones** | Los emojis de clase se reemplazaron por iconos ilustrados y se centraron las fichas de clase. |
+
+![Clases en la tienda](../captures/shop_classes.png)
+
+*Figura 16. Franja de clases de la tienda con cuatro bonos activos (2/6).*
+
+### PR-15 Objetos destructibles y tamales
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-15 |
+| **Nombre de la prueba** | Objetos del mapa y curación con tamales |
+| **Objetivo** | Verificar los avisos y el botín de los objetos destructibles y la curación del tamal |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado |
+| **Condiciones iniciales** | Partida en Picante 0, ronda 1 o posterior, con la vida por debajo del máximo |
+| **Procedimiento paso a paso** | 1. Observar las X verdes que anuncian cajas, canastas o piñatas.<br>2. Acercarse a un objeto para que las armas lo rompan.<br>3. Recoger las fichas que suelta.<br>4. Si cae un tamal (de canastas, piñatas o zombis), recogerlo y observar la vida. |
+| **Resultado esperado** | Cada objeto aparece después de su X verde y suelta fichas al romperse. El tamal cura el 15 % de los PS máximos sin superar el máximo y muestra «+N» en verde. Nunca hay más de tres tamales en el suelo. No aparecen objetos en la ronda del jefe. |
+| **Resultado obtenido** | Evidencia automática: pasan «props: count by round, no boss-round props», «props: warning», «props: loot», «five guaranteed drops stop at three Tamales», «Tamal recovery clamps to missing health», «uncollected Tamales expire and completion banner survives the transition» y «S41: effective enemy tamal chance preserves base and luck scaling, halves at 4 and stops at 5». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 17 (`captures/game_prop_loot.png`); `captures/props_telegraph_0.png` y `captures/pickup_tamal.png` |
+| **Observaciones, errores y correcciones** | Sin incidencias registradas. |
+
+![Objetos destructibles](../captures/game_prop_loot.png)
+
+*Figura 17. Piñata y canasta con su vida, y fichas soltadas al romper un objeto.*
+
+### PR-16 Picante y zombis élite
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-16 |
+| **Nombre de la prueba** | Dificultad por Picante y zombis élite |
+| **Objetivo** | Comprobar que un Picante alto aumenta la dificultad y genera zombis élite |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado |
+| **Condiciones iniciales** | Partida nueva en Picante 3 · De árbol con El Burrito |
+| **Procedimiento paso a paso** | 1. Jugar las rondas 1 y 2 y comprobar que no hay élites.<br>2. En la ronda 3, buscar zombis más grandes con tinte violeta.<br>3. Eliminar uno y comparar el tamaño de su ficha.<br>4. Pausar y leer «Picante 3 · De árbol». |
+| **Resultado esperado** | Desde la ronda 3, uno de cada ocho zombis es élite: más grande, violeta, más resistente, y su ficha da el doble de monedas y XP. |
+| **Resultado obtenido** | Evidencia automática: pasan «Peligro 0 has no elites in round 1» y equivalentes, «Peligro 1 elite cadence in round 3» y equivalentes, «Peligro 0 scales enemy HP and contact damage» y equivalentes, «elite drops one orb with double coins», «elite orb also grants double XP» y «short: two seconds above old cap add same-type pressure elites (44/44)». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 8; `captures/hud_picante_3.png` |
+| **Observaciones, errores y correcciones** | **Congelamiento por impactos:** cada crítico sobre un élite detenía el juego 40 ms; con 300 élites se acumulaban 2,26 s de congelación en 20 s. Ahora solo la muerte de un jefe detiene el juego (40 ms, como máximo una vez cada 1,5 s); la comprobación «300 elites and six weapons at 100% crit: all 1200 steps advance; frozen time -0.000000s (expected 0)» pasa. |
+
+### PR-17 Jefe final y victoria
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-17 |
+| **Nombre de la prueba** | Ronda de jefe, patrones de ataque y condición de victoria |
+| **Objetivo** | Verificar la aparición del jefe, sus avisos, su barra de vida y la pantalla de victoria |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Partida en modo Corto, Picante 0, que llegue a la ronda 10 (unos 10 minutos de juego) |
+| **Procedimiento paso a paso** | 1. Completar la ronda 9 y pulsar «Ir (Ronda 10)».<br>2. Observar el aviso «¡JEFE!: <nombre>», el texto JEFE en lugar de la cuenta regresiva y la barra de vida del jefe.<br>3. Observar las zonas rojas antes de cada ataque y salir de ellas.<br>4. Bajar la vida del jefe por debajo del 40 % y observar la Furia.<br>5. Derrotar al jefe.<br>6. Leer el resumen y pulsar MENÚ PRINCIPAL. |
+| **Resultado esperado** | No aparece ningún jefe en las rondas 1–9. En la ronda 10 aparece un jefe con seis escoltas; la ronda no termina por tiempo. Cada ataque se anuncia en rojo al menos 0,6 s antes. Al derrotarlo aparece «¡VICTORIA!» con confeti, resumen y *jingle*. |
+| **Resultado obtenido** | Evidencia automática: pasan «round ten follows its round banner with the named boss warning», «boss: distinct attacks all cycle with at least 0.6 s warning» (y Mariachi y Luchador), «cleaver cannot damage during its one-second warning», «boss: endgame build with defensive investment wins (38.82s, boss -16.0 PS, player 73.0 PS)» (y Mariachi y Luchador), «short final boss skips pending upgrades and scores its rewards before victory», «S33: jingle_victory fades combat, plays once without beep, then stays silent» y las cinco de «boss variety». Duración simulada del combate en Picante 0, modo Corto: Carnicero 30,42 s, Mariachi 29,20 s y Luchador 31,63 s. Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 18 a 21 (`captures/boss_intro.png`, `captures/boss_carnicero.png`, `captures/boss_mariachi.png`, `captures/boss_luchador.png`) y figura 22 (`captures/victoria_1080p.png`, valores de ejemplo) |
+| **Observaciones, errores y correcciones** | **Jefe derrotado en 3 segundos:** con seis armas de nivel alto el jefe moría casi al instante. Su vida se calcula ahora a partir del daño por segundo esperado (≈1295 en la ronda 10) para un combate de unos 30 s. **Se repetía siempre el mismo jefe:** ahora se elige el menos enfrentado según las estadísticas guardadas. **Etiquetas de ataque sobre el jefe:** se quitaron los textos de ataque (EMBESTIDA, SALTO DE LUCHA); quedan los avisos rojos en el suelo. Las capturas de los jefes se regeneraron después de ese cambio con `tests/shot.gd -- --bosses`. |
+
+![Aviso de jefe](../captures/boss_intro.png)
+
+*Figura 18. Inicio de la ronda 10: aviso «¡JEFE!: ZOMBI CARNICERO» y barra de vida del jefe arriba a la derecha.*
+
+![Zombi Carnicero](../captures/boss_carnicero.png)
+
+*Figura 19. Zombi Carnicero anunciando su embestida con un carril rojo.*
+
+![Mariachi Zombi](../captures/boss_mariachi.png)
+
+*Figura 20. Mariachi Zombi lanzando un anillo de notas.*
+
+![Luchador Zombi](../captures/boss_luchador.png)
+
+*Figura 21. Luchador Zombi marcando la zona de aterrizaje de su salto.*
+
+![Pantalla de victoria](../captures/victoria_1080p.png)
+
+*Figura 22. Pantalla «¡VICTORIA!» con resumen, JUGAR DE NUEVO y MENÚ PRINCIPAL (valores de ejemplo).*
+
+### PR-18 Puntuación y mejor puntuación
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-18 |
+| **Nombre de la prueba** | Sistema de puntuación |
+| **Objetivo** | Comprobar que la puntuación se acumula y que la mejor puntuación se guarda entre sesiones |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Menú principal abierto; anotar la MEJOR PUNTUACIÓN actual |
+| **Procedimiento paso a paso** | 1. Empezar una partida y eliminar algunos zombis.<br>2. Pausar y leer «PTS» en la línea de resumen.<br>3. Completar la ronda 1, volver a pausar y comparar (debe sumar 100).<br>4. Perder la partida y leer la mejor puntuación del resumen.<br>5. Cerrar el juego, abrirlo de nuevo y revisar la placa del menú. |
+| **Resultado esperado** | Los puntos suben 10 por zombi, 1 por moneda recogida y 100 × ronda al completarla. Si se supera el récord, la nueva mejor puntuación aparece en el resumen y en el menú después de reiniciar el juego. |
+| **Resultado obtenido** | Evidencia automática: pasan «best score plate shows the current score», «settings can load independently of the best score» y «short final boss skips pending upgrades and scores its rewards before victory». Partidas simuladas: «pastor: kills=1099 score=17273» y equivalentes para los cinco personajes. Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 1, 11 y 22 |
+| **Observaciones, errores y correcciones** | La puntuación actual no se muestra en el HUD de combate; se consulta en la pausa y en el resumen final. |
+
+### PR-19 Pausa
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-19 |
+| **Nombre de la prueba** | Menú de pausa y sus acciones |
+| **Objetivo** | Verificar que la pausa congela la ronda y que sus botones funcionan |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Ronda en curso con enemigos en pantalla |
+| **Procedimiento paso a paso** | 1. Pulsar P y comprobar que los enemigos y la cuenta se detienen.<br>2. Revisar armas, clases activas y las pestañas Principal y Secundaria.<br>3. Pulsar 2x y luego CONTINUAR; observar la velocidad del juego.<br>4. Pausar con Esc y pulsar 1x y CONTINUAR.<br>5. Hacer clic fuera de la ventana del juego y volver.<br>6. Pausar y pulsar REINICIAR.<br>7. Pausar y pulsar MENÚ PRINCIPAL. |
+| **Resultado esperado** | La pausa congela todo y muestra el resumen (personaje, ronda, Picante, puntos). 2x acelera el juego al continuar. Al perder el foco se abre la pausa y no se reanuda sola. REINICIAR empieza en la ronda 1 con la misma configuración y velocidad 1x. MENÚ PRINCIPAL vuelve al menú. |
+| **Resultado obtenido** | Evidencia automática: pasan «focus loss during a wave opens pause», «focus loss does not pause the shop», «resuming removes the pause overlay immediately», «pause speed button sets 2x», «restart keeps the character and resets speed», «returning to menu resets speed», «pause opens options without resuming» y «closing options returns to pause». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 23 (`captures/pause_classes.png`) |
+| **Observaciones, errores y correcciones** | La música de combate se reiniciaba al volver de la pausa; ahora se retoma la misma pista desde la posición guardada. |
+
+![Pausa](../captures/pause_classes.png)
+
+*Figura 23. Pausa: CONTINUAR, REINICIAR, OPCIONES, MENÚ PRINCIPAL, velocidad 1x/1.5x/2x, armas, clases activas y estadísticas.*
+
+### PR-20 Opciones de sonido y video
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-20 |
+| **Nombre de la prueba** | Opciones persistentes de sonido y video |
+| **Objetivo** | Comprobar que los ajustes se aplican al instante y se conservan al reiniciar el juego |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón, altavoces o audífonos |
+| **Condiciones iniciales** | Menú principal abierto |
+| **Procedimiento paso a paso** | 1. Abrir OPCIONES → SONIDO; poner Música en 0 % y Efectos en 40 %.<br>2. Navegar por el menú y comprobar que no hay música pero sí sonidos de cursor.<br>3. En VIDEO, elegir 1920x1080, Límite de FPS 60 y activar Mostrar FPS.<br>4. Pulsar F11 dos veces.<br>5. Cerrar el juego, abrirlo y revisar los valores.<br>6. Restaurar Música al 70 %. |
+| **Resultado esperado** | La música se silencia sin silenciar los efectos. La ventana cambia de tamaño y aparece el contador de FPS (abajo a la derecha). F11 alterna pantalla completa y, mientras está activa, el selector de resolución se desactiva. Todos los valores se conservan al reiniciar. |
+| **Resultado obtenido** | Evidencia automática: pasan «zero mutes music and SFX retains an independent volume», «options build two percent sliders and fullscreen toggle», «resolution selector lists the four window sizes and selects 720p by default», «selected resolution persists and reloads», «F11 toggles fullscreen setting and updates the visible control», «fullscreen disables the resolution selector without discarding its saved choice», «A2: FPS dropdown applies every engine cap and defaults to uncapped» y «Mostrar FPS updates immediately, persists both states, survives screen changes and preserves Esc». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 24 y 25 (`captures/options_sound_1080.png`, `captures/options_video_1080.png`) |
+| **Observaciones, errores y correcciones** | Sin incidencias registradas. |
+
+![Opciones de sonido](../captures/options_sound_1080.png)
+
+*Figura 24. Opciones → Sonido: volumen general, música y efectos.*
+
+![Opciones de video](../captures/options_video_1080.png)
+
+*Figura 25. Opciones → Video: pantalla completa (F11), resolución, límite de FPS y Mostrar FPS.*
+
+### PR-21 Controles reasignables
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-21 |
+| **Nombre de la prueba** | Reasignación de teclas |
+| **Objetivo** | Verificar que se puede cambiar una tecla, que funciona en la partida y que Restablecer recupera los valores |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, teclado y ratón |
+| **Condiciones iniciales** | Controles predeterminados |
+| **Procedimiento paso a paso** | 1. Abrir OPCIONES → CONTROLES.<br>2. Hacer clic en la tecla de «Arriba» (W) y pulsar I.<br>3. Hacer clic en la tecla de «Pausa», pulsar Esc y comprobar que se cancela sin cambios.<br>4. Empezar una partida y moverse hacia arriba con I.<br>5. Volver a CONTROLES y pulsar RESTABLECER. |
+| **Resultado esperado** | La tecla muestra «PULSA UNA TECLA…» mientras espera. I mueve hacia arriba y W deja de hacerlo. Esc cancela la captura. RESTABLECER vuelve a W/S/A/D, Esc y R. Los cambios se guardan solos. |
+| **Resultado obtenido** | Evidencia automática: pasan «T29: keycap shows listening prompt», «T29: Escape cancels listening without editing the binding», «T29: keycap writes through the binding API», «T28: rebinding changes movement and releases the old key», «T28: reset restores default actions», «T29: only single-player actions are editable» y «all six 58 px control rows sit inside the parchment at 720/1080/1260». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figura 4 (`captures/options_controls_1080.png`) |
+| **Observaciones, errores y correcciones** | **Tabla de controles recortada:** al añadir «Repetir tienda», la sexta fila se salía del pergamino a 720p. Se compactaron las filas a 58 px y se añadió una lista con barra de desplazamiento que solo aparece si no caben. |
+
+### PR-22 Estadísticas
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-22 |
+| **Nombre de la prueba** | Pantalla de estadísticas acumuladas |
+| **Objetivo** | Comprobar que las estadísticas se acumulan entre partidas y que el desglose funciona |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, ratón |
+| **Condiciones iniciales** | Menú principal; anotar «ZOMBIS ELIMINADOS» y «RONDAS JUGADAS» en ESTADÍSTICAS |
+| **Procedimiento paso a paso** | 1. Jugar y perder una partida.<br>2. Volver al menú y abrir ESTADÍSTICAS.<br>3. Comparar los valores con los anotados.<br>4. Hacer clic en la fila «ZOMBIS ELIMINADOS».<br>5. Pulsar Esc dos veces. |
+| **Resultado esperado** | Los totales aumentan con la partida jugada. La primera fila abre «ZOMBIS ELIMINADOS» con una barra por cada uno de los 12 tipos (incluidos los jefes) y el total. Esc vuelve al resumen y luego al menú. |
+| **Resultado obtenido** | Evidencia automática: pasan «T29: Statistics opens summary», «T29: kill summary reads lifetime snapshot», «T29: first row opens the complete kill detail and total», «T29: detail Escape returns to summary», «T29: summary Escape returns without changing counters» y «T28: corrupt stats reset to defaults». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Figuras 26 y 27 (`captures/stats_summary_1080.png`, `captures/stats_details_1080.png`, valores de ejemplo) |
+| **Observaciones, errores y correcciones** | Los iconos del desglose se cambiaron por los sprites reales de cada enemigo. |
+
+![Estadísticas](../captures/stats_summary_1080.png)
+
+*Figura 26. Estadísticas: resumen de 12 datos acumulados (valores de ejemplo).*
+
+![Zombis eliminados](../captures/stats_details_1080.png)
+
+*Figura 27. Desglose de zombis eliminados por tipo (valores de ejemplo).*
+
+### PR-23 Música y efectos de sonido
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-23 |
+| **Nombre de la prueba** | Música por pantalla y efectos |
+| **Objetivo** | Verificar que cada pantalla tiene su música y que las acciones suenan |
+| **Materiales, herramientas y software (incluya versiones)** | E-2, Godot 4.7.2, altavoces o audífonos |
+| **Condiciones iniciales** | Volúmenes en sus valores predeterminados; juego cerrado |
+| **Procedimiento paso a paso** | 1. Abrir el juego y escuchar la música de la portada.<br>2. Entrar al menú y abrir y cerrar OPCIONES: la música del menú no se reinicia.<br>3. Pulsar JUGAR: cambia a la música de selección; al mover el cursor suena un clic.<br>4. Empezar la partida: suena una pista de combate y los ataques del arma.<br>5. Pausar: cambia a la música de selección; al continuar vuelve la pista de combate en el mismo punto.<br>6. Al terminar la ronda, comprobar que la tienda está en silencio. |
+| **Resultado esperado** | Cada pantalla cambia de música con un fundido; las pistas no se reinician al ir y volver entre pantallas del mismo grupo. Las rondas siguientes usan otras variantes de combate. Suenan ataques, impactos, compras y avisos sin saturación. |
+| **Resultado obtenido** | Evidencia automática: pasan «music catalog scans all thirteen supported stems», «T29: intro plays its own track when present», «Lobby music continues through Statistics → stats_summary», «A2: standard N=7 round 11 uses the expected track (music_var1.wav)», «A2: complete boss bags rotate without immediate repeats, including variant eight», «S33: shop and level-up are silent», «frequent effects sit below the music level» y «three seconds at six weapons saturates at eight combat voices without stealing UI (peak=8 limits=true)». Prueba manual: POR COMPLETAR POR EL EQUIPO (probar a mano). |
+| **Estado** | [ ] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | No aplica captura; se recomienda grabar un video corto con audio |
+| **Observaciones, errores y correcciones** | **Música repetida:** se escuchaba la misma pista varias veces seguidas. Se cambió a bolsas aleatorias que reproducen todas las variantes antes de repetir y nunca repiten la última; el combate usa una variante distinta por ronda. **Saturación con seis armas:** se limitó cada familia de sonido y se baja el volumen según el número de armas. |
+
+### PR-24 Batería automática de pruebas (smoke test)
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-24 |
+| **Nombre de la prueba** | Prueba automática de la lógica completa (`tests/smoke.gd`) |
+| **Objetivo** | Verificar sin intervención humana las reglas, mecánicas, pantallas y audio del juego |
+| **Materiales, herramientas y software (incluya versiones)** | E-1: Windows 11 (26300), Godot 4.7.2.stable.official.ed1daf0bf en modo *headless*, Git Bash 5.3.15 |
+| **Condiciones iniciales** | Proyecto importado; sin otras instancias de Godot abiertas |
+| **Procedimiento paso a paso** | 1. Abrir Git Bash en la carpeta `brochacho`.<br>2. Ejecutar `bash tools/run_smoke.sh`.<br>3. Esperar a que termine (varios minutos).<br>4. Leer las líneas `CHECKS` y `RESULT` y la ruta del registro. |
+| **Resultado esperado** | `exit=0`, `CHECKS: N passed, 0 failed` y `RESULT: 0 failures`, sin `SCRIPT ERROR` ni `Parse Error`. |
+| **Resultado obtenido** | 2026-12-06: `exit=0`, **`CHECKS: 2159 passed, 0 failed`**, **`RESULT: 0 failures`**. Cubre, entre otros: 5 personajes y 40 armas, todas las combinaciones de personaje y arma inicial, flujo de menús, Picante y élites, enemigos y jefes, tienda, rarezas, 32 objetos, combinar y reciclar, clases, experiencia y mejoras, pausa, opciones, controles, estadísticas, música, efectos y desbordamiento de texto a 720p, 1080p y 1260p. |
+| **Estado** | [x] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Salida de `tools/run_smoke.sh` (registro temporal `brochacho_smoke.*` en la carpeta temporal del sistema) |
+| **Observaciones, errores y correcciones** | El registro muestra advertencias «Loaded resource as image file, this will not work on export» de algunas texturas de interfaz; no afectan al juego dentro de Godot, pero deben corregirse antes de exportar un ejecutable (sección 10). En su primera versión, la prueba detectó un fallo de orden al cargar la escena y texto cortado en las tarjetas; ambos se corrigieron. |
+
+### PR-25 Rendimiento en combate denso
+
+| Campo | Información |
+|---|---|
+| **ID de prueba** | PR-25 |
+| **Nombre de la prueba** | Medición de rendimiento con `tests/bench.gd` |
+| **Objetivo** | Medir el tiempo por cuadro en las situaciones más exigentes y corregir los tirones |
+| **Materiales, herramientas y software (incluya versiones)** | E-1: Windows 11, NVIDIA RTX 5070 Ti, renderizador Forward+, Godot 4.7.2, ventana a 1920 × 1080 y 2560 × 1440, sin VSync |
+| **Condiciones iniciales** | Juego sin editor abierto, ventana visible y enfocada |
+| **Procedimiento paso a paso** | 1. Ejecutar `godot --path . --script res://tests/bench.gd -- --scenario dense_round --software-stress` (seis armas, hasta 300 enemigos).<br>2. Repetir con `--scenario explosives_chain`, `boss_mariachi`, `boss_carnicero` y `boss_luchador`.<br>3. Anotar promedio, p99 y máximo de `frame_ms`, FPS y llamadas de dibujo. |
+| **Resultado esperado** | Promedio por debajo de 8,33 ms (120 FPS) en todos los escenarios. |
+| **Resultado obtenido** | Medición registrada durante el desarrollo (no repetida para este documento). Ronda densa a 1440p: 10,41 → **4,16 ms** de promedio (96 → 241 FPS; 1729 → 1126 llamadas de dibujo). Explosivos: 8,18 → 4,87 ms. Mariachi: 2,30 → 1,39 ms. Carnicero: 1,59 → 1,33 ms. Luchador: 1,59 → 1,39 ms. Con 300 élites iniciales: 6,10 ms (164 FPS). |
+| **Estado** | [x] Satisfactoria <br> [ ] Parcialmente satisfactoria <br> [ ] No satisfactoria |
+| **Evidencias** | Salida de consola de `tests/bench.gd` |
+| **Observaciones, errores y correcciones** | **Tirones (*stutter*):** se debían al dibujo de sombras y proyectiles, al cálculo de colisiones y a la carga del suelo y la música al empezar la ronda. Se añadió caché de dibujo, recorte fuera de pantalla, una rejilla espacial de combate y la preparación de la siguiente ronda desde la tienda (`start_wave` bajó de 34,61 a 1,02 ms). Persisten picos aislados al entrar a la tienda. No se midió un ejecutable exportado. |
+
+### 9.2 Cobertura de la matriz
+
+Cada fila de la matriz (sección 8) indica en la columna «Prueba» la ficha que la comprueba: las 33 filas están cubiertas por PR-01 a PR-23. PR-24 (batería automática) y PR-25 (rendimiento) verifican de forma transversal todas las filas.
+
+### 9.3 Resultados
+
+- **Pruebas automáticas:** PR-24 satisfactoria (2159 comprobaciones, 0 fallos el 2026-12-06). PR-25 satisfactoria según la medición registrada. Las simulaciones de IA del Escupidor y del Costalero (PR-07) dieron los valores esperados.
+- **Pruebas manuales:** PR-01 a PR-23 tienen evidencia automática equivalente, pero su ejecución a mano queda **por completar por el equipo** antes de la entrega.
+
+## 10. Limitaciones y Trabajo Pendiente
+
+- **Una sola arena** con cuatro variantes de suelo; no hay niveles distintos.
+- **Solo teclado y ratón.** No se implementó ni probó el uso de control (gamepad).
+- **Probado solo en Windows 11** y ejecutado desde el proyecto de Godot. No hay ejecutable exportado: faltan las plantillas de exportación 4.7.2 en el equipo de pruebas, y algunas texturas de interfaz se cargan como imagen directa (advertencia «this will not work on export»), lo que habría que corregir antes de exportar.
+- **El jefe requiere unos 10 minutos de juego** en modo Corto; no hay un atajo de depuración para saltar a la ronda 10.
+- La ayuda «Cómo jugar» dice «Sobrevive 10 rondas» también en el modo Estándar.
+- La puntuación actual no aparece en el HUD de combate (solo en pausa y en el resumen).
+- La calidad de efectos (Bajo / Medio / Alto) existe internamente, pero no está en el menú de opciones.
+- Los sonidos de selección (`cursor.wav`, `confirm.wav`, `back.wav`) son provisionales, generados por script.
+- El balance no se probó con jugadores externos al equipo.
+- La fusión de fichas no tiene una prueba automática específica; se verifica a mano.
+- La prueba de juego real (`tests/real_play.gd`) no llegó al jefe y no mide cortes del dispositivo de audio.
+- Las herramientas de arte de `tools/` necesitan la carpeta `source_art/`, que no se versiona: solo se pueden regenerar recursos en la máquina del autor.
+
+## Proceso de desarrollo
+
+| Fase | Trabajo realizado |
+|---|---|
+| 1. Concepto | Idea de un *Brotato* con comida callejera mexicana; documento de diseño (GDD) con referencias de *Brotato*, lista de personajes, armas y objetos en `scripts/data.gd`. |
+| 2. Prototipo | Movimiento, ataque automático, zombis que persiguen, monedas, rondas, tienda y jefe con figuras dibujadas por código. Primeras pruebas automáticas (`tests/smoke.gd`). |
+| 3. Integración de arte | Sprites, iconos de armas y objetos, suelos y efectos generados con IA a partir de prompts escritos por el equipo; recorte, escalado y ciclos de caminata con scripts de Python (Pillow, numpy). |
+| 4. Contenido y mecánicas | Rondas de 60 s, jefe sin cronómetro, enemigos especiales, objetos destructibles, tamales, experiencia y mejoras, niveles de arma, combinar y reciclar, clases, Picante y modo Estándar. |
+| 5. Rediseño de interfaz | Estilo de mercado nocturno: cartas de lotería, listones, papel picado; portada, menú, selección de modo, estadísticas, opciones con pestañas y reasignación de teclas; auditoría automática de desbordamiento de texto. |
+| 6. Audio | Música OGG por pantalla y por jefe, variantes de combate, *jingles*; efectos por familia de arma con reglas de mezcla; `tools/audio/` para generar efectos provisionales y convertir WAV a OGG (scipy, soundfile). |
+| 7. Balance | Presión de aparición continua con topes, élites de presión, vida del jefe calibrada por daño esperado, rarezas y costos de repetir más moderados. |
+| 8. Rendimiento | Medición con `tests/bench.gd` y `tests/real_play.gd`; caché de dibujo, recorte fuera de pantalla, rejilla espacial y preparación de recursos antes de la ronda; *hitstop* limitado a la muerte del jefe. |
+| 9. Estructura y herramientas | Reorganización de carpetas (`assets/`, `scripts/`, `tests/`, `tools/`), originales de arte fuera del repositorio, nombres en `snake_case`, git y GitHub con ramas por etapa. |
+| 10. Pruebas y documentación | Batería automática de 2159 comprobaciones, capturas generadas con `tests/shot.gd`, simulaciones de IA y esta documentación con su generador de PDF. |
+
+**Herramientas utilizadas:** Godot 4.7.2 y GDScript; Python 3.13 con Pillow, numpy, scipy y soundfile para preparar arte y audio; git y GitHub; herramientas de IA para generar arte a partir de los prompts del equipo y como apoyo en la programación; la batería de pruebas `tests/smoke.gd` con `tools/run_smoke.sh`; fpdf2 para el PDF.
+
+## Conclusiones
+
+- Se cumplió el objetivo de un videojuego completo: menús, selección, combate con ataque automático, progresión, tienda, tres jefes, dos modos, seis dificultades, opciones, estadísticas y audio.
+- Las pruebas automáticas fueron clave: 2159 comprobaciones permitieron cambiar balance, interfaz y audio sin romper reglas que ya funcionaban.
+- Medir antes de corregir fue útil: las simulaciones del Escupidor y el Costalero, y el banco de rendimiento, mostraron problemas reales (3,35 s en lugar de 10,7 s para el primer disparo; 4,16 ms en lugar de 10,41 ms por cuadro) que no eran evidentes al jugar.
+- Documentar errores y correcciones (jefe demasiado débil, congelamientos, música repetida, tabla recortada) ayudó a entender el impacto de cada decisión de diseño.
+- Queda pendiente completar las pruebas manuales, exportar un ejecutable y probar el balance con jugadores externos.
+
+## Capturas por tomar manualmente
+
+Las figuras actuales provienen de `tests/shot.gd`. Para que las evidencias muestren partidas reales, el equipo debe tomar (por ejemplo, con **Win + Shift + S**) y guardar en `captures/`:
+
+1. Portada y menú en el equipo E-2 (PR-01).
+2. Apuntado manual con la mira visible en combate (PR-06).
+3. Costalero, Escupidor y Embestidor durante una partida (PR-07).
+4. Derrota real con su resumen (PR-08).
+5. Fichas fusionadas en una ronda avanzada (PR-09).
+6. Tamal recogido con el «+N» verde (PR-15).
+7. Zombi élite violeta en Picante 3 (PR-16).
+8. Jefe real en la ronda 10 y la victoria obtenida (PR-17).
+9. Pantalla completa con el contador de FPS (PR-20).
+10. Estadísticas después de jugar (PR-22).
+
+## Antes de entregar
+
+- [ ] Completar **integrantes**, **materia y grupo** y **fecha de entrega** (portada y sección 1).
+- [ ] Completar el **equipo de pruebas manuales E-2** (sección 9.1).
+- [ ] Ejecutar PR-01 a PR-23, escribir el **Resultado obtenido** real y marcar el **Estado**.
+- [ ] Tomar las **capturas propias** de la lista anterior y añadirlas a las evidencias.
+- [ ] Volver a ejecutar `bash tools/run_smoke.sh` y actualizar PR-24 si cambia el total.
+- [ ] Revisar ortografía y redacción.
+- [ ] Generar el PDF con `python tools/docs/build_pdf.py`, revisarlo e **imprimirlo** junto con la rúbrica.
