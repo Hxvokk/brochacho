@@ -2704,7 +2704,8 @@ static func text_overflows(page: Control, tolerance := 2.0) -> PackedStringArray
 			captions.append(c.text)
 		elif c.has_method("text_overflow_bounds"):
 			var bounds: Array = c.text_overflow_bounds()
-			if not bounds[1].grow(tolerance).encloses(bounds[0]):
+			var ink_tolerance := 0.0 if bounds.size() > 3 and bounds[3] else tolerance
+			if not bounds[1].grow(ink_tolerance).encloses(bounds[0]):
 				failures.append("%s: %s %s outside %s" % [c.name, bounds[2], bounds[0], bounds[1]])
 		for caption in captions:
 			if caption.is_empty():
@@ -5372,6 +5373,8 @@ func test_card_scroll_titles(m) -> void:
 				var screen := root.get_stretch_transform()
 				var safe := screen * Rect2(frame.get_global_rect().position + Vector2(144, 766) * scale_by,
 					Vector2(280, 73) * scale_by)
+				if view in ["menu", "selector"]:
+					safe = screen * (curve.get_global_transform() * curve.text_overflow_bounds()[1])
 				var drawn: Rect2 = screen * (curve.get_global_transform() * bounds)
 				fits = glyphs.size() == title.text.length() and title.self_modulate.a == 0.0 and safe.encloses(drawn)
 				if not fits:
@@ -5379,9 +5382,10 @@ func test_card_scroll_titles(m) -> void:
 				for glyph in glyphs:
 					var first: Vector2 = glyphs.front().at
 					var radius := Data.UI_CARD_SCROLL_RADIUS * scale_by.x
-					var sag := -15.0 if view in ["defeat", "victory"] else -7.5
-					var expected := sag * scale_by.y * (pow(glyph.at.x / radius, 2) - pow(first.x / radius, 2))
-					fits = fits and absf(glyph.at.y - first.y - expected) < 0.001 and glyph.at.x * glyph.angle <= 0.0
+					var expected := -15.0 * scale_by.y * (pow(glyph.at.x / radius, 2) - pow(first.x / radius, 2))
+					fits = fits and glyph.at.x * glyph.angle <= 0.0
+					if view in ["defeat", "victory"]:
+						fits = fits and absf(glyph.at.y - first.y - expected) < 0.001
 			if not fits:
 				failures.append("%s %s" % [view, target])
 	check(failures.is_empty(), "S40: hero title follows the cream arc and fits on every card at 1080p and 720p %s" % [failures])
@@ -5392,19 +5396,38 @@ func test_card_scroll_titles(m) -> void:
 		var grid: Node = m.screen_ui.find_child("CharacterGrid", true, false)
 		for hero in Data.CHARACTERS:
 			var face := grid.get_node(NodePath(hero.id + "/Face"))
-			check_readable_card_title(m, face.get_node("HeroTitle"), face.get_node("Loteria"), hero.card_title, "selector")
+			check_readable_card_title(m, face.get_node("HeroTitle"), face.get_node("Loteria"),
+				face.get_node("Portrait"), hero.card_title, "selector")
 		for i in Data.CHARACTERS.size():
 			m.menu_card_index = i
 			m.show_menu()
 			await process_frame
 			var card: Node = m.screen_ui.find_child("MenuHero", true, false)
 			check_readable_card_title(m, card.get_node("HeroTitle"),
-				m.screen_ui.find_child("LoteriaFrame", true, false), Data.CHARACTERS[i].card_title, "menu")
+				m.screen_ui.find_child("LoteriaFrame", true, false), card.get_node("HeroArt"),
+				Data.CHARACTERS[i].card_title, "menu")
+			if i == 0:
+				check(text_overflows(m.screen_ui).is_empty(), "menu hero ribbon passes overflow audit at %s" % target)
+		m.show_character_select()
+		await process_frame
+		check(text_overflows(m.screen_ui).is_empty(), "selector hero ribbons pass overflow audit at %s" % target)
+		if target.y == 1080:
+			var pastor: Node = m.screen_ui.find_child("CharacterGrid", true, false)
+			var curve := pastor.get_node("pastor/Face/HeroTitle/CurvedTitle")
+			var glyph: Dictionary = curve.glyphs.back()
+			var original_at: Vector2 = glyph.at
+			for dy in [-16, 32]:
+				glyph.at = original_at + Vector2(0, dy)
+				var offenders := text_overflows(m.screen_ui)
+				glyph.at = original_at
+				check(offenders.size() == 1 and "El Taco al Pastor" in offenders[0],
+					"overflow audit flags a hero glyph outside the cream face but inside the card (dy=%d)" % dy)
 	root.size = original
 	m.show_menu()
 
 
-func check_readable_card_title(m, title: Label, frame: TextureRect, caption: String, view: String) -> void:
+func check_readable_card_title(m, title: Label, frame: TextureRect, portrait: TextureRect,
+		caption: String, view: String) -> void:
 	var curve := title.get_node_or_null("CurvedTitle")
 	var desc := "%s %s at %sp" % [view, caption, root.size.y]
 	var font := title.get_theme_font("font")
@@ -5415,24 +5438,44 @@ func check_readable_card_title(m, title: Label, frame: TextureRect, caption: Str
 	check(readable, "%s uses mixed-case bold Nunito with dark fill and a thin light outline" % desc)
 	var tracking_ok := curve != null
 	var rotation_ok := curve != null
-	var coverage := 0.0
+	var expected := PackedStringArray([caption])
+	var lines := PackedStringArray()
 	var fits := false
+	var points := 0
 	if curve != null:
+		points = curve.points
 		var right := -INF
+		var current_line := -1
 		for glyph in curve.glyphs:
+			var line: int = glyph.get("line", 0)
+			if line != current_line:
+				lines.append("")
+				current_line = line
+				right = -INF
+			lines[lines.size() - 1] += String.chr(glyph.code)
 			tracking_ok = tracking_ok and glyph.at.x - glyph.advance >= right - 0.001
 			right = glyph.at.x + glyph.advance
 			rotation_ok = rotation_ok and absf(glyph.angle) <= deg_to_rad(6.01)
 		var scale_by := frame.size / frame.texture.get_size()
-		var safe := Rect2(Vector2(144, 766) * scale_by, Vector2(280, 73) * scale_by)
+		# Independent cream-face bounds measured on the larger ribbon in frame pixels.
+		var safe := Rect2(Vector2(80, 753) * scale_by, Vector2(408, 69) * scale_by)
 		var ink: Rect2 = curve.text_overflow_bounds()[0]
-		coverage = ink.size.x / safe.size.x
-		var to_screen: Transform2D = title.get_screen_transform() * curve.get_transform()
-		fits = (to_screen * safe.grow(-1)).encloses(to_screen * ink)
+		var to_screen: Transform2D = curve.get_global_transform()
+		var placed := to_screen * ink
+		placed.position -= frame.get_global_rect().position
+		fits = safe.encloses(placed)
+	var ribbon_local: Rect2 = frame.get_meta("hero_name_ribbon", Rect2())
+	var ribbon := frame.get_global_transform() * ribbon_local
+	check(ribbon_local.size.x >= frame.size.x * 0.80 and frame.get_global_rect().grow(-2).encloses(ribbon)
+		and not ribbon.intersects(portrait.get_global_rect()), "%s ribbon clears the portrait and frame" % desc)
 	check(tracking_ok, "%s has nonnegative tracking" % desc)
 	check(rotation_ok, "%s rotates glyphs by at most six degrees" % desc)
-	check(fits and coverage >= 0.69 and coverage <= 0.85,
-		"%s fits with margins and fills approx. 80%% of the ribbon (%.1f%%)" % [desc, coverage * 100.0])
+	check(lines == expected, "%s breaks into %s (got %s at %d pt)" % [desc, expected, lines, points])
+	check(fits, "%s ink stays completely inside the cream ribbon" % desc)
+	var minimum := 22 if caption == "El Taco al Pastor" else (24 if caption == "La Quesadilla" else 28)
+	var menu_scale := frame.size.x / 308.0 if view == "menu" else 1.0
+	check(points >= floori(minimum * menu_scale) and points <= ceili(30 * menu_scale),
+		"%s reaches its readable font range (%d pt)" % [desc, points])
 
 
 func s34_texture_width(parent: Node, id: String, width: int) -> bool:

@@ -3158,12 +3158,61 @@ func hero_card_texture(id: String) -> Texture2D:
 	return tex.get(id)
 
 
-func hero_card_area(card: Rect2) -> Rect2:
+func hero_card_area(card: Rect2, enlarged := false) -> Rect2:
 	var opening := Data.UI_CARD_OPENING
 	var top := maxf(opening.position.y, Data.UI_CARD_BADGE.end.y + Data.UI_CARD_ART_GAP)
-	var bottom := minf(opening.end.y, Data.UI_CARD_RIBBON.position.y - Data.UI_CARD_ART_GAP)
+	var ribbon_top := Data.UI_HERO_NAME_RIBBON.position.y / 880.0 if enlarged else Data.UI_CARD_RIBBON.position.y
+	var bottom := minf(opening.end.y, ribbon_top - Data.UI_CARD_ART_GAP)
 	return Rect2(card.position + Vector2(opening.position.x, top) * card.size,
 		Vector2(opening.size.x, bottom - top) * card.size)
+
+
+var hero_name_frame_material: ShaderMaterial
+
+
+func hero_name_frame(parent: Control, id: String, card: Rect2) -> TextureRect:
+	var frame := market_art(parent, id, market_texture("lottery_frame"), card)
+	frame.stretch_mode = TextureRect.STRETCH_SCALE
+	if frame.texture == null:
+		return frame
+	if hero_name_frame_material == null:
+		# The scroll is baked into the frame. Enlarge its face uniformly, easing the
+		# folded ends back into the fixed side rails and leaving the bottom rim intact.
+		var shader := Shader.new()
+		shader.code = """
+			shader_type canvas_item;
+			uniform float zoom;
+			varying vec4 tint;
+			void vertex() { tint = COLOR; }
+			void fragment() {
+				vec2 p = UV / TEXTURE_PIXEL_SIZE;
+				float side = abs(p.x - 284.0);
+				float shoulder = 144.0 * zoom;
+				float inner = side / zoom;
+				if (side > shoulder) {
+					inner = mix(144.0, 237.0, (side - shoulder) / (237.0 - shoulder));
+				}
+				float x = mix(p.x, 284.0 + sign(p.x - 284.0) * inner,
+					smoothstep(645.0, 668.0, p.y) * (1.0 - smoothstep(834.0, 856.0, p.y)));
+				float y = 780.0 + (p.y - 752.0) / zoom;
+				if (p.y < 668.0) {
+					y = mix(620.0, 780.0 + (668.0 - 752.0) / zoom, clamp((p.y - 620.0) / 48.0, 0.0, 1.0));
+				} else if (p.y > 840.0) {
+					y = mix(780.0 + (840.0 - 752.0) / zoom, 856.0, clamp((p.y - 840.0) / 16.0, 0.0, 1.0));
+				}
+				float inside = 1.0 - smoothstep(184.0, 237.0, side);
+				if (p.y > 620.0 && p.y < 856.0 && side < 237.0) {
+					COLOR = texture(TEXTURE, vec2(x, mix(p.y, y, inside)) * TEXTURE_PIXEL_SIZE) * tint;
+				}
+			}"""
+		hero_name_frame_material = ShaderMaterial.new()
+		hero_name_frame_material.shader = shader
+		hero_name_frame_material.set_shader_parameter("zoom", Data.UI_HERO_NAME_SCALE)
+	frame.material = hero_name_frame_material
+	var scale_by := card.size / frame.texture.get_size()
+	var ribbon := Data.UI_HERO_NAME_RIBBON
+	frame.set_meta("hero_name_ribbon", Rect2(ribbon.position * scale_by, ribbon.size * scale_by))
+	return frame
 
 
 func make_menu_hero(index: int, id: String) -> Control:
@@ -3173,11 +3222,11 @@ func make_menu_hero(index: int, id: String) -> Control:
 	menu_card_host.add_child(layer)
 	var hero: Dictionary = Data.CHARACTERS[index]
 	var card := MENU_CARD_RECT
-	var area := hero_card_area(card)
+	var framed := market_texture("lottery_frame") != null
+	var area := hero_card_area(card, framed)
 	var art := market_art(layer, "HeroArt", hero_card_texture(hero.id), area)
 	if art.texture == null:
 		market_label(layer, hero.emoji, area, 150)
-	var framed := market_texture("lottery_frame") != null
 	var badge := Rect2(189, 176, 112, 76)
 	var number := market_number(layer, str(index + 1), frame_badge(card, badge) if framed else badge, 50,
 		MARKET_INK if framed else MARKET_CREAM)
@@ -3266,7 +3315,7 @@ func show_menu() -> void:
 		menu_card_back = make_menu_hero(posmod(menu_card_index - 1, Data.CHARACTERS.size()), "MenuHeroOutgoing")
 	menu_card_front = make_menu_hero(menu_card_index, "MenuHero")
 	refresh_menu_fade()
-	market_art(page, "LoteriaFrame", market_texture("lottery_frame"), MENU_CARD_RECT).z_index = 1
+	hero_name_frame(page, "LoteriaFrame", MENU_CARD_RECT).z_index = 1
 	var title := market_art(page, "TitlePlaque", market_texture("title_plaque"), Rect2(910, 121, 900, 312))
 	if title.texture == null:
 		market_label(page, "BROCHACHO", Rect2(title.position, title.size), 118, MARKET_GOLD, true)
@@ -3555,6 +3604,7 @@ class CurvedRibbonTitle extends Control:
 	var glyphs: Array[Dictionary] = []
 	var caption := ""
 	var half_width: float
+	var ink_area := Rect2()
 	var glyph_width_scale := 1.0
 	var fill: Color
 	var outline_color: Color
@@ -3568,29 +3618,101 @@ class CurvedRibbonTitle extends Control:
 		outline = label.get_theme_constant("outline_size")
 		outline_color = label.get_theme_color("font_outline_color") if readable else MARKET_INK
 		var scale_by := area.size / texture_size
-		points = ceili(100 * scale_by.x) if readable else label.get_theme_font_size("font_size")
+		position = area.position - label.position
+		size = area.size
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name = "CurvedTitle"
+		var codes := caption.to_utf32_buffer().to_int32_array()
+		if readable:
+			var cream := Data.UI_HERO_NAME_FACE
+			ink_area = Rect2(cream.position * scale_by, cream.size * scale_by)
+			half_width = ink_area.size.x * 0.5
+			fit_hero_name(codes, scale_by)
+			return
+		points = label.get_theme_font_size("font_size")
 		half_width = safe_radius * scale_by.x
 		var radius := source_radius * scale_by.x
 		var sag := source_sag * scale_by.y
-		var codes := label.text.to_utf32_buffer().to_int32_array()
 		var width := 0.0
 		var ink := Vector2.ZERO
 		while true:
-			width = 0.0
-			for code in codes:
-				width += font.get_char_size(code, points).x
+			width = text_advance(codes)
 			# Extra room for italic overhang and the rotated outline.
 			var width_limit := half_width - outline - points * 0.17
-			if readable:
-				width_limit = half_width * 0.80
-			glyph_width_scale = 1.0 if readable else minf(1.0, width_limit / maxf(1.0, width * 0.5))
-			var width_fits := width * 0.5 <= width_limit if readable else glyph_width_scale >= 1.0
-			if width_fits or points == 1:
+			glyph_width_scale = minf(1.0, width_limit / maxf(1.0, width * 0.5))
+			if glyph_width_scale >= 1.0 or points == 1:
 				ink = ink_height(codes)
 				if ink.y - ink.x + outline <= ink_height_limit * scale_by.y or points == 1:
 					break
 			points -= 1
 		var baseline := center * scale_by.y - (ink.x + ink.y) * 0.5
+		append_line(codes, width, baseline, radius, sag, false, 0)
+
+	func fit_hero_name(codes: PackedInt32Array, scale_by: Vector2) -> void:
+		var target := roundi(Data.UI_HERO_NAME_SHORT_POINTS * scale_by.x)
+		var minimum := roundi(target * (22.0 if caption == "El Taco al Pastor" else 24.0) / 30.0)
+		var radius := Data.UI_CARD_SCROLL_RADIUS * Data.UI_HERO_NAME_SCALE * scale_by.x
+		var sag := -6.0 * scale_by.y
+		for candidate in range(target, 0, -1):
+			points = candidate
+			glyphs.clear()
+			append_line(codes, text_advance(codes), 0.0, radius, sag, true, 0)
+			var offset := ink_area.get_center().y - line_ink_bounds().get_center().y
+			for glyph in glyphs:
+				glyph.at.y += offset
+			if ink_area.encloses(line_ink_bounds()):
+				break
+		if points < minimum:
+			var single := glyphs.duplicate()
+			if not fit_two_lines(scale_by.y, target, radius, sag):
+				glyphs.assign(single)
+
+	func text_advance(codes: PackedInt32Array) -> float:
+		var width := 0.0
+		for code in codes:
+			width += font.get_char_size(code, points).x
+		return width
+
+	func fit_two_lines(scale_y: float, short_points: int, radius: float, sag: float) -> bool:
+		var splits: Array[Array] = []
+		for i in range(1, caption.length() - 1):
+			if caption[i] == " ":
+				splits.append([caption.left(i).to_utf32_buffer().to_int32_array(),
+					caption.substr(i + 1).to_utf32_buffer().to_int32_array()])
+		var single_points := points
+		var gap := Data.UI_HERO_NAME_LINE_GAP * scale_y
+		for candidate in range(short_points, single_points, -1):
+			points = candidate
+			var best_width := INF
+			var best: Array[Dictionary] = []
+			for split in splits:
+				var first_width := text_advance(split[0])
+				var second_width := text_advance(split[1])
+				var widest := maxf(first_width, second_width)
+				if widest >= best_width:
+					continue
+				glyphs.clear()
+				append_line(split[0], first_width, 0.0, radius, sag, true, 0)
+				append_line(split[1], second_width, 0.0, radius, sag, true, 1)
+				var first := line_ink_bounds(0)
+				var second := line_ink_bounds(1)
+				var height := first.size.y + gap + second.size.y
+				var top := ink_area.get_center().y - height * 0.5
+				var offsets := Vector2(top - first.position.y, top + first.size.y + gap - second.position.y)
+				for glyph in glyphs:
+					glyph.at.y += offsets[glyph.line]
+				if ink_area.encloses(line_ink_bounds()):
+					best.assign(glyphs)
+					best_width = widest
+			if not best.is_empty():
+				glyphs = best
+				return true
+		glyphs.clear()
+		points = single_points
+		return false
+
+	func append_line(codes: PackedInt32Array, width: float, baseline: float, radius: float,
+			sag: float, readable: bool, line: int) -> void:
 		var x := -width * 0.5 * glyph_width_scale
 		for code in codes:
 			var half_advance := font.get_char_size(code, points).x * 0.5
@@ -3599,12 +3721,8 @@ class CurvedRibbonTitle extends Control:
 			if readable:
 				angle = clampf(angle, -PI / 30, PI / 30)
 			glyphs.append({"code": code, "at": Vector2(u, baseline + sag * pow(u / radius, 2)),
-				"angle": angle, "advance": half_advance})
+				"angle": angle, "advance": half_advance, "line": line})
 			x += 2.0 * half_advance * glyph_width_scale
-		position = area.position - label.position
-		size = area.size
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		name = "CurvedTitle"
 
 	# Unlike line metrics, the ink bounds include the raised accents in CRÉDITOS and CÓMO.
 	func ink_height(codes: PackedInt32Array) -> Vector2:
@@ -3621,22 +3739,29 @@ class CurvedRibbonTitle extends Control:
 			bottom = maxf(bottom, y + server.font_get_glyph_size(rid, key, glyph).y)
 		return Vector2(top, bottom)
 
-	func text_overflow_bounds() -> Array:
+	func line_ink_bounds(line := -1) -> Rect2:
 		var server := TextServerManager.get_primary_interface()
 		var rid := font.get_rids()[0]
 		var extents := Rect2()
+		var key := Vector2i(points, 0)
 		for glyph in glyphs:
+			if line != -1 and glyph.line != line:
+				continue
 			var index := server.font_get_glyph_index(rid, points, glyph.code, 0)
-			var key := Vector2i(points, 0)
+			server.font_render_glyph(rid, key, index)
 			var origin := Vector2(-glyph.advance, 0) + server.font_get_glyph_offset(rid, key, index)
 			var ink := Rect2(origin, server.font_get_glyph_size(rid, key, index))
 			if not ink.has_area():
 				continue
 			var transform := Transform2D(glyph.angle, Vector2(glyph_width_scale, 1.0), 0.0,
 				Vector2(size.x * 0.5, 0) + glyph.at)
-			var bounds: Rect2 = transform * ink.grow(outline * 0.5)
+			var bounds: Rect2 = transform * ink.grow(outline if ink_area.has_area() else outline * 0.5)
 			extents = extents.merge(bounds) if extents.has_area() else bounds
-		return [extents, Rect2(size.x / 2 - half_width, 0, half_width * 2, size.y), caption]
+		return extents
+
+	func text_overflow_bounds() -> Array:
+		var safe := ink_area if ink_area.has_area() else Rect2(size.x / 2 - half_width, 0, half_width * 2, size.y)
+		return [line_ink_bounds(), safe, caption, ink_area.has_area()]
 
 	func _draw() -> void:
 		for draw_outline in [true, false]:
@@ -3714,11 +3839,9 @@ func curve_card_title(label: Label, frame: Rect2, readable := false) -> void:
 	if texture == null:
 		return
 	var curve := CurvedRibbonTitle.new()
-	var center := Data.UI_CARD_SCROLL_CENTER - 4.0 if readable else Data.UI_CARD_SCROLL_CENTER
-	var sag := Data.UI_CARD_SCROLL_SAG * (0.5 if readable else 1.0)
-	curve.fit(label, frame, texture.get_size(), center,
-		Data.UI_CARD_SCROLL_RADIUS, sag, Data.UI_CARD_SCROLL_RADIUS,
-		Data.UI_HERO_NAME_INK_HEIGHT if readable else Data.UI_CARD_SCROLL_INK_HEIGHT, readable)
+	curve.fit(label, frame, texture.get_size(), Data.UI_CARD_SCROLL_CENTER,
+		Data.UI_CARD_SCROLL_RADIUS, Data.UI_CARD_SCROLL_SAG, Data.UI_CARD_SCROLL_RADIUS,
+		Data.UI_CARD_SCROLL_INK_HEIGHT, readable)
 	attach_curved_title(label, curve, readable)
 
 
@@ -4171,8 +4294,9 @@ func show_market_character_select() -> void:
 		var tile := selection_card(grid, id, extent, choose_character.bind(c, grid, preview, next))
 		var face := tile.get_node("Face") as Control
 		market_place(face, make_panel(), Rect2(10, 8, 288, 405))
-		market_art(face, "Portrait", hero_card_texture(id), hero_card_area(Rect2(Vector2.ZERO, extent)))
-		market_art(face, "Loteria", market_texture("lottery_frame"), Rect2(Vector2.ZERO, extent)).stretch_mode = TextureRect.STRETCH_SCALE
+		var card := Rect2(Vector2.ZERO, extent)
+		market_art(face, "Portrait", hero_card_texture(id), hero_card_area(card, market_texture("lottery_frame") != null))
+		hero_name_frame(face, "Loteria", card)
 		var badge := Rect2(14, 12, 57, 55)
 		if market_texture("lottery_frame") != null:
 			badge = frame_badge(Rect2(Vector2.ZERO, extent), badge)

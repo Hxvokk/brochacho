@@ -4,7 +4,7 @@ const OverflowFixtures = preload("res://tests/smoke.gd")
 var failures := 0
 # Windowed: godot --path . --script res://tests/shot.gd
 # --results captures defeat and victory at 720p, 1080p and 2240×1260; checks badge and ribbon ink.
-# --selector captures and audits the character ribbons at 720p, 1080p and 1260p and the menu at 1080p.
+# --selector audits character ribbons at 720p, 1080p and 1260p, and the menu hero at 720p/1080p.
 # Add --before to save the 1080p comparison under separate baseline filenames.
 # --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
@@ -89,15 +89,27 @@ func _initialize() -> void:
 		for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
 			root.size = target
 			m.show_character_select()
+			if target.y == 1080 and "--before" not in args:
+				var grid: Node = m.screen_ui.find_child("CharacterGrid", true, false)
+				for hero in Data.CHARACTERS:
+					var title := grid.get_node("%s/Face/HeroTitle/CurvedTitle" % hero.id)
+					print("Selector name size: %s = %d px" % [hero.card_title, title.points])
 			if target.y == 1080:
 				await snap_audited_page(m, "selectorbefore" if "--before" in args else "selectorafter", target)
 				if "--before" not in args:
 					await snap("ui_character_select_1080", target)
 				m.menu_card_index = 0
 				m.show_menu()
+				if "--before" not in args:
+					var title: Node = m.screen_ui.find_child("MenuHero", true, false).get_node("HeroTitle/CurvedTitle")
+					print("Menu name size: %s = %d px" % [title.caption, title.points])
 				await snap_audited_page(m, "menubefore" if "--before" in args else "menuafter", target)
 			elif "--before" not in args:
 				await snap_frontend_page(m, "ui_character_select", target)
+				if target.y == 720:
+					m.menu_card_index = 0
+					m.show_menu()
+					await snap_audited_page(m, "menusmall", target)
 	elif "--overflow" in args:
 		await snap_overflow(m)
 	elif "--picante" in args:

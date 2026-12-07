@@ -27,8 +27,12 @@ const UI_CARD_SCROLL_SAG := -15.0
 const UI_CARD_SCROLL_RADIUS := 140.0
 const UI_CARD_SCROLL_INK_HEIGHT := 40.0
 const UI_CARD_ART_GAP := 0.002
-# Mixed-case hero names can use more of the cream ribbon height without compressing glyphs.
-const UI_HERO_NAME_INK_HEIGHT := 61.0
+# Enlarged selector/menu scroll layout in lottery_frame.png source pixels.
+const UI_HERO_NAME_RIBBON := Rect2(50, 667, 468, 181)
+const UI_HERO_NAME_FACE := Rect2(80, 753, 408, 69)
+const UI_HERO_NAME_SCALE := 1.30
+const UI_HERO_NAME_SHORT_POINTS := 30.0 * 568.0 / 308.0
+const UI_HERO_NAME_LINE_GAP := 2.0
 
 # Soft merge by proximity; the hard cap folds new loot into the nearest token.
 const DROP_MERGE_START := 40

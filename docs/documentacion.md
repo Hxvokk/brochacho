@@ -31,7 +31,7 @@
 
 **Personajes jugables (5)**
 
-Las cintas de selección y de la carta del menú usan Nunito negrita en mayúsculas y minúsculas, con tinta oscura, un contorno claro fino y una curva suave. El texto ocupa aproximadamente el 80 % de la zona útil sin comprimir las letras: El Taco al Pastor, El Burrito, El Churro, El Elote y La Quesadilla. La vista previa y las pantallas de resultado comparten los títulos, pero mantienen su tipografía; se conservan los nombres descriptivos en los datos. `tests/shot.gd -- --selector` captura y audita la selección a 720p, 1080p y 1260p y la carta del menú a 1080p. Añade `--before` al capturar la versión de referencia a 1080p para guardar las imágenes de comparación sin sobrescribir las actuales.
+Las cintas de selección y de la carta del menú tienen una cara de pergamino más grande y elevada, separada de los pies del personaje y del borde inferior. Los cinco nombres, incluidos «El Taco al Pastor» y «La Quesadilla», caben en una sola línea en Nunito negrita, con tinta oscura, un contorno crema fino y una curva suave. El ajuste mide los límites de los glifos girados para mantenerlos íntegramente dentro del pergamino. La vista previa y las pantallas de resultado conservan su tipografía. `tests/shot.gd -- --selector` captura y audita la selección a 720p, 1080p y 1260p y la carta del menú a 720p y 1080p. Añade `--before` para guardar las capturas de comparación de 1080p por separado.
 
 | Personaje | Característica | Arma preseleccionada |
 |---|---|---|
