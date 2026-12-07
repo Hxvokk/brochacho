@@ -1931,31 +1931,67 @@ func update_shockwaves(dt: float) -> void:
 
 func looter_velocity(e: Dictionary, to_player: Vector2, bounds: Rect2, dt: float) -> Vector2:
 	var t: Dictionary = e["t"]
+	if to_player.length() > t["flee_range"]:
+		e.erase("flee_heading")
+		return Vector2.from_angle(e["ph"] + 0.9 * e["age"]) * float(t["wander_speed"])
+	return flee_heading(e, to_player, bounds, dt) * float(t["speed"]) * flee_boost(to_player.length())
+
+
+func flee_boost(distance: float) -> float:
+	return Data.FLEE_PANIC_BOOST if distance < Data.FLEE_PANIC_RADIUS else 1.0
+
+
+# Cached once; flee_heading scores these plus the exact escape and its two tangents.
+var flee_dirs := PackedVector2Array()
+
+
+# Wall-aware flee direction shared by the looter and the spitter. Each candidate is scored by the
+# distance it gains from the player (passing close to the player costs), the wall clearance at its
+# probe point (squared per wall, extra in corners), and, near walls, by the open side of the arena and
+# tangential escapes around the player. The stored heading turns toward the winner at a bounded rate.
+func flee_heading(e: Dictionary, to_player: Vector2, bounds: Rect2, dt: float) -> Vector2:
+	if flee_dirs.is_empty():
+		for i in Data.FLEE_SAMPLES:
+			flee_dirs.append(Vector2.from_angle(TAU * i / Data.FLEE_SAMPLES))
 	var at: Vector2 = e["pos"]
-	var fleeing: bool = to_player.length() <= t["flee_range"]
-	var away := -to_player.normalized() if not to_player.is_zero_approx() else Vector2.RIGHT
-	var velocity := away * float(t["speed"]) if fleeing else (
-		Vector2.from_angle(e["ph"] + 0.9 * e["age"]) * float(t["wander_speed"]))
-	var wanted := at + velocity * dt
-	var clamped := wanted.clamp(bounds.position, bounds.end)
-	if fleeing and dt > 0.0:
-		var blocked := wanted - clamped
-		var tangent: Vector2 = e.get("wall_tangent", Vector2.ZERO)
-		if not tangent.is_zero_approx() and not is_zero_approx(blocked.cross(tangent)):
-			var slide := (at + tangent * velocity.length() * dt).clamp(bounds.position, bounds.end)
-			if not slide.is_equal_approx(at):
-				return tangent * velocity.length()
-		e.erase("wall_tangent")
-		if clamped.is_equal_approx(at) and not blocked.is_zero_approx():
-			# With no forward progress, commit to a tangent instead of bouncing at the corner.
-			var axis := Vector2.DOWN if absf(blocked.x) >= absf(blocked.y) else Vector2.RIGHT
-			var along := (bounds.get_center() - at).dot(axis)
-			tangent = axis * (-1.0 if along < 0.0 else 1.0)
-			e["wall_tangent"] = tangent
-			return tangent * velocity.length()
+	var player := at + to_player
+	var distance := to_player.length()
+	var away := -to_player / distance if distance > 0.001 else Vector2.RIGHT
+	var heading: Vector2 = e.get("flee_heading", Vector2.ZERO)
+	var margin := Data.FLEE_WALL_MARGIN
+	var probe := Data.FLEE_PROBE
+	var room_x := minf(at.x - bounds.position.x, bounds.end.x - at.x)
+	var room_y := minf(at.y - bounds.position.y, bounds.end.y - at.y)
+	# 0 in the open, 1 against a wall.
+	var pressure := clampf(1.0 - minf(room_x, room_y) / (2.0 * margin), 0.0, 1.0)
+	var open := bounds.get_center() - at
+	open = open / open.length() if open.length() > 1.0 else Vector2.ZERO
+	var best := away
+	var best_score := -INF
+	for i in Data.FLEE_SAMPLES + 3:
+		var d := away
+		if i < Data.FLEE_SAMPLES:
+			d = flee_dirs[i]
+		elif i > Data.FLEE_SAMPLES:
+			d = away.orthogonal() * (1.0 if i == Data.FLEE_SAMPLES + 1 else -1.0)
+		var q := at + d * probe
+		var closest := Geometry2D.get_closest_point_to_segment(player, at, q).distance_to(player)
+		var score := (q.distance_to(player) - distance - 2.0 * (distance - closest)) / probe
+		var wall_x := maxf(0.0, 1.0 - minf(q.x - bounds.position.x, bounds.end.x - q.x) / margin)
+		var wall_y := maxf(0.0, 1.0 - minf(q.y - bounds.position.y, bounds.end.y - q.y) / margin)
+		score -= 1.6 * (wall_x * wall_x + wall_y * wall_y) + 2.0 * wall_x * wall_y
+		score += pressure * (0.6 * d.dot(open) + 0.4 * (1.0 - absf(d.dot(away))))
+		score += 0.25 * d.dot(heading)
+		if score > best_score:
+			best_score = score
+			best = d
+	if heading.is_zero_approx():
+		heading = best
 	else:
-		e.erase("wall_tangent")
-	return velocity
+		var limit := Data.FLEE_TURN_RATE * maxf(0.0, dt)
+		heading = heading.rotated(clampf(heading.angle_to(best), -limit, limit))
+	e["flee_heading"] = heading
+	return heading
 
 
 func charger_bounds(e: Dictionary) -> Rect2:
@@ -2023,7 +2059,8 @@ func update_charger(e: Dictionary, dt: float, move_ratio: float) -> void:
 	e["charge_cd"] = maxf(0.0, cooldown)
 
 
-func spitter_travel(e: Dictionary, to: Vector2, moving_time: float, travel: float) -> Vector2:
+func spitter_travel(e: Dictionary, to: Vector2, moving_time: float, travel: float,
+		bounds := Rect2(Data.ARENA_RECT.position, Data.ARENA_RECT.size - Vector2.ONE)) -> Vector2:
 	var t: Dictionary = e["t"]
 	var distance := to.length()
 	var direction := Vector2.RIGHT if to.is_zero_approx() else to.normalized()
@@ -2066,6 +2103,13 @@ func spitter_travel(e: Dictionary, to: Vector2, moving_time: float, travel: floa
 	e["spit_windup"] = windup
 	if windup > 0.0 and approach > travel:
 		return Vector2.ZERO
+	# A chased spitter flees with the shared steering, still shooting, until the player drops back.
+	var fleeing: bool = distance < t["flee_near"] or (e.get("spit_fleeing", false) and distance <= t["flee_release"])
+	e["spit_fleeing"] = fleeing
+	if fleeing:
+		var heading := flee_heading(e, to, bounds, moving_time)
+		return heading * minf(travel * flee_boost(distance), maxf(0.0, t["shot_near"] - distance))
+	e.erase("flee_heading")
 	var retreat := maxf(0.0, t["shot_near"] - distance)
 	return direction * (minf(approach, travel) - minf(retreat, travel))
 
@@ -2188,7 +2232,7 @@ func step(dt: float, dir: Vector2) -> void:
 				travel = minf(travel, t["near"] - distance)
 			else:
 				travel = minf(travel, maxf(0.0, distance - t["far"]))
-		var movement := spitter_travel(e, to, moving_time, travel) if e["type"] == "spitter" else direction * travel
+		var movement := spitter_travel(e, to, moving_time, travel, enemy_bounds) if e["type"] == "spitter" else direction * travel
 		e["pos"] += movement + e["kb"] * moving_time
 		e["pos"] = e["pos"].clamp(enemy_bounds.position, enemy_bounds.end)
 		e["kb"] *= kb_retention
@@ -3448,19 +3492,47 @@ func select_options_tab(tab: String) -> void:
 	refresh_binding_caps()
 
 
-func build_binding_table(parent: Control) -> void:
+const BINDING_ROW_HEIGHT := 58
+const BINDING_TABLE_TOP := 62
+
+
+# Rows scroll under a fixed header; the themed bar only appears when the actions overflow.
+func build_binding_table(parent: Control, captions: Dictionary = CONTROL_CAPTIONS) -> ScrollContainer:
 	var header := Rect2(836, 0, 420, 58)
 	market_place(parent, make_panel("button_normal"), header)
 	market_label(parent, "JUGADOR 1", header, 33, MARKET_CREAM, true)
+	var scroll := ScrollContainer.new()
+	scroll.name = "BindingScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.follow_focus = true
+	market_scrollbar(scroll.get_v_scroll_bar())
+	market_place(parent, scroll, Rect2(0, BINDING_TABLE_TOP, parent.size.x, parent.size.y - BINDING_TABLE_TOP))
+	var rows := Control.new()
+	rows.name = "BindingRows"
+	rows.mouse_filter = Control.MOUSE_FILTER_PASS
+	rows.custom_minimum_size.y = captions.size() * BINDING_ROW_HEIGHT
+	scroll.add_child(rows)
 	var i := 0
-	for action in CONTROL_CAPTIONS:
-		var y := 65 + i * 72
-		frontend_line(parent, Vector2(29, y - 2), Vector2(1354, 2))
-		market_field_label(parent, CONTROL_CAPTIONS[action], Rect2(29, y, 740, 66))
+	for action in captions:
+		var y := i * BINDING_ROW_HEIGHT
+		frontend_line(rows, Vector2(29, y + 1), Vector2(1354, 2))
+		market_field_label(rows, captions[action], Rect2(29, y + 4, 740, 52), 34)
 		var key := make_button("Key_" + String(action), "", listen_for_binding.bind(action))
-		key.accessibility_name = CONTROL_CAPTIONS[action]
-		market_place(parent, key, Rect2(956, y + 4, 180, 56))
+		key.accessibility_name = captions[action]
+		market_place(rows, key, Rect2(956, y + 7, 180, 46))
 		i += 1
+	return scroll
+
+
+func market_scrollbar(bar: ScrollBar) -> void:
+	bar.custom_minimum_size.x = 16
+	var track := market_flat(Color(MARKET_INK, 0.16), Color(MARKET_INK, 0.35), 1)
+	bar.add_theme_stylebox_override("scroll", track)
+	bar.add_theme_stylebox_override("scroll_focus", track)
+	for pair in [["grabber", MARKET_TEAL], ["grabber_highlight", MARKET_TEAL.lightened(0.18)],
+			["grabber_pressed", MARKET_GOLD.darkened(0.15)]]:
+		bar.add_theme_stylebox_override(pair[0], market_flat(pair[1], MARKET_GOLD, 2))
 
 
 func listen_for_binding(action: StringName) -> void:

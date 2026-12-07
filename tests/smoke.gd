@@ -1,6 +1,7 @@
 extends SceneTree
 # Headless smoke test: godot --headless --path . --script res://tests/smoke.gd
 const Data = preload("res://scripts/data.gd")
+const FleeSim = preload("res://tests/flee_sim.gd")
 var fails := 0
 var checks := 0
 
@@ -651,6 +652,52 @@ func test_t26(m) -> void:
 	check(test_summoner(m), "T26 summoner holds its band and warns before spawning scaled, capped, independent summons")
 
 
+# Chased looters and spitters steer away from walls instead of pinning themselves to the border.
+func test_flee_steering(m) -> void:
+	var turn_limit := Data.FLEE_TURN_RATE * FleeSim.DT + 0.0001
+	for type in ["looter", "spitter"]:
+		for start in FleeSim.STARTS:
+			var r := FleeSim.chase(m, type, start[1], start[2])
+			check(r["time"] >= 29.99 and r["border"] < 0.30 and r["stuck"] <= 1.0 and r["turn"] <= turn_limit,
+				"chased %s from the %s spends %.1f%% of 30 s within 60 px of a wall (<30%%), longest stop %.2f s, max turn %.3f rad/frame"
+				% [type, start[0], 100.0 * r["border"], r["stuck"], r["turn"]])
+	var slow := FleeSim.chase(m, "looter", Vector2(1000, 40), Vector2(1000, 250), 30.0, -0.45)
+	check(slow["border"] < 0.30 and slow["stuck"] <= 1.0, "a slower chaser does not pin the looter to the wall either (%.1f%%)" % [100.0 * slow["border"]])
+	var exits := []
+	for corner in [Vector2(0, 0), Vector2(1999, 0), Vector2(0, 1499), Vector2(1999, 1499)]:
+		exits.append(FleeSim.corner_exit(m, "looter", corner))
+	check(exits.all(func(seconds): return seconds <= 1.5), "cornered looter with the player 150 px away leaves each corner within 1.5 s: %s" % [exits])
+	var spit_exit := FleeSim.corner_exit(m, "spitter", Vector2(0, 0), 3.0)
+	check(spit_exit <= 2.0, "cornered spitter escapes the corner within 2 s (%.2f s)" % spit_exit)
+	var period: float = Data.ENEMIES["spitter"]["shot_period"]
+	for start in FleeSim.STARTS:
+		var s := FleeSim.spitter_chase(m, start[1], start[2])
+		check(s["fled"] and s["shots"] >= 10 and s["gap"] <= period + 1.0,
+			"fleeing spitter from the %s keeps firing: %d globs, longest wait in range %.2f s" % [start[0], s["shots"], s["gap"]])
+	var t: Dictionary = Data.ENEMIES["spitter"]
+	check(is_equal_approx(t["flee_near"], 260.0) and is_equal_approx(t["flee_release"], 330.0) and t["flee_release"] < t["shot_near"],
+		"spitter flees below 260 px and resumes kiting beyond 330 px")
+	var center := FleeSim.CENTER
+	var e := FleeSim.place(m, "spitter", center + Vector2(200, 0), center)
+	m.step(0.02, Vector2.ZERO)
+	var hysteresis: bool = e.get("spit_fleeing", false)
+	e["pos"] = center + Vector2(300, 0)
+	m.step(0.02, Vector2.ZERO)
+	hysteresis = hysteresis and e.get("spit_fleeing", false)
+	e["pos"] = center + Vector2(300, 0)
+	e["spit_fleeing"] = false
+	m.step(0.02, Vector2.ZERO)
+	hysteresis = hysteresis and not e.get("spit_fleeing", false) and not e.has("flee_heading")
+	e["pos"] = center + Vector2(200, 0)
+	for i in 150:
+		m.step(0.02, Vector2.ZERO)
+	hysteresis = hysteresis and not e.get("spit_fleeing", true) and is_equal_approx(e["pos"].distance_to(center), 380.0)
+	check(hysteresis, "spitter flee has hysteresis and settles back at the 380 px kiting limit")
+	var cost := FleeSim.steering_cost(m)
+	check(m.flee_dirs.size() == Data.FLEE_SAMPLES and cost < 60.0,
+		"flee steering samples %d cached directions at %.1f us per enemy per frame" % [m.flee_dirs.size(), cost])
+
+
 func test_looter(m) -> bool:
 	if not Data.ENEMIES.has("looter"):
 		return false
@@ -1050,6 +1097,7 @@ func _initialize() -> void:
 	test_entity_contact(m)
 	await test_media(m)
 	await test_a2_options(m)
+	await test_binding_table_fit(m)
 	test_a2_music(m)
 	await test_screen_audio(m)
 	test_director_balance(m)
@@ -1239,6 +1287,7 @@ func _initialize() -> void:
 	test_weapon_audio(m)
 	test_playtest_combat(m)
 	test_reference_roles(m)
+	test_flee_steering(m)
 	await test_round_playtest(m)
 	# Reseeds the global RNG per trial, so it runs last.
 	test_spitter_engagement(m)
@@ -3953,6 +4002,73 @@ func write_png(path: String, size: int, color: Color) -> bool:
 	var image := Image.create_empty(size, size, false, Image.FORMAT_RGB8)
 	image.fill(color)
 	return image.save_png(path) == OK
+
+
+# Controls rows stay inside the parchment at every size; extra actions scroll instead of clipping.
+func test_binding_table_fit(m) -> void:
+	var original_size := root.size
+	var failures := []
+	var hidden_bar := true
+	for target in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2240, 1260)]:
+		root.size = target
+		m.show_options()
+		m.select_options_tab("controls")
+		await process_frame
+		await process_frame
+		var content := m.ui.find_child("TabControlsContent", true, false) as Control
+		var scroll := content.find_child("BindingScroll", true, false) as ScrollContainer
+		var inner: Rect2 = content.get_parent().get_node("Parchment").get_global_rect()
+		var view := scroll.get_global_rect()
+		var keys: Array[Node] = content.find_children("Key_*", "Button", true, false)
+		var labels: Array[Node] = scroll.find_children("*", "Label", true, false)
+		if keys.size() != 6 or labels.size() != 6 or not inner.grow(0.5).encloses(view):
+			failures.append("%s: %d keys %d labels" % [target, keys.size(), labels.size()])
+		for node: Control in keys + labels:
+			var rect := node.get_global_rect()
+			if not view.grow(0.5).encloses(rect) or not inner.grow(0.5).encloses(rect):
+				failures.append("%s %s %s" % [target, node.name, rect])
+		var rows := scroll.get_node("BindingRows") as Control
+		if rows.size.y > 6 * m.BINDING_ROW_HEIGHT + 0.5 or absf(m.BINDING_ROW_HEIGHT - 58) > 0.1:
+			failures.append("%s rows %s" % [target, rows.size])
+		hidden_bar = hidden_bar and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO 			and not scroll.get_v_scroll_bar().visible
+	check(failures.is_empty(), "all six 58 px control rows sit inside the parchment at 720/1080/1260 %s" % [failures])
+	check(hidden_bar, "binding scroll bar stays hidden while every action fits")
+	root.size = Vector2i(1920, 1080)
+	m.show_options()
+	m.select_options_tab("controls")
+	var content := m.ui.find_child("TabControlsContent", true, false) as Control
+	var host := Control.new()
+	host.name = "OverflowBindings"
+	content.add_child(host)
+	host.size = content.size
+	var captions := {}
+	for i in 14:
+		captions[StringName("extra_%d" % i)] = "Acción extra %d" % i
+	var forced: ScrollContainer = m.build_binding_table(host, captions)
+	await process_frame
+	await process_frame
+	var bar := forced.get_v_scroll_bar()
+	var overflow := bar.visible and bar.max_value > bar.page + 1.0 and forced.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = forced.get_global_rect().get_center()
+	wheel.global_position = wheel.position
+	root.push_input(wheel)
+	await process_frame
+	var wheeled := forced.scroll_vertical > 0
+	var last := host.find_child("Key_extra_13", true, false) as Button
+	last.grab_focus()
+	await process_frame
+	await process_frame
+	var shown := forced.get_global_rect().grow(0.5).encloses(last.get_global_rect()) and last.has_focus()
+	var styled := bar.get_theme_stylebox("grabber") is StyleBoxFlat and bar.get_theme_stylebox("scroll") is StyleBoxFlat
+	check(overflow and wheeled and shown and styled,
+		"forced extra actions overflow into a themed scroll (bar %s, wheel %s, focus follows %s, themed %s)" % [overflow, wheeled, shown, styled])
+	host.queue_free()
+	m.show_menu()
+	root.size = original_size
+	await process_frame
 
 
 func test_a2_options(m) -> void:

@@ -9,6 +9,7 @@ var failures := 0
 # --overflow captures stress layouts for menu, weapon selection, shop, upgrades and pause.
 # --picante captures only the difficulty screen at both sizes, plus a Picante 3 HUD.
 # --frontend captures and audits the nine T29 screens at 720p and 1080p.
+# --controls captures and audits only Options > Controles at 720p and 1080p (1260p audited, plus a forced-scroll shot).
 # --t29-polish refreshes the pause, shared shop stats and kill detail captures.
 # --ui captures menu, options, help, pause and the three selection screens at both sizes.
 # --ornate-actions captures the menu, mode selection and pause at 720p, 1080p and 1260p.
@@ -63,7 +64,7 @@ func _initialize() -> void:
 	m.save_best = false
 	if "--frontend" in args or "--ornate-actions" in args or "--t29-polish" in args or "--hud-options" in args \
 			or "--weapon-classes" in args or "--playtest-ui" in args or "--density" in args \
-			or "--gameplay-options" in args or "--new-enemies" in args or "--selector" in args:
+			or "--gameplay-options" in args or "--new-enemies" in args or "--selector" in args or "--controls" in args:
 		m.stats.path = ""
 		m.bindings.path = ""
 		m.settings_path = ""
@@ -75,6 +76,8 @@ func _initialize() -> void:
 	await process_frame
 	if "--frontend" in args:
 		await snap_frontend(m)
+	elif "--controls" in args:
+		await snap_controls(m)
 	elif "--ornate-actions" in args:
 		await snap_ornate_actions(m)
 	elif "--t29-polish" in args:
@@ -416,6 +419,45 @@ func snap_frontend(m, details_only := false) -> void:
 			if tab == "controls":
 				m.ui.find_child("Key_pause", true, false).pressed.emit()
 			await snap_frontend_page(m, "options_" + tab, target)
+
+
+func snap_controls(m) -> void:
+	m.set_process(false)
+	for target in [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(2240, 1260)]:
+		root.size = target
+		m.show_options()
+		m.ui.find_child("TabControls", true, false).pressed.emit()
+		m.ui.find_child("Key_pause", true, false).pressed.emit()
+		if target.y == 1260:
+			await process_frame
+			await process_frame
+			var offenders := OverflowFixtures.text_overflows(m.screen_ui)
+			if not offenders.is_empty():
+				failures += 1
+				push_error("Text overflow options_controls at 1260: %s" % "; ".join(offenders))
+			else:
+				print("PASS overflow options_controls at 1260")
+			continue
+		await snap_frontend_page(m, "options_controls", target)
+	# Stress: twelve extra actions force the themed scroll bar.
+	root.size = Vector2i(1920, 1080)
+	m.show_options()
+	m.ui.find_child("TabControls", true, false).pressed.emit()
+	var content := m.ui.find_child("TabControlsContent", true, false) as Control
+	content.get_node("BindingScroll").free()
+	var captions: Dictionary = m.CONTROL_CAPTIONS.duplicate()
+	for i in 12:
+		captions[StringName("extra_%d" % i)] = "Acción extra %d" % (i + 1)
+	m.build_binding_table(content, captions)
+	m.refresh_binding_caps()
+	for i in 12:
+		var cap := content.find_child("Key_extra_%d" % i, true, false) as Button
+		cap.text = "F%d" % (i + 1)
+		m.front_button_style(cap, "keycap", 27, m.MARKET_CREAM)
+		cap.position.x = 1046.0 - 72.0
+		cap.size.x = 144.0
+	await snap_frontend_page(m, "options_controls_scroll", Vector2i(1920, 1080))
+	m.show_menu()
 
 
 func snap_ornate_actions(m) -> void:

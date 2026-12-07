@@ -87,6 +87,13 @@ const SPIT_WINDUP := 0.45
 # Seconds from first entering range to the first glob (windup included).
 const SPIT_FIRST_SHOT := 0.9
 const SPIT_DANGER_PERIOD_STEP := 0.10
+# Wall-aware flee steering shared by the looter and the fleeing spitter.
+const FLEE_SAMPLES := 16
+const FLEE_WALL_MARGIN := 140.0
+const FLEE_PROBE := 140.0
+const FLEE_TURN_RATE := 6.0
+const FLEE_PANIC_RADIUS := 120.0
+const FLEE_PANIC_BOOST := 1.12
 const SPIT_RADIUS := 17.6
 const SPIT_COLOR := Color("adff47")
 const SPIT_INK := Color("172611")
@@ -375,7 +382,9 @@ const ENEMIES := {
 	"armored": {"name": "Zombi Acorazado", "hp": 40.0, "late_hp_delta": 28.0, "speed": 45.0, "dmg": 8, "size": 19.0, "coin": 2, "xp": 2, "kb_scale": 0.25},
 	# Engages well inside the 960x540 camera half-extent so every glob starts on screen.
 	"spitter": {"name": "Zombi Escupidor", "hp": 14.0, "speed": 100.0, "dmg": 4, "size": 15.0, "coin": 1, "xp": 1,
-		"shot_near": 380.0, "shot_range": 450.0, "shot_period": 2.4, "shot_speed": 240.0, "shot_damage": 1.5},
+		"shot_near": 380.0, "shot_range": 450.0, "shot_period": 2.4, "shot_speed": 240.0, "shot_damage": 1.5,
+		# Flees a chasing player below flee_near and resumes kiting beyond flee_release.
+		"flee_near": 260.0, "flee_release": 330.0},
 	"swarm": {"name": "Zombi Enjambre", "hp": 4.0, "speed": 90.0, "dmg": 3, "size": 10.0, "coin": 1, "xp": 1,
 		"group_size": 3, "group_offset": 20.0},
 	"looter": {"name": "Zombi Costalero", "hp": 18.0, "speed": 120.0, "dmg": 0, "size": 15.0, "coin": 8, "xp": 3,
