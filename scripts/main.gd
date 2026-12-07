@@ -7353,13 +7353,9 @@ func _draw() -> void:
 	for entry in run["spawn_warnings"]:
 		draw_spawn_x(entry["enemy"]["pos"] + offset, entry["due"] - clock,
 			Color("52151f"), Color(1.0, 0.30, 0.30))
-	var warning_pos := Vector2.INF
-	var warning_label := ""
 	for e in run["enemies"]:
 		if e.has("ai"):
-			warning_pos = draw_boss_mark(e, offset)
-			if warning_pos != Vector2.INF:
-				warning_label = Data.BOSS_MOVES[e["ai"]["move"]]["label"]
+			draw_boss_mark(e, offset)
 		elif e.get("charge_phase") == "telegraph":
 			var t: Dictionary = e["t"]
 			var at: Vector2 = e["pos"]
@@ -7497,11 +7493,7 @@ func _draw() -> void:
 			draw_rect(Rect2(at - label_inset, label_inset * 2.0), Color(0.04, 0.1, 0.08, 0.9))
 		txt(at, f["txt"], size, color, HORIZONTAL_ALIGNMENT_CENTER, 4, label_inset.x * 2.0)
 
-	if not warning_label.is_empty():
-		var half_width := font.get_string_size(warning_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x / 2.0 + 12.0
-		var label_size := Vector2(half_width, 13.0)
-		draw_rect(Rect2(warning_pos - label_size, label_size * 2.0), Color("401a22"))
-		txt(warning_pos, warning_label, 18, Color("ffe1d4"), HORIZONTAL_ALIGNMENT_CENTER, 0, label_size.x * 2.0)
+	# Boss attacks are telegraphed by their ground marks only: no attack-name text on screen.
 	draw_set_transform_matrix(hud_transform())
 	draw_hud()
 	draw_set_transform_matrix(Transform2D.IDENTITY)
